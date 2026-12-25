@@ -62,6 +62,10 @@ _Avoid_: Blocked, failed, skipped
 A question only the person can answer, with options and a recommendation. It is never answered on their behalf during a Night Shift.
 _Avoid_: Blocker, open question
 
+**Night View**:
+A dark, dimmable, look-only picture of a Night Shift at work: the lead, its workers and what they are doing.
+_Avoid_: Dashboard (a page of its own), monitor, screensaver
+
 **Morning Briefing**:
 The plain-language summary of a Night Shift, written for the person.
 _Avoid_: Report, digest
