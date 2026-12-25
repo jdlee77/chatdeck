@@ -9,6 +9,11 @@
       "words": "find conversations"
     },
     {
+      "title": "Copy code, replies or terminal text",
+      "command": "chatdeck.copy",
+      "words": "clipboard"
+    },
+    {
       "title": "Chat view",
       "command": "chatdeck.view-chat",
       "words": "conversation"

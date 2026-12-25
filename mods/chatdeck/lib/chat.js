@@ -5,6 +5,7 @@ import { h_flex, v_flex, TextareaState, Textarea, ScrollHandle, TextView } from 
 import { theme, props, agents, spaces, terminals, hc, run, checking, pickFiles, window, notify, settings, closeOverlay, watchFolder } from "herdr";
 import { loadCmds, cmdMenu, cmdRows, cmdModalView } from "./cmds.js";
 import { artifactsFold, readArtifacts, readTeamArtifacts } from "./artifacts.js";
+import { splitBlocks, fenced, copyBtn, copyWith, fullText, fullBlock, fullStep, stepLabel } from "./copy.js";
 import { filterCmds, merge as mergeCmds } from "../bin/commands.mjs";
 import { useCx, sendMessage, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
 import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, rawDialog, looksLikeDialog, recordDialogMiss, noteStatus, answerDialog, noteDialog, resolvedElsewhere, setView, openConvo,
@@ -483,7 +484,9 @@ export class Chat extends View {
         .when(it.error, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.blocked).child("failed")))
         .child(div().flex_none().text_size(12).text_color(t.dim).child(open ? "Hide" : "Show")))
       .when(open, (e) => e.child(div().id("td-" + it.id).w_full().min_w(0).max_h(360).overflow_y_scroll().border_t(1).border_color(t.border).py(10).px(16).font_family(mono).text_size(12).line_height(1.55).text_color(t.muted)
-        .child(div().whitespace_normal().child(it.detail || "")).when(Boolean(it.result), (x) => x.child(div().mt(8).pt(8).border_t(1).border_color(t.border).text_color(it.error ? t.blocked : t.muted).child(it.result)))));
+        .child(h_flex().justify_end().child(copyBtn(t, this, "ct-" + it.id, stepLabel(it), (cx) => fullStep(this.path, it, "code", cx))))
+        .child(div().whitespace_normal().child(it.detail || "")).when(Boolean(it.result), (x) => x.child(div().mt(8).pt(8).border_t(1).border_color(t.border).text_color(it.error ? t.blocked : t.muted)
+          .child(h_flex().justify_end().child(copyBtn(t, this, "cu-" + it.id, "Copy output", (cx) => fullStep(this.path, it, "result", cx)))).child(it.result)))));
   }
 
   // A relayed team message as its own card: "Clinical → Verifier", flags, the message, and what it asks of this member.
@@ -506,9 +509,31 @@ export class Chat extends View {
           .when(Boolean(s.re), (e) => e.child(tag("answers " + s.re, t.done)))
           .child(div().flex_1())
           .child(div().flex_none().font_family(mono).text_size(11).text_color(t.dim).child(it.ts ? hhmm(it.ts) : "")))
-        .child(div().px(14).py(10).min_w(0).text_size(13.5).line_height(1.55).text_color(t.foreground).child(TextView.markdown("rcm-" + it.id + "-" + i, cached("ka", s.body, keepAngles)).selectable(true).on_link_click(openLink)))
+        .child(div().px(14).py(10).min_w(0).text_size(13.5).line_height(1.55).text_color(t.foreground).child(this.blocks(t, "rcm-" + it.id + "-" + i, s.body, (n) => async () => ({ text: splitBlocks(s.body).filter((b) => b.k === "code")[n]?.code }))))
         .when(Boolean(s.note), (e) => e.child(div().px(14).pb(10).text_size(12).italic().text_color(t.dim).child(s.note)));
     }));
+  }
+
+  // Markdown with each code block in a frame of its own, headed by its language and a Copy button. get(n) copies the nth block.
+  blocks(t, id, text, get) {
+    const parts = cached("parts", text, (x) => splitBlocks(x).map((b) => ({ ...b, md: b.k === "code" ? fenced(b) : keepAngles(b.text) })));
+    const view = (key, md) => TextView.markdown(key, md).selectable(true).on_link_click(openLink);
+    let n = -1;
+    return v_flex().w_full().min_w(0).gap(10).children(parts.map((b, i) => {
+      if (b.k === "md") return div().w_full().min_w(0).child(view(id + "-" + i, b.md));
+      n++;
+      return v_flex().w_full().min_w(0).rounded(8).border(1).border_color(t.border).overflow_hidden()
+        .child(h_flex().w_full().h(28).pl(12).pr(4).items_center().border_b(1).border_color(t.border).bg(t.surface)
+          .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.dim).child(b.lang || "code"))
+          .child(copyBtn(t, this, "cc-" + id + "-" + i, "Copy", get(n))))
+        .child(div().w_full().min_w(0).child(view(id + "-" + i, b.md)));
+    }));
+  }
+  // An agent's reply, with a button under it that copies all of it as it was written.
+  reply(t, id, it) {
+    return v_flex().w_full().max_w(720).min_w(0).overflow_hidden().gap(4).text_size(14).line_height(1.6).text_color(t.foreground)
+      .child(this.blocks(t, id, it.text, (n) => (cx) => fullBlock(this.path, it, n, cx)))
+      .child(h_flex().ml(-7).child(copyBtn(t, this, "cr-" + id, "Copy reply", (cx) => fullText(this.path, it, cx))));
   }
 
   // Your own words, shown exactly as typed (no Markdown) but selectable like the agent's replies.
@@ -546,7 +571,7 @@ export class Chat extends View {
           .child(act("rw-", "rewind", "Rewind", (_e, cx) => { this.rewindFor = { id: it.id, item: it }; cx.notify(); }))
           .child(act("ed-", "edit", "Edit", (_e, cx) => this.rewind(it, "chat", () => { this.input.set_value(it.text); this.input.focus(); }, cx)))
           .child(act("fk-", "fork", "Fork", () => this.fork(it), "Fork: a new tab that continues this whole conversation from its latest point"))
-          .child(act("cp-", "copy", "Copy", (_e, cx) => { cx.write_to_clipboard(it.text); }))))
+          .child(act("cp-", "copy", this.copied?.key === "cp-" + it.id ? this.copied.word : "Copy", (_e, cx) => copyWith(this, "cp-" + it.id, (cx) => fullText(this.path, it, cx), cx)))))
         // Frugal's verdict for this message: effort, score and confidence, kept per message.
         // The actions take the verdict's place while they show: the row stays one line at any width, so nothing moves.
         .when(Boolean(v) && !showActs, (e) => e.child(div().text_size(11).font_family(mono).text_color(t.dim)
@@ -741,11 +766,11 @@ export class Chat extends View {
           .when(showLive, (e) => e.child(div().flex_1().w(0).min_w(0).truncate().text_size(12.5).text_color(t.dim).child("· " + [lastTool.verb, lastTool.what].filter(Boolean).join(" "))))
           .when(!showLive, (e) => e.child(div().flex_1()))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(narrow ? "Show" : "Show steps")));
-        if (lastText) body.push(div().w_full().max_w(720).min_w(0).overflow_hidden().text_size(14).line_height(1.6).text_color(t.foreground).child(TextView.markdown("md-" + lastText.id + turn.id, cached("ka", lastText.text, keepAngles)).selectable(true).on_link_click(openLink)));
+        if (lastText) body.push(this.reply(t, "md-" + lastText.id + turn.id, lastText));
       } else {
         if (s.count > 1 && this.openTurns.has(turn.id)) body.push(h_flex().id("hide-" + turn.id).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).on_click((_e, cx) => { this.openTurns.delete(turn.id); cx.notify(); }).child(svg(ICON("chevron-down")).size(12)).child("Hide steps"));
         turn.items.forEach((it, ii) => {
-          if (it.k === "text") body.push(div().w_full().max_w(720).min_w(0).overflow_hidden().text_size(14).line_height(1.6).text_color(t.foreground).child(TextView.markdown("md-" + turn.id + "-" + ii, cached("ka", it.text, keepAngles)).selectable(true).on_link_click(openLink)));
+          if (it.k === "text") body.push(this.reply(t, "md-" + turn.id + "-" + ii, it));
           else if (it.k === "tool") body.push(this.toolLine(t, it));
           else if (it.k === "checkpoint") body.push(h_flex().gap(10).items_center().text_size(11.5).text_color(t.dim)
             .child(div().flex_1().h(1).bg(t.border)).child(svg(ICON("rewind")).size(12)).child("Checkpoint" + (it.ts ? " · " + hhmm(it.ts) : ""))
