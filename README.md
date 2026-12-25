@@ -83,7 +83,7 @@ No request leaves your machine when Jev is off.
 ## Install from GitHub
 
 ```powershell
-git clone https://github.com/tdl338/chatdeck
+git clone https://github.com/jdlee77/chatdeck
 cd chatdeck
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```

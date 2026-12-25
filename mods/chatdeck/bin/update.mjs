@@ -11,7 +11,7 @@ import { tmpdir, homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const REPO = 'tdl338/chatdeck'
+const REPO = 'jdlee77/chatdeck' // this fork: its releases carry its own changes, the original's would replace them
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 const STATE = join(HOME, 'chatdeck-data', 'update.json')
