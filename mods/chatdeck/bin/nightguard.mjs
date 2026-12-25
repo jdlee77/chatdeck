@@ -6,7 +6,7 @@
 //   Layer 2  bin/nightrepo.mjs            what a task really changed, before it goes on the night branch
 //   Layer 3  nightEnv(env, dir)           the agents start without the person's logins
 // ctx: { worktree (the agent's own; the only place it changes), scratch (its notes folder), cwd, commands: approved command lines,
-//        offLimits: folders or files in the project, internet: bool, isNew(abs) -> true for a file that wasn't there at the start }
+//        leadTool: the Lead's reporting program (nightlead.mjs), offLimits: folders or files in the project, internet: bool, isNew(abs) -> true for a file that wasn't there at the start }
 import { realpathSync, readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, dirname, join, relative, isAbsolute, sep, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -214,6 +214,7 @@ export function judgeLine(text, ctx) {
     let words = c.words
     while (words.length && /^[A-Za-z_]\w*\+?=/.test(words[0])) { if (!VARS.test(words[0])) return 'It sets ' + words[0].split('=')[0] + ', which can change what a program does.'; words = words.slice(1) }
     if (!words.length) continue
+    if (ctx.leadTool && words[0] === 'node' && words[1] === ctx.leadTool) { if (/^[a-z]+$/.test(words[2] || '') && words.length <= 4 && (!words[3] || (ctx.scratch && within(place(here, words[3]), ctx.scratch)))) continue; return 'The shift tool takes one word and one file from the notes folder.' }
     if (approved(words, ctx)) { if (!within(at, ctx.worktree)) return 'Project commands run only in this task\'s own copy of the project.'; continue }
     if (words[0] === 'cd') { const d = words[1]; if (words.length !== 2 || d.startsWith('-') || c.glob[1] || badRead(here, d)) return 'It moves outside this task\'s own copy of the project.'; at = place(here, d); continue }
     const rule = Object.hasOwn(SAFE, words[0]) ? SAFE[words[0]] : null // by its bare name: ./git is not git
@@ -253,10 +254,12 @@ const KEYISH = /(TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|ACCESS_?KEY|P
 const DROP = /^(SSH_AUTH_SOCK|SSH_AGENT_PID|GIT_ASKPASS|SSH_ASKPASS|GIT_SSH|GIT_CONFIG.*|NODE_OPTIONS|BASH_ENV|ENV|PYTHONSTARTUP|LD_PRELOAD|DYLD_.*|AWS_.*|AZURE_.*|GOOGLE_.*|GCLOUD_.*|CLOUDSDK_.*|GH_.*|GITHUB_.*|KUBECONFIG|DOCKER_.*|VERCEL_.*|NETLIFY_.*|ANTHROPIC_.*|OPENAI_.*)$/i
 /** Git settings that stop every way to another repository. By name too: a person's own protocol.file.allow would win over protocol.allow. */
 export const NO_REMOTE = ['protocol.allow', ...['https', 'http', 'ssh', 'git', 'file', 'ext'].map((p) => 'protocol.' + p + '.allow')]
-/** The environment night agents start with: the person's, without what logs in anywhere. dir: an empty folder of the shift's, where the tools look for logins and find none. */
-export function nightEnv(env, dir) {
+/** The environment night agents start with: the person's, without what logs in anywhere. dir: an empty folder of the shift's, where the tools look for logins and find none. keep: names the person
+ *  chose to leave in. */
+export function nightEnv(env, dir, keep = []) {
   const out = {}
-  for (const [k, v] of Object.entries(env)) { if (v == null || (!/^(HC|HERDR|CHATDECK)_/.test(k) && (KEYISH.test(k) || DROP.test(k))) || /^[a-z][\w+.-]*:\/\/[^\s/@]*:[^\s/@]+@/i.test(v)) continue; out[k] = v }
+  for (const [k, v] of Object.entries(env)) { if (v != null && keep.includes(k)) { out[k] = v; continue }
+    if (v == null || (!/^(HC|HERDR|CHATDECK)_/.test(k) && (KEYISH.test(k) || DROP.test(k))) || /^[a-z][\w+.-]*:\/\/[^\s/@]*:[^\s/@]+@/i.test(v)) continue; out[k] = v }
   const none = (n) => join(dir, n)
   // Git reaches no other repository, whoever starts it (a script or a test too), and never asks for or finds a password.
   const git = [...NO_REMOTE.map((k) => [k, 'never']), ['credential.helper', ''], ['core.askPass', ''], ['commit.gpgSign', 'false'], ['tag.gpgSign', 'false']]
@@ -293,11 +296,13 @@ export function nightSettings(shiftFile, node = process.execPath) {
 }
 export const NIGHT_ARGS = ['--permission-mode', 'dontAsk', '--strict-mcp-config']
 
+const shiftOver = (s) => { if (s.endHard && Date.now() > s.endHard) return true; if (!s.controller) return false; try { process.kill(s.controller, 0); return false } catch (e) { return e.code !== 'EPERM' } }
 async function hook(shiftFile) {
   const { wasThere } = await import('./nightrepo.mjs')
   const s = JSON.parse(readFileSync(shiftFile, 'utf8')), ev = JSON.parse(readFileSync(0, 'utf8'))
   const ctx = { ...s, cwd: ev.cwd || s.worktree, isNew: (abs) => !wasThere(s.worktree, s.start, relative(realPlace(s.worktree), realPlace(abs))) }
-  const why = judge(ev.tool_name, ev.tool_input, ctx)
+  // Nobody times or checks an agent whose shift has ended or was cut off, so it may do nothing more.
+  const why = shiftOver(s) ? 'The shift is over.' : judge(ev.tool_name, ev.tool_input, ctx)
   if (why && s.log) { try { mkdirSync(dirname(s.log), { recursive: true }); appendFileSync(s.log, JSON.stringify({ at: new Date().toISOString(), who: s.who || null, refused: String(ev.tool_input?.command ?? ev.tool_name + ' ' + (ev.tool_input?.file_path ?? '')).slice(0, 300), why }) + '\n') } catch {} }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: why ? 'deny' : 'allow', permissionDecisionReason: why ? why + PARK : 'On the Night Shift list' } }))
 }

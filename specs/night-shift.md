@@ -1,6 +1,7 @@
 # Night Shift (spec, 2026-12-25)
 
-Status: phases 1 and 2 of section 10 are built (discovery and the guard). Nothing starts a shift yet.
+Status: phases 1 to 3 of section 10 are built: discovery, the guard, and a shift with the Lead alone, started from a
+terminal. Workers, the Chatdeck button and Keep, Keep some and Discard are not.
 
 Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
 two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
@@ -28,8 +29,8 @@ documents, and the morning review.
 - By default Claude Code **runs** a tool call when the hook that should check it crashes or is too slow. The night
   guard sets `onFailure: "block"` and starts agents with `--permission-mode dontAsk`, which refuses whatever the hook
   didn't approve. Chatdeck's daytime gate still has the default.
-- Not checked: Windows, and Claude Code versions older than the one above. Clock-in must therefore also try one
-  refused call through the real Claude Code before the shift starts (phase 3).
+- Not checked: Windows, and Claude Code versions older than the one above. Clock-in therefore also has
+  the real Claude Code try one push, and starts no shift unless the guard recorded refusing it.
 
 ## 2. Roles
 
@@ -141,8 +142,8 @@ worktrees, layer 2) and `bin/nightdemo.mjs`. See it work: `node mods/chatdeck/bi
 - Stricter than planned: every change to a package file such as `package.json` is refused, and shell lines with
   variables or commands inside commands.
 - Agents have no PowerShell tool at night; on Windows they use Claude Code's Bash tool, which needs Git for Windows.
-- Left for phase 3: refusing work that adds test failures (needs the recorded test run at clock-in), and starting the
-  agents with these settings.
+- Since phase 3, work that adds test failures is refused too, and once a shift has ended or was cut off the guard
+  refuses everything.
 
 ## 6. Stopping
 
@@ -223,6 +224,21 @@ Each phase is shown working to the person before the next begins.
 4. **Workers.** Worktrees and Lead review.
 5. **Chatdeck.** The button, form, briefing and morning buttons.
 6. **Rehearsal.** A full night on a throwaway copy of a real project, reviewed together.
+
+**Built (phase 3):** `bin/nightshift.mjs` (clock-in to clock-out), `nightlead.mjs` (how the Lead reports), `nightstate.mjs`
+(records and checks), `nightdocs.mjs` (both documents) and `nightsample.mjs` (a project to try it on).
+
+- The Lead runs without a window (`claude -p`), so no trust question or prompt can hold up the night. Its progress is
+  shown in the terminal the shift was started from.
+- The Lead can't write records or merge. It fills in a small form for each step; `nightlead.mjs` checks the form, runs the
+  project's tests, checks the change and only then puts it on the night branch.
+- Short shifts keep the shape of long ones: the last fifth (2 to 15 minutes) is for clocking out, and tasks stop
+  beginning before the work ends.
+- It needs Claude Code's own login. API keys in the environment are removed, unless the person names a variable to keep
+  (`--keep-variable`); that is written in the shift log.
+- Usage comes from the newest figure Claude Code gave Chatdeck. When there is none, the briefing says that the 15% limit
+  wasn't watched.
+- The computer must not sleep. Nothing prevents it yet.
 
 ## 11. Done when
 

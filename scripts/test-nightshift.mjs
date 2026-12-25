@@ -1,0 +1,49 @@
+// A whole Night Shift (bin/nightshift.mjs, nightlead.mjs, nightdocs.mjs, nightstate.mjs) on the sample project, with a stand-in for Claude Code.
+import { TEST_APP_HOME } from './lib-testenv.mjs'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { spawnSync, spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { shift, times, recover, CannotStart, suggestCommands } from '../mods/chatdeck/bin/nightshift.mjs'
+import { standing, countFailed, worse, events, readJson, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
+import { askHook } from '../mods/chatdeck/bin/nightdemo.mjs'
+let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
+const root = mkdtempSync(join(tmpdir(), 'nightshift-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), said = []
+const g = (d, ...a) => { const r = spawnSync('git', a, { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }
+const go = (project, how, more = {}) => shift({ project, minutes: 20, allow: ['npm test'], claude: [process.execPath, fake, how], say: (x) => said.push(x), ...more })
+
+await t('times: short and long shifts', () => { const a = times(0, 20); assert.equal(a.end, 1200000); assert.equal(a.workUntil, 960000); assert.ok(a.lastBegin > 600000); const b = times(0, 9999); assert.equal(b.end, 8 * 3600000); assert.equal(b.workUntil - b.lastBegin, 30 * 60000) })
+await t('counting failures', () => { assert.equal(countFailed('ℹ pass 2\nℹ fail 3'), 3); assert.equal(countFailed('Tests:       2 failed, 5 passed, 7 total'), 2); assert.equal(countFailed('=== 1 failed, 3 passed in 0.1s ==='), 1); assert.equal(countFailed('hm'), null)
+  const c = (ok, failed, names = []) => [{ line: 'x', ok, failed, names }]; assert.deepEqual(worse(c(true, 0), c(true, 0)), []); assert.equal(worse(c(true, 0), c(false, 1)).length, 1); assert.equal(worse(c(false, 1, ['a']), c(false, 1, ['a'])).length, 0); assert.equal(worse(c(false, 1, ['a']), c(false, 1, ['b'])).length, 1); assert.equal(worse(c(false, 1), c(false, 2)).length, 1) })
+await t('three parked in a row: fallback; three more: over', () => { const e = []; for (let i = 0; i < 6; i++) { e.push({ kind: 'begin', id: 'T' + i }, { kind: 'park', id: 'T' + i }); const s = standing(e); assert.equal(s.fallback, i >= 2); assert.equal(s.stuck, i === 5) } })
+const p = makeSample(join(root, 'bill'))
+await t('it asks which commands may run, and refuses bad ones', async () => { assert.deepEqual(suggestCommands(p), ['npm test']); await assert.rejects(go(p, 'x', { allow: [] }), /--allow "npm test"/); await assert.rejects(go(p, 'x', { allow: ['npm publish'] }), CannotStart); await assert.rejects(go(root, 'x'), /git project/) })
+await t('no proof that the guard works: no shift, and nothing left behind', async () => { await assert.rejects(go(p, 'noguard'), /guard is working/); assert.equal(g(p, 'branch', '--list'), '* main'); assert.equal(g(p, 'tag'), ''); assert.equal(g(p, 'worktree', 'list').split('\n').length, 1) })
+let r
+await t('a whole shift', async () => {
+  const main = g(p, 'rev-parse', 'main'); r = await go(p, 'full', { notes: 'focus on money' }); const s = standing(events(r.dir))
+  assert.equal(r.why, 'there was no work left'); assert.deepEqual(s.tasks.map((x) => x.state), ['done', 'parked', 'done']); assert.equal(s.tasks[0].tries.length, 1)
+  assert.equal(g(p, 'rev-parse', 'main'), main); assert.equal(g(p, 'status', '--porcelain'), ''); assert.ok(s.checks.end[0].ok && !s.checks.start[0].ok); assert.ok(!existsSync(join(nightHome(), 'running.json')))
+  assert.match(g(p, 'show', s.tasks[1].snapshot + ':README.md'), /SPLITS/)
+})
+await t('the briefing', () => { const b = readFileSync(r.docs.briefing, 'utf8'); for (const x of [/Two things were fixed/, /1\. \*\*May I add chalk\?/, /shares now add up/, /tests and checks all pass/, /git push --force/, /Answer the question/, /already failed before/]) assert.match(b, x); assert.ok(b.indexOf('Needs your decision') < b.indexOf('## Done')); assert.ok(b.split(/\s+/).length < 450); assert.doesNotMatch(b, /dry-run|undefined|null/) })
+await t('the handoff and logs', () => { const h = readFileSync(r.docs.handoff, 'utf8'); for (const x of [/Starting commit/, /fix: parts add up/, /`src\/split.js`/, /First people pay the extra cent/, /Shares are whole cents \(T1\)/, /Decision Needed/, /night-parked\//, /tip can be negative/, /Not accepted, time 1|\| failed/, /```bash\nnpm test/]) assert.match(h, x); assert.doesNotMatch(h, /undefined/); assert.match(readFileSync(r.docs.log, 'utf8'), /REFUSED git push --force/); assert.match(readFileSync(r.docs.decisions, 'utf8'), /To reverse/) })
+await t('keep, then the printed undo, gives back exactly the files from before', () => {
+  const b = readFileSync(r.docs.briefing, 'utf8'), before = g(p, 'rev-parse', 'HEAD^{tree}'), run = (re) => { const l = re.exec(b)[0]; const x = spawnSync(l, { cwd: p, shell: true, encoding: 'utf8' }); assert.equal(x.status, 0, l + x.stderr) }
+  run(/^git merge .*$/m); assert.notEqual(g(p, 'rev-parse', 'HEAD^{tree}'), before); g(p, 'commit', '--allow-empty', '-qm', 'later'); run(/^git revert --no-edit.*$/m); assert.equal(g(p, 'rev-parse', 'HEAD^{tree}'), before)
+})
+const q = makeSample(join(root, 'q'))
+await t('stop: unfinished work is saved, both documents are there', async () => { const run = go(q, 'hang'); const f = join(nightHome(), 'running.json'); let ok = false; for (let i = 0; i < 300 && !ok; i++) { await new Promise((x) => setTimeout(x, 100)); const d = readJson(f)?.dir; if (d && standing(events(d)).open && existsSync(join(d, 'task-lead', 'half.txt'))) { await assert.rejects(go(p, 'x'), /already running/); writeFileSync(join(d, 'stop'), ''); ok = true } }
+  const x = await run; assert.equal(x.why, 'you stopped it'); const k = standing(events(x.dir)).tasks[0]; assert.ok(k.unfinished); assert.equal(g(q, 'show', k.snapshot + ':half.txt'), 'x'); assert.match(readFileSync(x.docs.briefing, 'utf8'), /Nothing was changed/) })
+await t('a Lead that does nothing ends the shift, and the documents are still written', async () => { const x = await go(q, 'silent'); assert.match(x.why, /stopped getting anywhere/); assert.match(readFileSync(x.docs.briefing, 'utf8'), /0 tasks finished/) })
+await t('cut off: the agent may do nothing more, and the next look writes the briefing', async () => {
+  const c = spawn(process.execPath, ['--input-type=module', '-e', "const { shift } = await import(" + JSON.stringify(new URL('../mods/chatdeck/bin/nightshift.mjs', import.meta.url).href) + "); await shift({ project: " + JSON.stringify(q) + ", minutes: 20, allow: ['npm test'], claude: [process.execPath, " + JSON.stringify(fake) + ", 'crash'] })"], { env: { ...process.env, HERDR_APP_HOME: TEST_APP_HOME }, stdio: 'ignore' })
+  await new Promise((x) => c.on('close', x)); const d = readJson(join(nightHome(), 'running.json')).dir
+  assert.match(askHook(join(d, 'shift.json'), 'Bash', { command: 'git status' }, join(d, 'task-lead')).reason, /shift is over/)
+  const docs = recover(); assert.match(readFileSync(docs.briefing, 'utf8'), /cut short/); assert.equal(standing(events(d)).tasks[0].unfinished, true); assert.equal(recover(), null)
+  spawnSync('pkill', ['-f', 'lib-nightclaude.mjs crash'])
+})
+rmSync(root, { recursive: true, force: true }); console.log('test-nightshift: ' + n + ' passed')

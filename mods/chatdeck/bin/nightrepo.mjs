@@ -85,3 +85,25 @@ export function acceptTask(night, task, { offLimits = [], message } = {}) {
   if (m.code !== 0) { git(night.worktree, ['merge', '--abort'], { ok: true }); return { ok: false, why: ['It clashes with work already on the night branch.'] } }
   return { ok: true, commit: line(night.worktree, ['rev-parse', 'HEAD']) }
 }
+/** Puts a task's folder on what the night branch has now. Only Chatdeck calls it, for a folder it made itself. */
+export function catchUp(night, task) {
+  git(task.worktree, ['reset', '--hard', '--quiet', 'refs/heads/' + night.branch]); git(task.worktree, ['clean', '-fdq'])
+}
+/** Keeps a parked task's unfinished work, committed or not, on a branch of its own, and gives the folder back clean. The branch's name, or null when there was nothing. */
+export function snapshotTask(night, task, id, title) {
+  if (git(task.worktree, ['status', '--porcelain']).out.trim()) { git(task.worktree, ['add', '-A']); git(task.worktree, ['commit', '--quiet', '--no-verify', '-m', 'Unfinished: ' + title]) }
+  const head = line(task.worktree, ['rev-parse', 'HEAD']); let name = null
+  if (Number(line(night.repo, ['rev-list', '--count', night.branch + '..' + head]))) { name = 'night-parked/' + night.name + '/' + id; for (let n = 2; has(night.repo, 'refs/heads/' + name); n++) name = 'night-parked/' + night.name + '/' + id + '-' + n; git(night.repo, ['branch', name, head]) }
+  catchUp(night, task); return name
+}
+/** What a stopped program may have left half done in a folder of ours. */
+export function tidy(dir) { git(dir, ['merge', '--abort'], { ok: true }) }
+/** The night's commits, oldest first: [{ hash, subject, body, files, merge }]. */
+export function nightCommits(night) {
+  return line(night.repo, ['rev-list', '--reverse', '--topo-order', night.start + '..refs/heads/' + night.branch]).split('\n').filter(Boolean).map((hash) => {
+    const [parents, subject, body] = git(night.repo, ['show', '-s', '--format=%P%x00%s%x00%b', hash]).out.split('\0')
+    return { hash, subject, body: body.trim(), merge: parents.split(' ').length > 1, files: parents.split(' ').length > 1 ? [] : line(night.repo, ['diff-tree', '--no-commit-id', '--name-only', '-r', hash]).split('\n').filter(Boolean) }
+  })
+}
+/** Nights whose work isn't in main yet. */
+export const waitingNights = (repo) => line(repo, ['for-each-ref', '--format=%(refname:short)', '--no-merged', 'refs/heads/' + mainBranch(repo), 'refs/heads/night-shift/']).split('\n').filter(Boolean)
