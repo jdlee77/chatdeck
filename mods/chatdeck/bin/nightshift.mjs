@@ -11,6 +11,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { selfCheck, judge, badApproval, nightEnv, nightSettings, realPlace, NIGHT_ARGS } from './nightguard.mjs'
+import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
 import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed } from './nightstate.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
@@ -36,7 +37,7 @@ export function times(now, minutes) {
 
 // ---- Claude Code ----
 /** One run of Claude Code without a window. The words go in through stdin. { code, text, limited: ms|null } */
-export function runClaude(claude, { args, prompt, cwd, env, until = () => null, every = 1000 }) {
+export function runClaude(claude, { args, prompt, cwd, env, until = () => null, every = 1000, hear = null }) {
   return new Promise((done) => {
     const q = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
     const c = spawn(WIN ? q(claude[0]) : claude[0], [...claude.slice(1), '-p', '--output-format', 'stream-json', '--verbose', ...args].map(q), { cwd, env, shell: WIN, detached: !WIN, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -44,7 +45,7 @@ export function runClaude(claude, { args, prompt, cwd, env, until = () => null, 
     c.stdin.on('error', () => {}); c.stdin.end(prompt)
     c.stdout.on('data', (d) => {
       buf += d; const l = buf.split('\n'); buf = l.pop()
-      for (const x of l) { let e; try { e = JSON.parse(x) } catch { continue } if (e.type === 'result') text = String(e.result || ''); if (e.type === 'rate_limit_event') { const i = e.rate_limit_info || {}; if (i.status === 'rejected') limited = Number(i.resetsAt) * 1000 || Infinity; if (i.rateLimitType === 'seven_day' && Number.isFinite(i.utilization)) week = i.utilization <= 1 ? i.utilization * 100 : i.utilization } }
+      for (const x of l) { let e; try { e = JSON.parse(x) } catch { continue } if (hear) { try { hear(e) } catch {} } if (e.type === 'result') text = String(e.result || ''); if (e.type === 'rate_limit_event') { const i = e.rate_limit_info || {}; if (i.status === 'rejected') limited = Number(i.resetsAt) * 1000 || Infinity; if (i.rateLimitType === 'seven_day' && Number.isFinite(i.utilization)) week = i.utilization <= 1 ? i.utilization * 100 : i.utilization } }
     })
     c.stderr.on('data', (d) => { err = (err + d).slice(-4000) })
     const timer = setInterval(() => { stopped = until({ week }); if (stopped) { clearInterval(timer); stopTree(c) } }, every)
@@ -197,7 +198,7 @@ export async function shift(o) {
     say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, MAX_HOURS * 60) + ' minutes, with ' + n(set.workers, 'worker') + '.')
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
-    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
+    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(settings, nightSettings(file)); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
@@ -231,6 +232,7 @@ export async function shift(o) {
     const seen = (x) => { if (x.week != null) week = x.week }, ran = (who, r) => { seen(r); if (r.limited) pausedTo = Number.isFinite(r.limited) ? r.limited + 60000 : Infinity; record(dir, 'lead', { text: who + (r.stopped ? ' was stopped: ' + r.stopped : ' ended its turn' + (r.code ? ' with an error: ' + (r.err || r.text).trim().slice(0, 300) : '')) + '.' }) }
     let halt = null // set once: every agent that is running stops
 
+    const steps = stepKeeper(dir) // for Night View
     const team = new Map() // task id -> { session, began, nudges, round, running }
     const work = async (t) => {
       const m = team.get(t.id), k = taskOf(s, t.id), wdir = join(dir, 'workers', t.id), wfile = join(wdir, 'shift.json')
@@ -241,8 +243,9 @@ export async function shift(o) {
       }
       const prompt = !m.began ? workerPrompt(s, m.s, t, m.s.before) : m.round !== t.round ? 'Your Lead reviewed ' + t.id + ' and sends it back:\n' + t.orders + '\n\nDo that, commit, and use report again (or stuck).' : 'Carry on with ' + t.id + '. End by using report or stuck.'
       const resume = m.began; m.round = t.round
-      const r = await runClaude(claude, { args: ['--settings', join(wdir, 'claude-settings.json'), '--tools', TOOLS, ...NIGHT_ARGS, ...workerModel, ...(resume ? ['--resume', m.session] : ['--session-id', m.session])], cwd: k.worktree, env: { ...agentEnv, CHATDECK_NIGHT_SHIFT: wfile }, prompt, until: (x) => { seen(x); return halt || (Date.now() >= s.workerUntil && now2().tasks.find((y) => y.id === t.id)?.state === 'working' ? 'its time was up' : null) } })
-      ran('The worker on ' + t.id, r); if (halt) return
+      steps.begin(t.id)
+      const r = await runClaude(claude, { hear: steps.hear(t.id, m.s), args: ['--settings', join(wdir, 'claude-settings.json'), '--tools', TOOLS, ...NIGHT_ARGS, ...workerModel, ...(resume ? ['--resume', m.session] : ['--session-id', m.session])], cwd: k.worktree, env: { ...agentEnv, CHATDECK_NIGHT_SHIFT: wfile }, prompt, until: (x) => { seen(x); return halt || (Date.now() >= s.workerUntil && now2().tasks.find((y) => y.id === t.id)?.state === 'working' ? 'its time was up' : null) } })
+      steps.end(t.id); ran('The worker on ' + t.id, r); if (halt) return
       if (!r.code || r.stopped) m.began = true; else m.session = randomUUID()
       const st = now2().tasks.find((x) => x.id === t.id); if (st.state !== 'working' || st.round !== m.round || r.limited) return
       if (r.stopped) record(dir, 'stuck', { id: t.id, trouble: { why: 'The time for this task ran out.', tried: 'It is partly done.', needs: 'More time. Park it with the exact next steps.' } })
@@ -251,8 +254,9 @@ export async function shift(o) {
     let leading = null
     const leadTurn = async () => {
       const had = events(dir).filter((e) => e.kind !== 'lead').length
-      const r = await runClaude(claude, { args: [...common, ...model, ...(leadRan ? ['--resume', session] : ['--session-id', session])], cwd: task.worktree, env: agentEnv, prompt: leadRan ? 'Where the shift stands:\n' + statusText(s, now2()) + '\n\nDo what waits for you, then end your turn.' : leadPrompt(s, tasks, before), until: (x) => { seen(x); return halt } })
-      ran('The Lead', r); if (!r.code || now2().tasks.length) leadRan = true
+      steps.begin('lead')
+      const r = await runClaude(claude, { hear: steps.hear('lead', s), args: [...common, ...model, ...(leadRan ? ['--resume', session] : ['--session-id', session])], cwd: task.worktree, env: agentEnv, prompt: leadRan ? 'Where the shift stands:\n' + statusText(s, now2()) + '\n\nDo what waits for you, then end your turn.' : leadPrompt(s, tasks, before), until: (x) => { seen(x); return halt } })
+      steps.end('lead'); ran('The Lead', r); if (!r.code || now2().tasks.length) leadRan = true
       if (r.limited || halt) return
       if (events(dir).filter((e) => e.kind !== 'lead').length > had) idle = 0; else { idle++; trouble = (r.code ? r.err || r.text : '').trim().split('\n')[0].slice(0, 200) }
     }
@@ -282,7 +286,7 @@ export async function shift(o) {
     const after = await runChecks(set.commands, night.worktree, nightEnv(env, empty, set.keep), s.checkMs); record(dir, 'checks', { when: 'end', results: after })
     say('  Tests and checks: ' + (after.map((x) => x.line + ' ' + (x.ok ? 'passes' : 'fails' + (x.failed ? ' (' + x.failed + ')' : ''))).join(', ') || 'none') + '.')
     const by = Math.max(s.end, Date.now() + 90000); let hard = false; const second = () => { hard = true }; for (const x of signals) { try { process.on(x, second) } catch {} }
-    if (leadRan) await runClaude(claude, { args: [...common, ...model, '--resume', session], cwd: task.worktree, env: agentEnv, prompt: closingPrompt(s), until: () => (hard ? 'stop' : Date.now() > by ? 'time' : standing(events(dir)).closing ? 'done' : null) })
+    if (leadRan) await runClaude(claude, { hear: steps.hear('lead', s), args: [...common, ...model, '--resume', session], cwd: task.worktree, env: agentEnv, prompt: closingPrompt(s), until: () => (hard ? 'stop' : Date.now() > by ? 'time' : standing(events(dir)).closing ? 'done' : null) })
     for (const x of signals) process.off(x, second)
     clearFolders(s); record(dir, 'end', { why }); const docs = writeDocs(dir)
     say('\nMorning Briefing: ' + docs.briefing + '\nShift Handoff:    ' + docs.handoff); return { ok: true, dir, docs, why }

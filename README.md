@@ -108,6 +108,8 @@ When it ends, the **Morning Briefing** opens with your choices:
 
 After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops at 15% of your weekly limit when Chatdeck can read your usage.
 
+**Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
+
 ## Copying code and text
 
 - **In the chat:** each code block has its own **Copy**, and **Copy reply** under a reply copies all of it. An opened step has **Copy command** (or **Copy file**, **Copy new text**) and **Copy output**.

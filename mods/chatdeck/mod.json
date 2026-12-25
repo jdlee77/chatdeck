@@ -46,6 +46,11 @@
       "words": "overnight unattended briefing morning"
     },
     {
+      "title": "Night View",
+      "command": "chatdeck.night-view",
+      "words": "night shift agents at work dim watch"
+    },
+    {
       "title": "Dashboard",
       "command": "chatdeck.dashboard",
       "words": "overview teams health map rollup"

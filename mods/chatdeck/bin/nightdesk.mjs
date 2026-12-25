@@ -9,6 +9,7 @@ import { badApproval, realPlace } from './nightguard.mjs'
 import { nightHome, projectHome, readJson, writeJson, events, standing, weekUsed } from './nightstate.mjs'
 import { suggestCommands, recover, WAITING_MAX, WORKERS_MAX, MAX_HOURS, runningFile, outcomeFile } from './nightshift.mjs'
 import { statusText } from './nightlead.mjs'
+import { viewOf } from './nightview.mjs'
 import { openShift, allShifts, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 
 const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--show-toplevel']).out.trim()) } catch { return null } }
@@ -58,6 +59,10 @@ export function night(dir, env = process.env) {
 }
 export async function desk(word, o = {}, env = process.env) {
   if (word === 'state') return state(env)
+  if (word === 'view') { // o.dir: the shift that was shown last, so its end is seen too
+    recover(env); const r = readJson(runningFile(env)); if (r) return r.dir ? viewOf(r.dir, env) || { phase: 'starting' } : { phase: 'starting' }
+    return (o.dir && viewOf(openShift(o.dir, env).dir, env)) || { phase: 'none', outcome: readJson(outcomeFile(env)) }
+  }
   if (word === 'project') return project(o.folder, env)
   if (word === 'request') return request(o, env)
   if (word === 'night') return night(o.dir, env)

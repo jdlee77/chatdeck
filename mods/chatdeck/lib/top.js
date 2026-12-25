@@ -6,7 +6,7 @@ import { theme, run, window, openOverlay, closeOverlay, nextCommand, checking, s
 import { useCx, currentAddress, onScreen, isCoord, isDash, openDash, dispatchQueues, convos, pastOf, ago, activeTab, isPast, openCoord, openConvo } from "./common.js";
 import { openCopy } from "./copy.js";
 import { openSetup, offerSetup } from "./setup.js";
-import { openNight, pollNight } from "./night.js";
+import { openNight, openNightView, pollNight } from "./night.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
 import { awPoll, awTick, awTitle } from "./aw.js";
 import { S, setS, currentConvo, viewOf, setView, applyView, toggleRail, railFolded, setRailFolded, canSplit, findNode, iconBtn, ICON, digestFloats } from "./common.js";
@@ -68,6 +68,7 @@ function watch(view, cx) {
       else if (c.startsWith("open-")) openConvo(c.slice(5));
       else if (c === "setup") openSetup();
       else if (c === "night") openNight();
+      else if (c === "night-view") openNightView();
       else if (c === "coord") openCoord();
       else if (c === "hub") openHub();
       else if (c === "dashboard") openDash();

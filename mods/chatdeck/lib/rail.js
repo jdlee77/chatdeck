@@ -8,7 +8,7 @@ import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, con
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
-import { openNight } from "./night.js";
+import { openNight, openNightView } from "./night.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
@@ -397,7 +397,8 @@ export class Rail extends View {
       .on_click(() => openNight())
       .child(svg(ICON("moon")).size(15).text_color(t.accent))
       .child(div().flex_1().text_size(13.5).font_semibold().text_color(t.foreground).child("Night Shift"))
-      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : t.blocked).child(ns.text)));
+      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : t.blocked).child(ns.text)))
+      .when(Boolean(ns?.on), (e) => e.child(iconBtn(t, "night-view", ICON("show"), "Night View", () => openNightView(), 24)));
 
     // Same look as the Coordination row: icon, title, then its actions.
     const spacesHead = h_flex().id("spaces-head").flex_none().h(40).pl(10).pr(4).gap(8).items_center()

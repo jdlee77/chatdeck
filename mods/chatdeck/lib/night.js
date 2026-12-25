@@ -6,9 +6,14 @@ import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checkin
 import { BIN, DATA, S, setS, btn, mono, readJson } from "./common.js";
 import { copyBtn } from "./copy.js";
 
-const ask = async (word, o, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/nightdesk.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
+export const ask = async (word, o, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/nightdesk.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
 let openId = null;
 export const openNight = (o = {}) => { if (openId != null) { try { closeOverlay(openId); } catch {} } openId = openOverlay({ mod: "chatdeck", props: { part: "night", ...o }, kind: "dialog", modal: true, width: 640, height: 640 }); };
+
+// Night View (lib/nightview.js) covers the whole window; Esc closes it.
+let viewId = null;
+export const openNightView = () => { for (const id of [openId, viewId]) if (id != null) { try { closeOverlay(id); } catch {} } openId = null; viewId = openOverlay({ mod: "chatdeck", props: { part: "nightview" }, kind: "dialog", modal: true, frame: "none", width: 1, height: 1 }); };
+const watched = () => Date.now() - S("nightViewAt", 0) < 10000;
 
 export const left = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min"; };
 // What the sidebar shows, from what nightdesk.mjs state says.
@@ -33,7 +38,7 @@ export async function pollNight(force = false) {
     if (sum && JSON.stringify(sum) !== JSON.stringify(S("night", null))) setS("night", sum);
     // The end of a shift (or a start that didn't work) is shown once, by itself.
     const out = st?.outcome;
-    if (!st?.running && ["done", "refused", "failed"].includes(out?.state) && S("nightSeen", null) !== out.at) { setS("nightSeen", out.at); openNight(out.state === "done" ? { dir: out.dir } : { form: true, why: out.why }); }
+    if (!st?.running && !watched() && ["done", "refused", "failed"].includes(out?.state) && S("nightSeen", null) !== out.at) { setS("nightSeen", out.at); openNight(out.state === "done" ? { dir: out.dir } : { form: true, why: out.why }); }
   } finally { asking = false; }
 }
 // The briefing without its title and without the commands the buttons stand for.
@@ -134,7 +139,7 @@ export class Night extends View {
       for (const w of r?.warnings ?? []) body.child(text(w, t.dim));
       body.child(text("You can close this, and Chatdeck. Leave the computer on, plugged in and awake. The Morning Briefing opens here when the shift ends."));
       if (r?.dir && r.phase !== "closing") foot.push(btn(t, "ni-stop", this.stopping ? "Stopping…" : "Stop", (_e, cx) => { if (this.stopping) return; this.stopping = true; cx.notify(); cx.spawn(async (cx) => { const x = await ask("stop"); if (!x?.ok) { this.stopping = false; this.msg = { bad: true, text: x?.why ?? "That didn't work." }; } cx.notify(); }); }));
-      foot.push(null, btn(t, "ni-close", "Close", close));
+      foot.push(null, btn(t, "ni-close", "Close", close), btn(t, "ni-view", "Night View", () => openNightView(), "primary"));
     } else { title = "Morning Briefing"; sub = this.night.project + ", " + this.night.name; this.drawBrief(t, body, foot, text, close); }
 
     const say = this.busy ?? this.msg?.text;
