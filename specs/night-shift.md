@@ -1,7 +1,7 @@
 # Night Shift (spec, 2026-12-25)
 
-Status: phases 1 to 3 of section 10 are built: discovery, the guard, and a shift with the Lead alone, started from a
-terminal. Workers, the Chatdeck button and Keep, Keep some and Discard are not.
+Status: phases 1 to 4 of section 10 are built: discovery, the guard, and a shift with a Lead and workers, started from a
+terminal. The Chatdeck button and Keep, Keep some and Discard are not.
 
 Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
 two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
@@ -239,6 +239,23 @@ Each phase is shown working to the person before the next begins.
 - Usage comes from the newest figure Claude Code gave Chatdeck. When there is none, the briefing says that the 15% limit
   wasn't watched.
 - The computer must not sleep. Nothing prevents it yet.
+
+**Built (phase 4):** workers, in the same files.
+
+- The Lead can't change the project: the guard refuses it everything but its own notes. It hands out a task with a form that
+  names the main files, and a task that names the same files as an open one is refused.
+- Each worker is started by Chatdeck in a worktree of its own and can only report or say that it is stuck. Its report is
+  refused while its work isn't committed, breaks a rule of layer 2 or makes the checks worse.
+- The Lead sleeps while the workers are busy; Chatdeck wakes it when one reports. It accepts, sends back (at most twice)
+  or parks.
+- Accepted work is first merged and tested in a separate folder together with everything accepted before it. The night
+  branch moves only when that passes, so it never holds a combination nobody tested.
+- Work is compared with the checks as they are on the night branch now, not only at clock-in, so a test that was fixed
+  tonight can't be broken again.
+- When two tasks clash, the later one is done again on top of the newer work, with its first version saved.
+- Workers stop a little before the Lead, so there is time to review. Work that was ready but not reviewed is saved and
+  named in the briefing, never merged.
+- At the end the agents' folders are taken away. The night branch and the branches with saved work stay.
 
 ## 11. Done when
 

@@ -72,18 +72,34 @@ export function checkChange(dir, start, base, head, offLimits = []) {
   for (const c of steps) { const ps = line(dir, ['rev-list', '--parents', '-n', '1', c]).split(' ').slice(1); if (ps.length > 1) bad.push('It has a merge in it.'); look(ps[0], c, false) }
   return [...new Set(bad)]
 }
-/** Puts a finished task on the night branch as one merge commit, or says why not. Nothing is changed when it says no. */
-export function acceptTask(night, task, { offLimits = [], message } = {}) {
-  const loose = git(task.worktree, ['status', '--porcelain']).out.trim()
-  if (loose) return { ok: false, why: ['It has changes that aren\'t committed.'] }
-  const head = line(night.repo, ['rev-parse', 'refs/heads/' + task.branch]) // this commit is checked and merged, whatever the branch does meanwhile
-  const base = line(night.repo, ['merge-base', head, 'refs/heads/' + night.branch])
-  const why = checkChange(night.repo, night.start, base, head, offLimits)
-  if (why.length) return { ok: false, why }
+/** What is wrong with a task's work as it stands, before anyone reviews it: { head, why: [] }. */
+export function inspectTask(night, task, offLimits = []) {
+  const head = line(night.repo, ['rev-parse', 'refs/heads/' + task.branch])
+  if (git(task.worktree, ['status', '--porcelain']).out.trim()) return { head, why: ['It has changes that aren\'t committed.'] }
+  return { head, why: checkChange(night.repo, night.start, line(night.repo, ['merge-base', head, 'refs/heads/' + night.branch]), head, offLimits) }
+}
+/** Puts a finished task on the night branch as one merge commit, or says why not. The merge is made and tried in a folder of its own first
+ *  (check: async (dir) => what is wrong), so the night branch only ever holds work that passed together with everything already on it.
+ *  head: the commit that was reviewed; anything else on the task's branch is refused. { ok, commit } | { ok: false, why, clash } */
+export async function acceptTask(night, task, { offLimits = [], message, head, check = async () => [] } = {}) {
+  const seen = inspectTask(night, task, offLimits); if (seen.why.length) return { ok: false, why: seen.why }
+  if (head && seen.head !== head) return { ok: false, why: ['It changed after it was reported.'] }
   if (line(night.worktree, ['symbolic-ref', '--short', 'HEAD']) !== night.branch || git(night.worktree, ['status', '--porcelain', '-uno']).out.trim()) return { ok: false, why: ['The night branch\'s folder isn\'t as Chatdeck left it.'] }
-  const m = git(night.worktree, ['merge', '--no-ff', '--quiet', '-m', message || 'Task ' + task.id, head], { ok: true })
-  if (m.code !== 0) { git(night.worktree, ['merge', '--abort'], { ok: true }); return { ok: false, why: ['It clashes with work already on the night branch.'] } }
-  return { ok: true, commit: line(night.worktree, ['rev-parse', 'HEAD']) }
+  const trial = trialFolder(night), from = line(night.worktree, ['rev-parse', 'HEAD'])
+  if (git(trial, ['merge', '--no-ff', '--quiet', '-m', message || 'Task ' + task.id, seen.head], { ok: true }).code !== 0) { git(trial, ['merge', '--abort'], { ok: true }); return { ok: false, clash: true, why: ['It clashes with work already on the night branch.'] } }
+  const commit = line(trial, ['rev-parse', 'HEAD']), bad = await check(trial); if (bad.length) return { ok: false, why: bad }
+  if (line(night.worktree, ['rev-parse', 'HEAD']) !== from) return { ok: false, why: ['The night branch moved meanwhile. Accept it again.'] }
+  git(night.worktree, ['merge', '--ff-only', '--quiet', commit]); return { ok: true, commit }
+}
+/** The folder merges are tried in, on what the night branch has now. */
+export function trialFolder(night) {
+  const dir = join(night.dir, 'trial')
+  if (!existsSync(dir)) git(night.repo, ['worktree', 'add', '--quiet', '--detach', dir, 'refs/heads/' + night.branch])
+  git(dir, ['merge', '--abort'], { ok: true }); git(dir, ['reset', '--hard', '--quiet', 'refs/heads/' + night.branch]); git(dir, ['clean', '-fdq']); return dir
+}
+/** Takes away a task's folder and branch. Only after its work is on the night branch or saved on a branch of its own. */
+export function closeFolder(night, worktree, branch) {
+  git(night.repo, ['worktree', 'remove', '--force', worktree], { ok: true }); if (branch && !existsSync(worktree)) git(night.repo, ['branch', '-D', branch], { ok: true })
 }
 /** Puts a task's folder on what the night branch has now. Only Chatdeck calls it, for a folder it made itself. */
 export function catchUp(night, task) {

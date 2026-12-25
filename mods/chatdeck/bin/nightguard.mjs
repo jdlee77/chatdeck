@@ -6,7 +6,7 @@
 //   Layer 2  bin/nightrepo.mjs            what a task really changed, before it goes on the night branch
 //   Layer 3  nightEnv(env, dir)           the agents start without the person's logins
 // ctx: { worktree (the agent's own; the only place it changes), scratch (its notes folder), cwd, commands: approved command lines,
-//        leadTool: the Lead's reporting program (nightlead.mjs), offLimits: folders or files in the project, internet: bool, isNew(abs) -> true for a file that wasn't there at the start }
+//        readOnly: true for the Lead, which writes only its notes, leadTool: the agents' reporting program (nightlead.mjs), offLimits: folders or files in the project, internet: bool, isNew(abs) -> true for a file that wasn't there at the start }
 import { realpathSync, readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, dirname, join, relative, isAbsolute, sep, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,6 +51,7 @@ export function protectedFile(rel, offLimits = []) {
 function badWrite(ctx, p) {
   const a = place(ctx, p)
   if (ctx.scratch && within(a, ctx.scratch)) return null
+  if (ctx.readOnly) return 'The Lead doesn\'t change the project itself (' + p + '). Hand it to a worker.'
   if (!within(a, ctx.worktree)) return 'It would change ' + p + ', outside this task\'s own copy of the project.'
   const why = protectedFile(relative(realPlace(ctx.worktree), realPlace(a)), ctx.offLimits) || protectedFile(relative(resolve(ctx.worktree), a).startsWith('..') ? 'x' : relative(resolve(ctx.worktree), a), ctx.offLimits)
   return why ? 'It would change ' + p + ': ' + why + '.' : null
@@ -179,6 +180,7 @@ function git(args, ctx) {
   const sub = args[i], a = args.slice(i + 1), fl = flags(a), p = plain(a)
   if (!within(ctx.cwd || ctx.worktree, ctx.worktree)) return 'git works only in this task\'s own copy of the project.'
   const files = () => firstBad(a, (x) => { for (const y of pathParts(x)) { const q = y.includes(':') ? y.slice(y.indexOf(':') + 1) : y; if (q.split(/[\\/]/).some((z) => isSecretFile(z))) return x + ' can hold secrets.'; if (/^([\\/]|\.\.([\\/]|$)|[A-Za-z]:[\\/])/.test(y) && badRead(ctx, y)) return badRead(ctx, y) } return null })
+  if (ctx.readOnly && /^(add|commit|restore|mv)$/.test(sub || '')) return 'The Lead doesn\'t change the project itself (git ' + sub + '). Hand it to a worker.'
   switch (sub) {
     case 'status': case 'diff': case 'log': case 'show': case 'blame': case 'ls-files': case 'rev-parse': case 'shortlog': case 'describe': case 'merge-base': case 'ls-tree': {
       const f = hasLong(a, ['--output', '--ext-diff', '--textconv', '--no-index', '--output-directory', '--contents']); if (f) return 'git ' + sub + ' ' + f + ' is not on the list.'

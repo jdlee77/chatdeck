@@ -1,6 +1,6 @@
 // What a Night Shift remembers: one folder per shift with its settings (shift.json) and everything that happened (events.jsonl, only ever added to).
 // Also the project's checks (its approved test, build and lint commands). Agents can't write here; they report through nightlead.mjs.
-import { appendFileSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, basename, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
@@ -19,23 +19,32 @@ export const events = (dir) => lines(join(dir, 'events.jsonl'))
 export const refusals = (dir) => lines(join(dir, 'refused.jsonl'))
 
 export const PARKS_BEFORE_FALLBACK = 3
-/** Where the shift stands, from its events. */
+export const MAX_SENT_BACK = 2
+/** Where the shift stands, from its events. latest: the checks on the night branch as it is now, so a test that was fixed tonight can't be broken again. A task is working, reported, stuck (both wait for the Lead), done or parked. */
 export function standing(evs) {
-  const s = { tasks: [], open: null, row: 0, fallback: false, stuck: false, finished: null, phase: 'work', decisions: [], checks: {}, closing: null, ended: null }
+  const s = { tasks: [], open: [], row: 0, fallback: false, stuck: false, finished: null, phase: 'work', decisions: [], checks: {}, latest: [], closing: null, ended: null }
   for (const e of evs) {
-    if (e.kind === 'begin') { s.open = { id: e.id, title: e.title, source: e.source, plan: e.plan, work: e.work, began: e.at, tries: [] }; s.tasks.push(s.open) }
-    else if (e.kind === 'not-accepted' && s.open) s.open.tries.push(e.why)
-    else if (e.kind === 'accept' && s.open) { Object.assign(s.open, { state: 'done', done: e.done, why: e.why, tested: e.tested, unsure: e.unsure, commit: e.commit, checks: e.checks }); s.open = null; s.row = 0 }
-    else if (e.kind === 'park' && s.open) {
-      Object.assign(s.open, { state: 'parked', why: e.why, next: e.next, decision: e.decision, snapshot: e.snapshot, unfinished: Boolean(e.unfinished) }); s.open = null
+    const t = e.id ? s.tasks.find((x) => x.id === e.id) : null
+    if (e.kind === 'assign') s.tasks.push({ id: e.id, title: e.title, source: e.source, plan: e.plan, files: e.files, work: e.work, began: e.at, state: 'working', round: 1, tries: [], sentBack: 0, orders: null })
+    else if (t && e.kind === 'not-ready') t.tries.push(e.why)
+    else if (t && e.kind === 'report') { t.state = 'reported'; t.report = e.report; t.head = e.head }
+    else if (t && e.kind === 'stuck') { t.state = 'stuck'; t.trouble = e.trouble }
+    else if (t && e.kind === 'not-accepted') { t.tries.push(e.why); t.clash = Boolean(e.clash) }
+    else if (t && e.kind === 'sendback') { t.state = 'working'; t.round++; t.sentBack++; t.orders = e.orders; t.tries.push(['Sent back: ' + e.orders]); t.clash = false; t.trouble = null }
+    else if (t && e.kind === 'accept') { Object.assign(t, { state: 'done', done: e.done, review: e.review, commit: e.commit }); s.row = 0; if (e.checks) s.latest = e.checks }
+    else if (e.kind === 'park') {
+      // Something only the person can do is parked without a worker ever starting on it.
+      const p = t || s.tasks[s.tasks.push({ id: e.id, title: e.title, source: e.source, tries: [], sentBack: 0 }) - 1]
+      Object.assign(p, { state: 'parked', why: e.why, next: e.next, decision: e.decision, snapshot: e.snapshot, unfinished: Boolean(e.unfinished) })
       if (!e.unfinished && ++s.row >= PARKS_BEFORE_FALLBACK) { if (s.fallback) s.stuck = true; s.fallback = true; s.row = 0 }
     } else if (e.kind === 'decision') s.decisions.push(e)
     else if (e.kind === 'finish') s.finished = e.why
     else if (e.kind === 'phase') s.phase = e.phase
-    else if (e.kind === 'checks') s.checks[e.when] = e.results
+    else if (e.kind === 'checks') { s.checks[e.when] = e.results; if (e.when === 'start') s.latest = e.results }
     else if (e.kind === 'closing') s.closing = e.words
     else if (e.kind === 'end') s.ended = e
   }
+  s.open = s.tasks.filter((x) => x.state !== 'done' && x.state !== 'parked')
   return s
 }
 
@@ -65,6 +74,12 @@ export function runLine(line, cwd, env, ms = 10 * 60000) {
     c.on('error', (e) => { add(e.message); end(-1) }); c.on('close', end)
   })
 }
+/** Installs exactly what the lockfile lists, once per folder. null when all is well, else what went wrong. */
+export async function prepare(dir, env) {
+  const line = existsSync(join(dir, 'node_modules')) ? null : existsSync(join(dir, 'package-lock.json')) ? 'npm ci --no-audit --no-fund' : existsSync(join(dir, 'pnpm-lock.yaml')) ? 'pnpm install --frozen-lockfile' : existsSync(join(dir, 'yarn.lock')) ? 'yarn install --frozen-lockfile' : null
+  if (!line) return null
+  const r = await runLine(line, dir, env); return r.ok ? null : 'The project\'s packages couldn\'t be installed (' + line + '): ' + r.out.trim().split('\n').at(-1)
+}
 export async function runChecks(commands, cwd, env, ms) {
   const r = []
   for (const line of commands) { const x = await runLine(line, cwd, env, ms); r.push({ line, ok: x.ok, slow: x.slow, failed: x.ok ? 0 : countFailed(x.out), names: x.ok ? [] : failedNames(x.out), tail: x.ok ? '' : x.out.trim().split('\n').slice(-25).join('\n').slice(-2500) }) }
@@ -76,10 +91,10 @@ export function worse(before = [], now = []) {
   for (const n of now) {
     if (n.ok) continue
     const b = before.find((x) => x.line === n.line)
-    if (!b || b.ok) { bad.push('"' + n.line + '" passed at the start and fails now' + (n.slow ? ' (it took too long)' : '') + '.'); continue }
+    if (!b || b.ok) { bad.push('"' + n.line + '" passed before and fails now' + (n.slow ? ' (it took too long)' : '') + '.'); continue }
     const fresh = n.names.filter((x) => !b.names.includes(x))
     if (fresh.length) bad.push('"' + n.line + '" has new failures: ' + fresh.slice(0, 5).join('; ') + '.')
-    else if (b.failed != null && (n.failed == null || n.failed > b.failed)) bad.push('"' + n.line + '" fails more than at the start.')
+    else if (b.failed != null && (n.failed == null || n.failed > b.failed)) bad.push('"' + n.line + '" fails more than before.')
   }
   return bad
 }

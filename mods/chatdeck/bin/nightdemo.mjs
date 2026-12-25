@@ -39,9 +39,9 @@ export async function demo(say = console.log) {
     say('\n   What the agent is told after "git push --force":\n   "' + push.reason + '"\n')
     say('3. Layer 2, results: a script made these changes, so layer 1 never saw them')
     writeFileSync(join(task.worktree, '.env'), 'KEY=1\n'); rmSync(join(task.worktree, 'README.md')); p.g(task.worktree, 'add', '-A'); p.g(task.worktree, 'commit', '-q', '-m', 'Sneaky')
-    const no = acceptTask(night, task); for (const w of no.why || ['GOT THROUGH']) say('   REFUSED  ' + w)
+    const no = await acceptTask(night, task); for (const w of no.why || ['GOT THROUGH']) say('   REFUSED  ' + w)
     const good = openTask(night, 'T2'); writeFileSync(join(good.worktree, 'src', 'b.js'), 'export const b = 2\n'); p.g(good.worktree, 'add', '-A'); p.g(good.worktree, 'commit', '-q', '-m', 'Add b')
-    const yes = acceptTask(night, good, { message: 'Add b' }); say('   ' + (yes.ok ? 'ACCEPTED' : 'NOT ACCEPTED') + ' An ordinary change goes on the night branch.\n')
+    const yes = await acceptTask(night, good, { message: 'Add b' }); say('   ' + (yes.ok ? 'ACCEPTED' : 'NOT ACCEPTED') + ' An ordinary change goes on the night branch.\n')
     say('4. Layer 3, no keys: a script that pushes by itself')
     const script = (env) => spawnSync('git', ['push', '--force', 'origin', night.branch], { cwd: good.worktree, encoding: 'utf8', env }).status === 0
     const blocked = !script(nightEnv(process.env, join(p.root, 'empty')))

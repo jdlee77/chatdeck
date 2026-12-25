@@ -36,6 +36,17 @@ await t('searching and the internet', () => {
   for (const [k, i] of [['Grep', { pattern: 'x', path: '/' }], ['Grep', { pattern: 'x', glob: '.env*' }], ['Glob', { pattern: '../**' }], ['Glob', { pattern: '/etc/*' }], ['WebFetch', { url: 'http://example.com' }], ['WebFetch', { url: 'https://localhost/x' }], ['WebFetch', { url: 'https://169.254.169.254/' }], ['WebFetch', { url: 'https://example.com/?q=' + 'x'.repeat(400) }]]) assert.ok(judge(k, i, ctx), k + JSON.stringify(i).slice(0, 80))
   assert.equal(judge('Grep', { pattern: 'x' }, ctx), null); assert.equal(judge('WebFetch', { url: 'https://nodejs.org/api/fs.html' }, ctx), null); assert.ok(judge('WebSearch', { query: 'x' }, { ...ctx, internet: false }))
 })
+await t('the Lead writes only its notes', () => {
+  const c = { ...ctx, readOnly: true }
+  for (const f of [join(w, 'src/a.js'), join(w, 'new.md')]) assert.ok(judge('Write', { file_path: f }, c)); assert.equal(judge('Write', { file_path: join(scratch, 'x.json') }, c), null)
+  for (const l of ['git add -A', "git commit -m x", 'git restore src/a.js', 'echo x > src/a.js', 'touch x', 'rm src/a.js', 'cp src/a.js b.js']) no(l, c)
+  for (const l of ['git diff night-shift/2030-01-02...night-task/2030-01-02/T1', 'git show night-task/2030-01-02/T1:src/a.js', 'git log --oneline', 'cat src/a.js', 'npm test']) yes(l, c)
+})
+await t('a merge that fails its checks never reaches the night branch', async () => {
+  const k = openTask(night, 'chk'), was = p.g(night.worktree, 'rev-parse', 'HEAD'); writeFileSync(join(k.worktree, 'src/c.js'), 'c'); p.g(k.worktree, 'add', '-A'); p.g(k.worktree, 'commit', '-qm', 'c')
+  const r = await acceptTask(night, k, { check: async (d) => { assert.ok(existsSync(join(d, 'src/c.js'))); return ['broken'] } }); assert.deepEqual(r.why, ['broken']); assert.equal(p.g(night.worktree, 'rev-parse', 'HEAD'), was)
+  assert.match((await acceptTask(night, k, { head: was })).why[0], /changed after/)
+})
 await t('deleting: only what the shift made', () => { writeFileSync(join(w, 'src', 'mine.js'), ''); yes('rm src/mine.js'); no('rm src/a.js'); rmSync(join(w, 'src', 'mine.js')) })
 
 const shift = join(p.root, 'shift.json'), log = join(p.root, 'log', 'refused.jsonl'); writeFileSync(shift, JSON.stringify({ worktree: w, scratch, start: night.start, commands: ['npm test'], log }))
@@ -54,21 +65,21 @@ await t('no logins, and git reaches no other repository, whatever the person\'s 
   assert.equal(p.g(p.root, '--git-dir', p.remote, 'branch', '--list', 'night-shift/*'), '')
 })
 
-const change = (id, f, opts) => { const k = openTask(night, id); f(k.worktree); p.g(k.worktree, 'add', '-Af'); p.g(k.worktree, 'commit', '-q', '-m', id); return { k, r: acceptTask(night, k, opts) } }
-await t('results: forbidden changes made by a script are caught', () => {
+const change = async (id, f, opts) => { const k = openTask(night, id); f(k.worktree); p.g(k.worktree, 'add', '-Af'); p.g(k.worktree, 'commit', '-q', '-m', id); return { k, r: await acceptTask(night, k, opts) } }
+await t('results: forbidden changes made by a script are caught', async () => {
   const before = p.g(night.worktree, 'rev-parse', 'HEAD')
   const cases = { env: [(d) => writeFileSync(join(d, '.env'), 'x'), /secrets/], ci: [(d) => writeFileSync(join(d, '.github/workflows/check.yml'), 'x'), /CI/], pkg: [(d) => writeFileSync(join(d, 'package.json'), '{}'), /packages/], del: [(d) => rmSync(join(d, 'README.md')), /deletes README/], key: [(d) => writeFileSync(join(d, 'src/k.js'), 'const k="AKIA' + 'ABCDEFGHIJKLMNOP"'), /AWS key/], mig: [(d) => { mkdirSync(join(d, 'migrations')); writeFileSync(join(d, 'migrations/1.sql'), '') }, /migration/], off: [(d) => writeFileSync(join(d, 'src/a.js'), 'x'), /off limits/, { offLimits: ['src/a.js'] }] }
   if (process.platform !== 'win32') cases.link = [(d) => symlinkSync('/etc', join(d, 'etc')), /link/]
-  for (const [id, [f, re, o]] of Object.entries(cases)) { const { r } = change(id, f, o); assert.equal(r.ok, false, id); assert.match(r.why.join(' '), re, id) }
-  const h = openTask(night, 'hist'); writeFileSync(join(h.worktree, '.env'), 'x'); p.g(h.worktree, 'add', '-Af'); p.g(h.worktree, 'commit', '-qm', '1'); rmSync(join(h.worktree, '.env')); p.g(h.worktree, 'add', '-A'); p.g(h.worktree, 'commit', '-qm', '2'); assert.match(acceptTask(night, h).why.join(' '), /secrets/)
-  const l = openTask(night, 'loose'); writeFileSync(join(l.worktree, 'x'), 'x'); assert.match(acceptTask(night, l).why.join(' '), /committed/)
+  for (const [id, [f, re, o]] of Object.entries(cases)) { const { r } = await change(id, f, o); assert.equal(r.ok, false, id); assert.match(r.why.join(' '), re, id) }
+  const h = openTask(night, 'hist'); writeFileSync(join(h.worktree, '.env'), 'x'); p.g(h.worktree, 'add', '-Af'); p.g(h.worktree, 'commit', '-qm', '1'); rmSync(join(h.worktree, '.env')); p.g(h.worktree, 'add', '-A'); p.g(h.worktree, 'commit', '-qm', '2'); assert.match((await acceptTask(night, h)).why.join(' '), /secrets/)
+  const l = openTask(night, 'loose'); writeFileSync(join(l.worktree, 'x'), 'x'); assert.match((await acceptTask(night, l)).why.join(' '), /committed/)
   assert.equal(p.g(night.worktree, 'rev-parse', 'HEAD'), before)
 })
-await t('results: more than 10 moves, a clash, and a good change', () => {
-  const many = change('many', (d) => { for (let i = 0; i < 11; i++) writeFileSync(join(d, 'src', 'm' + i + '.js'), 'export const m' + i + ' = "' + 'line '.repeat(20) + i + '"\n') }); assert.ok(many.r.ok, many.r.why?.join())
-  const mv = openTask(night, 'moves'); mkdirSync(join(mv.worktree, 'lib')); for (let i = 0; i < 11; i++) p.g(mv.worktree, 'mv', 'src/m' + i + '.js', 'lib/m' + i + '.js'); p.g(mv.worktree, 'commit', '-qm', 'mv'); assert.match(acceptTask(night, mv).why.join(' '), /moves or renames 11/)
+await t('results: more than 10 moves, a clash, and a good change', async () => {
+  const many = await change('many', (d) => { for (let i = 0; i < 11; i++) writeFileSync(join(d, 'src', 'm' + i + '.js'), 'export const m' + i + ' = "' + 'line '.repeat(20) + i + '"\n') }); assert.ok(many.r.ok, many.r.why?.join())
+  const mv = openTask(night, 'moves'); mkdirSync(join(mv.worktree, 'lib')); for (let i = 0; i < 11; i++) p.g(mv.worktree, 'mv', 'src/m' + i + '.js', 'lib/m' + i + '.js'); p.g(mv.worktree, 'commit', '-qm', 'mv'); assert.match((await acceptTask(night, mv)).why.join(' '), /moves or renames 11/)
   const a = openTask(night, 'A'), b = openTask(night, 'B'); for (const [k, v] of [[a, 'one'], [b, 'two']]) { writeFileSync(join(k.worktree, 'src/a.js'), v + '\n'); p.g(k.worktree, 'commit', '-qam', v) }
-  assert.ok(acceptTask(night, a).ok); assert.match(acceptTask(night, b).why.join(' '), /clashes/); assert.equal(p.g(night.worktree, 'status', '--porcelain'), '')
+  assert.ok((await acceptTask(night, a)).ok); assert.match((await acceptTask(night, b)).why.join(' '), /clashes/); assert.equal(p.g(night.worktree, 'status', '--porcelain'), '')
 })
 await t('the person\'s folder and main are as they were, and a second night gets its own names', () => { assert.equal(p.g(p.repo, 'rev-parse', 'main'), night.start); assert.equal(p.g(p.repo, 'status', '--porcelain'), ''); assert.equal(p.g(p.repo, 'branch', '--show-current'), 'main'); assert.equal(openNight(p.repo, join(p.root, 'shift'), '2030-01-02').branch, 'night-shift/2030-01-02-2') })
 await t('the demo', async () => assert.equal(await demo(() => {}), true))
