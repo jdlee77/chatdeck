@@ -1,7 +1,7 @@
 # Night Shift (spec, 2026-12-25)
 
-Status: phases 1 to 4 of section 10 are built: discovery, the guard, and a shift with a Lead and workers, started from a
-terminal. The Chatdeck button and Keep, Keep some and Discard are not.
+Status: phases 1 to 5 of section 10 are built: discovery, the guard, a shift with a Lead and workers, and the Chatdeck
+part. The rehearsal on a real project is not done yet.
 
 Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
 two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
@@ -200,7 +200,7 @@ person.
 real commit:
 
 ```bash
-git revert -m 1 <the night's merge commit>
+git revert --no-edit -m 1 <the night's merge commit>
 ```
 
 ## 9. Settings
@@ -256,6 +256,21 @@ Each phase is shown working to the person before the next begins.
 - Workers stop a little before the Lead, so there is time to review. Work that was ready but not reviewed is saved and
   named in the briefing, never merged.
 - At the end the agents' folders are taken away. The night branch and the branches with saved work stay.
+
+**Built (phase 5):** `bin/nightdesk.mjs` (what the window asks), `bin/nightmorning.mjs` (Keep, Discard, Bring back),
+`lib/night.js` (the window) and the Night Shift row in the sidebar.
+
+- Start opens a Herdr background terminal of its own, so the shift goes on when the window, or Herdr's window, closes.
+- When a shift ends, or can't start, the window opens once by itself: with the briefing, or with the reason. If
+  Chatdeck was closed, that happens the next time it opens.
+- Keep makes the merge commit in a separate folder first. If main hasn't changed since clock-in, the same files were
+  already tested at the end of the shift. If it has, or with Keep some, the checks run again and must be no worse than
+  main. Only then does main move, in one step.
+- Keep some refuses a choice that needs a task left out, and names that task.
+- Discard renames the branch to `night-aside/<night>`. It is deleted after 30 days, and only if nobody worked on it since.
+- On a computer where git has no name and email, the night's commits are signed NightShift, and the undo command says so
+  too. Without this the first live run broke off.
+- The form shows that sending to GitHub is always off. It has no setting for the usage cap or the fallback order yet.
 
 ## 11. Done when
 

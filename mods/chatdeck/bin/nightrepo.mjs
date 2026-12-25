@@ -6,11 +6,19 @@ import { join, dirname } from 'node:path'
 import { protectedFile, NO_REMOTE } from './nightguard.mjs'
 
 export const MAX_MOVES = 10
+const COMMITS = new Set(['commit', 'commit-tree', 'merge', 'cherry-pick', 'revert', 'stash', 'tag'])
+// A computer where git was never told a name and email can't make commits. There, the night's commits are signed Night Shift.
+const NOBODY = ['-c', 'user.name=NightShift', '-c', 'user.email=night-shift@localhost'], named = new Map()
+const nameless = (dir, env) => { if (!named.has(dir)) named.set(dir, spawnSync('git', ['var', 'GIT_COMMITTER_IDENT'], { cwd: dir, env }).status === 0 && spawnSync('git', ['var', 'GIT_AUTHOR_IDENT'], { cwd: dir, env }).status === 0); return !named.get(dir) }
+/** The same for the agents' own commits. */
+export const signer = (dir) => (nameless(dir, process.env) ? { GIT_AUTHOR_NAME: 'NightShift', GIT_AUTHOR_EMAIL: 'night-shift@localhost', GIT_COMMITTER_NAME: 'NightShift', GIT_COMMITTER_EMAIL: 'night-shift@localhost' } : {})
+/** How a command that makes a commit starts, for the person to copy. */
+export const gitWord = (dir) => ['git', ...(nameless(dir, process.env) ? NOBODY : [])].join(' ')
 /** git in dir. No hooks, no other repository, nobody asked: these run while the person is away. */
 export function git(dir, args, { ok = false } = {}) {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
   for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|CONFIG.*|OBJECT_DIRECTORY|NAMESPACE)$/.test(k)) delete env[k]
-  const r = spawnSync('git', ['-c', 'core.hooksPath=' + join(dir, '.no-hooks-here'), ...NO_REMOTE.flatMap((k) => ['-c', k + '=never']), '-c', 'core.quotePath=false', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', '-c', 'core.fsmonitor=false', ...args], { cwd: dir, encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024, windowsHide: true })
+  const r = spawnSync('git', ['-c', 'core.hooksPath=' + join(dir, '.no-hooks-here'), ...NO_REMOTE.flatMap((k) => ['-c', k + '=never']), '-c', 'core.quotePath=false', '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', '-c', 'core.fsmonitor=false', ...(COMMITS.has(args[0]) && nameless(dir, env) ? NOBODY : []), ...args], { cwd: dir, encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024, windowsHide: true })
   if (r.status !== 0 && !ok) throw new Error('git ' + args[0] + ': ' + (r.stderr || r.error?.message || 'failed').trim().split('\n').at(-1))
   return { code: r.status, out: r.stdout || '' }
 }

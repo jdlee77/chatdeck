@@ -1,5 +1,6 @@
 // The two documents of a Night Shift (specs/night-shift.md section 7). PURE. Results, commits, times and refusals come from Chatdeck's records;
 // the Lead's own words are used only where words are needed, so a shift that broke off still gets both.
+import { gitWord } from './nightrepo.mjs'
 const clock = (iso) => { const d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
 const long = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min' }
 const one = (s) => String(s ?? '').replace(/\s*\n\s*/g, ' ').trim()
@@ -30,8 +31,8 @@ export function briefing(f) {
   if (!kept) out.push('Nothing was changed, so there is nothing to keep or undo.', '')
   else out.push('Your project is as you left it. The night\'s work is on its own branch, `' + f.night.branch + '`.', '',
     'To keep nothing, do nothing.', '', 'To see what changed, run this in the project\'s folder:', '', '```bash', 'git diff --stat ' + f.night.tag + ' ' + f.night.branch, '```', '',
-    'To keep all of it (on `' + f.night.main + '`, with your own changes committed first):', '', '```bash', 'git merge --no-ff -m "' + keepMessage(f.name) + '" ' + f.night.branch, '```', '',
-    'To undo the whole night after keeping it:', '', '```bash', 'git revert --no-edit -m 1 ":/^' + keepMessage(f.name) + '"', '```', '')
+    'To keep all of it (on `' + f.night.main + '`, with your own changes committed first):', '', '```bash', gitWord(f.repo) + ' merge --no-ff -m "' + keepMessage(f.name) + '" ' + f.night.branch, '```', '',
+    'To undo the whole night after keeping it:', '', '```bash', gitWord(f.repo) + ' revert --no-edit -m 1 ":/^' + keepMessage(f.name) + '"', '```', '')
   out.push('## Refused by the guard', '', f.refused.length ? n(f.refused.length, 'action') + ' refused before running:' + '\n\n' + [...new Set(f.refused.map((r) => '- `' + one(r.refused).replace(/`/g, "'").slice(0, 90) + '`'))].slice(0, 6).join('\n') + (new Set(f.refused.map((r) => r.refused)).size > 6 ? '\n- and more, in the shift log' : '') : 'Nothing was refused.', '')
   out.push('## Today', '', bullets(words?.suggestions?.slice(0, 4) || [ask.length ? 'Answer the question' + (ask.length > 1 ? 's' : '') + ' above.' : null, kept ? 'Look at the night\'s work, then keep it or leave it.' : null, parked.length ? 'Pick up what was parked.' : null].filter(Boolean), 'Nothing in particular.'), '')
   return out.join('\n')

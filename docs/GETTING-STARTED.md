@@ -172,4 +172,5 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Hide:** out of the sidebar, still running.
 - **Archive:** done for now. You can resume it later.
 - **Coordination:** teams of agents, where a lead hands out the work. You don't need it to start.
+- **Night Shift:** a team that works on one project while you're away. Nothing it does reaches your project until you choose to keep it. The README explains it.
 - **Terminal:** the text window underneath the chat. Anything the chat can't show is there.

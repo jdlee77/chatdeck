@@ -41,6 +41,11 @@
       "words": "memory tools"
     },
     {
+      "title": "Night Shift",
+      "command": "chatdeck.night",
+      "words": "overnight unattended briefing morning"
+    },
+    {
       "title": "Dashboard",
       "command": "chatdeck.dashboard",
       "words": "overview teams health map rollup"

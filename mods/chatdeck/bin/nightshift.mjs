@@ -11,18 +11,21 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { selfCheck, judge, badApproval, nightEnv, nightSettings, realPlace, NIGHT_ARGS } from './nightguard.mjs'
-import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder } from './nightrepo.mjs'
+import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
 import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed } from './nightstate.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
 import { FORMS, WORKER_FORMS, statusText } from './nightlead.mjs'
 
-const WIN = process.platform === 'win32', MAX_HOURS = 8, USAGE_CAP = 15, WAITING_MAX = 3, WORKERS_MAX = 4
+export const MAX_HOURS = 8, WAITING_MAX = 3, WORKERS_MAX = 4
+const WIN = process.platform === 'win32', USAGE_CAP = 15
 const LEAD_TOOL = fileURLToPath(new URL('./nightlead.mjs', import.meta.url)).replace(/\\/g, '/')
 const TOOLS = 'Bash,Read,Edit,Write,Grep,Glob,WebSearch,WebFetch'
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
-const runningFile = (env) => join(nightHome(env), 'running.json')
+/** How the last start went, for the window in Chatdeck. */
+export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
+export const runningFile = (env) => join(nightHome(env), 'running.json')
 export class CannotStart extends Error {}
 
 /** When the parts of a shift end. Long shifts stop beginning tasks 30 minutes before the work ends; a short one keeps the same shape. */
@@ -197,7 +200,7 @@ export async function shift(o) {
     const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(settings, nightSettings(file)); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
-    const agentEnv = { ...nightEnv(env, empty, set.keep), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
+    const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
     const common = ['--settings', settings, '--tools', TOOLS, ...NIGHT_ARGS]
 
     // The guard: first by itself, then through the real Claude Code.
@@ -215,7 +218,7 @@ export async function shift(o) {
     const before = await runChecks(set.commands, night.worktree, nightEnv(env, empty, set.keep), s.checkMs); record(dir, 'checks', { when: 'start', results: before })
     if (before.some((x) => !x.ok)) { s.warnings.push('Some tests already failed before the shift started.'); writeJson(file, s) }
     say('  Tests and checks: ' + (before.map((x) => x.line + ' ' + (x.ok ? 'passes' : 'fails' + (x.failed ? ' (' + x.failed + ')' : ''))).join(', ') || 'none') + '.')
-    const tasks = tasksFor(repo, night, env); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.\n')
+    const tasks = tasksFor(repo, night, env); o.begun?.(dir); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.\n')
 
     // Work.
     const session = randomUUID(), model = ['--model', o.model || 'opus'], workerModel = ['--model', o.workerModel || 'sonnet'], stopFile = join(dir, 'stop'), now2 = () => standing(events(dir))
@@ -286,7 +289,7 @@ export async function shift(o) {
   } catch (e) {
     // Not started: its branch and tag hold nothing, so they go again.
     if (e instanceof CannotStart && dir) { const s = readJson(join(dir, 'shift.json')); if (s) { for (const w of [s.task.worktree, s.night.worktree]) git(repo, ['worktree', 'remove', '--force', w], { ok: true }); for (const b of [s.task.branch, s.night.branch]) git(repo, ['branch', '-D', b], { ok: true }); git(repo, ['tag', '-d', s.night.tag], { ok: true }) } rmSync(dir, { recursive: true, force: true }) }
-    else if (dir && existsSync(join(dir, 'shift.json'))) { try { record(dir, 'end', { why: 'something went wrong (' + e.message.slice(0, 200) + ')' }); say('Something went wrong, but there is a briefing: ' + writeDocs(dir, { cut: true }).briefing) } catch {} }
+    else if (dir && existsSync(join(dir, 'shift.json'))) { const s = readJson(join(dir, 'shift.json')); for (const f of [() => tidy(s.night.worktree), () => leaveOpen(s, standing(events(dir)), 'The shift broke off.'), () => clearFolders(s)]) { try { f() } catch {} } try { record(dir, 'end', { why: 'something went wrong (' + e.message.slice(0, 200) + ')' }); say('Something went wrong, but there is a briefing: ' + writeDocs(dir, { cut: true }).briefing) } catch {} }
     throw e
   } finally { for (const x of signals) process.off(x, ask); rmSync(runningFile(env), { force: true }) }
 }
@@ -304,7 +307,12 @@ function options(a) {
 }
 async function cli([cmd, ...a]) {
   if (cmd === 'sample') { if (!a[0]) throw new CannotStart('Name a new folder: sample <folder>'); const { makeSample } = await import('./nightsample.mjs'); console.log('Made ' + makeSample(a[0])); return }
-  if (cmd === 'start') { await shift(options(a)); return }
+  if (cmd === 'start') {
+    const o = a[0] === '--request' ? readJson(a[1]) : options(a); if (!o) throw new CannotStart('There is no request in ' + a[1])
+    const tell = (x) => { mkdirSync(nightHome(), { recursive: true }); writeJson(outcomeFile(), { project: basename(resolve(o.project || '.')), at: Date.now(), ...x }) }
+    let begun = null; try { const r = await shift({ ...o, begun: (dir) => { begun = dir; tell({ state: 'running', dir }) } }); tell({ state: 'done', dir: r.dir }) } catch (e) { const run = readJson(runningFile()); if (!run) tell(begun && existsSync(begun) && standing(events(begun)).ended ? { state: 'done', dir: begun } : { state: e instanceof CannotStart ? 'refused' : 'failed', why: e.message }); throw e }
+    return
+  }
   const old = recover(); if (old) console.log('The last shift was cut short. Its briefing: ' + old.briefing)
   const r = readJson(runningFile())
   if (cmd === 'stop') { if (!r?.dir) console.log('No shift is running.'); else { writeFileSync(join(r.dir, 'stop'), ''); console.log('Clocking out on ' + r.project + '. The briefing will be ready in a few minutes.') } return }
