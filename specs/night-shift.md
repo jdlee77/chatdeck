@@ -1,6 +1,6 @@
 # Night Shift (spec, 2026-12-25)
 
-Status: design agreed, not built. Hide and clean up (`specs/hide-and-clean-up.md`) is built first.
+Status: phases 1 and 2 of section 10 are built (discovery and the guard). Nothing starts a shift yet.
 
 Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
 two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
@@ -19,8 +19,17 @@ worker, the task board, questions for the person, the watchdog, snapshots of unf
 New: the shift itself (settings, start, end, limits), the night guard, the night branch, choosing work, the two
 documents, and the morning review.
 
-**Not checked yet:** Herdr is not available where this was written. Before building, read
-`~/.config/herdr-app/AGENTS.md` and the output of `hc --skill` on the person's computer, and correct this spec.
+**Checked against Herdr 0.1.21 and Claude Code 2.1.358 (2026-12-25, on Linux):**
+
+- Herdr has no scheduler or night mode of its own. It can start, message, wait for and stop terminals (`hc`), and mods
+  can add buttons and windows. So Night Shift is part of the Chatdeck mod, on top of its teams.
+- A terminal started by another ends with it unless told otherwise (`--outlive-parent`), and every new terminal gets
+  the person's whole login environment. So logins must be taken out in the command that starts the agent.
+- By default Claude Code **runs** a tool call when the hook that should check it crashes or is too slow. The night
+  guard sets `onFailure: "block"` and starts agents with `--permission-mode dontAsk`, which refuses whatever the hook
+  didn't approve. Chatdeck's daytime gate still has the default.
+- Not checked: Windows, and Claude Code versions older than the one above. Clock-in must therefore also try one
+  refused call through the real Claude Code before the shift starts (phase 3).
 
 ## 2. Roles
 
@@ -122,6 +131,18 @@ gets through, the shift does not start.
 
 **Limits to be honest about:** this makes accidents unlikely; it is not a sealed box. Tests run real code with the
 person's user account. The first projects should have nothing live attached.
+
+**Built (phase 2):** `bin/nightguard.mjs` (layers 1 and 3, the self-check, the hook), `bin/nightrepo.mjs` (tag, branch,
+worktrees, layer 2) and `bin/nightdemo.mjs`. See it work: `node mods/chatdeck/bin/nightguard.mjs demo`.
+
+- What got through: a script or test an agent writes and then runs as part of the project's approved test command. It
+  can read, change or delete any file the person's account can, and use the internet. Layer 2 sees only what
+  ends up in the change, and layer 3 only removes the logins it knows.
+- Stricter than planned: every change to a package file such as `package.json` is refused, and shell lines with
+  variables or commands inside commands.
+- Agents have no PowerShell tool at night; on Windows they use Claude Code's Bash tool, which needs Git for Windows.
+- Left for phase 3: refusing work that adds test failures (needs the recorded test run at clock-in), and starting the
+  agents with these settings.
 
 ## 6. Stopping
 

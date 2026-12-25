@@ -135,6 +135,7 @@ The window has no system title bar (`titlebar: none`, traffic lights at 14,12 on
   - `status` (lib/status.js)
   - `coord` (lib/coord.js)
   - overlays: `search` (lib/search.js), `pop` (status popups, lib/pop.js), `rowmenu` (lib/rowmenu.js), `copy` (the Copy menu, lib/copy.js) and `setup` (the click-through setup, lib/setup.js with bin/setup.mjs)
+  - Night Shift (specs/night-shift.md), so far only its guard, used by nothing yet: `bin/nightguard.mjs`, `bin/nightrepo.mjs`, `bin/nightdemo.mjs`
 
   Parts share state through `setShared` keys prefixed `chatdeck.`: current address, mode, view per conversation, unread, queue, archived, hidden, names and so on. Its `mod.json` is `place: none`, with palette entries for search, the three views and the sidebar toggle.
 - **`chatdeck-toast`** is the notification toast.
