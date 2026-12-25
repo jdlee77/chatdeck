@@ -4,6 +4,10 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **Hide what you're not working on.** Right-click a conversation, space or team and choose Hide: it leaves the sidebar, its agents keep running (the menu says how many), and it is listed under Hidden (N) at the bottom, where Show in sidebar brings it back. A hidden agent that needs you, or a hidden team with a blocked member or an open question, comes back until you've dealt with it; one that finishes stays hidden and isn't counted in the badge. Starting or resuming work in something hidden shows it again. Search labels hidden conversations, and the next/previous agent keys reach them last.
+- **Clean up.** The broom in the Spaces header (or "Clean up this space…" in a space's menu) lists ended conversations untouched for 7 days or more (or 1, or 30), ticked; Archive N archives them and Undo takes that batch back.
+- `install.ps1` offers Matt Pocock's skills plugin for Claude Code. The default is no, and `-Update` never asks.
+
 ## 0.1.24 (2026-12-19)
 
 Everything installed since 0.1.23: the team board, questions, the watchdog and the Dashboard work listed below. Company branding is removed from Artifact pages and the skill set; Artifact publishing now needs only the "left out:" line.

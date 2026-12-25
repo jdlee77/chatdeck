@@ -1,6 +1,6 @@
 # Hide and clean up (spec, 2026-12-25)
 
-Status: design agreed, not built.
+Status: built; not yet tried in Herdr or on Windows (see "Done when").
 
 Goal: the sidebar shows only what you are working on now, without deleting anything.
 Words used here (hide, archive, delete, clean up, space, conversation, team) are defined in `CONTEXT.md`.
@@ -30,6 +30,7 @@ Words used here (hide, archive, delete, clean up, space, conversation, team) are
 | What happens | Result |
 | --- | --- |
 | A hidden agent needs you (`blocked`) | It shows in its normal place, and counts in the badge, until it no longer needs you; then it is hidden again |
+| A hidden team has an open question for you (`team ask`) | The team shows until it is answered |
 | A hidden agent finishes (`done`) | Stays hidden, not counted in the badge |
 | You open a hidden item to read it | Stays hidden |
 | You start or resume a conversation in a hidden space | The space is shown again for good |
@@ -54,7 +55,8 @@ pressing the button.
 
 1. Opened from a button in the **Spaces** header (all spaces), or **Clean up this space…** in a space's menu.
 2. Lists ended, unarchived conversations untouched for 7 days or more, grouped by space, all ticked. The age
-   can be switched to 1, 7 or 30 days.
+   can be switched to 1, 7 or 30 days. Hidden conversations are left out: they are "not now", not "done". Those in
+   a hidden space are listed only from that space's own menu.
 3. **Archive N** archives the ticked ones. With none ticked it is disabled; with none to list, it says so.
 4. **Undo** then unarchives exactly that batch.
 
@@ -89,7 +91,7 @@ releases yet, so checks find nothing until one is published. Keep this in its ow
   conversation may have no log yet: hold its address until the session id is known.
 - Put the decision of what to show in one pure function (what is hidden + live status in, visible and hidden lists
   out), so it can be tested without Herdr. `Rail.render`, `attention()`, the agent order and the folded strip all use it.
-- Drop entries for spaces and teams that no longer exist, but not before Herdr has loaded its spaces.
+- Entries for spaces and teams are dropped when they are deleted from the menu; ones that no longer exist are ignored.
 - The row menu popup is a fixed 250 px high: check that the added item fits.
 - No `setTimeout` or `setInterval` in `lib/*.js`; `scripts/test-notimers.mjs` enforces it.
 - Update `RECIPE.md`, `README.md` and `CHANGELOG.md` (Unreleased).

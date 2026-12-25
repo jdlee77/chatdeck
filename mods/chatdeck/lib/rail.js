@@ -4,9 +4,13 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { spaces, terminals, theme, run, exec, checking, settings, openOverlay, readTextFile, writeTextFile, setAgentOrder, pickFolder } from "herdr";
 import { openDev } from "./dev.js";
-import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn } from "./common.js";
+import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
+import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
+import { openCleanup } from "./cleanup.js";
 
 const ROW = 44;
+// Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
+const SETTLE = 15000;
 // The sidebar runs the window's full height under the 37 px header: that's how the other parts learn the height.
 const noteH = (s, z) => { const h = Math.round(s.height / z) + 37; if (Math.abs(h - S("winH", 0)) > 3) setS("winH", h); };
 
@@ -20,6 +24,8 @@ export class Rail extends View {
     if (checking()) return;
     this.hist = [];
     this.histOpen = {};
+    this.hidOpen = {}; // the hidden spaces unfolded in the Hidden list
+    this.bornAt = Date.now(); this.seen = new Set(); this.fresh = new Set();
     this.loadTeams(cx);
     this.loadHistory(cx);
     // Updates: tagged releases only, looked up at most once a day (update.mjs caches the answer); never installed by itself.
@@ -55,6 +61,7 @@ export class Rail extends View {
     // A conversation started or ended, or the spaces changed (they arrive a moment after the app starts): list the past ones again.
     const key = convos().map((c) => c.address).join(",") + "|" + spaces().map((s) => s.id + ":" + (s.folder || "")).join(",");
     if (key !== this.liveKey) { this.liveKey = key; this.loadHistory(cx); }
+    this.noteFresh();
     const cur = !isCoord() && !isDash() ? currentAddress() : null;
     if (cur !== this.lastCur) { this.lastCur = cur; cx.notify(); }
     const unread = { ...S("unread", {}) };
@@ -69,6 +76,26 @@ export class Rail extends View {
     }
     if (cur && unread[cur]) { delete unread[cur]; dirty = true; }
     if (dirty) setS("unread", unread);
+  }
+
+  // A conversation started in a hidden space, from anywhere (a key, a fork, another part): the space is shown again.
+  noteFresh() {
+    for (const c of convos()) {
+      if (this.seen.has(c.address)) continue;
+      this.seen.add(c.address);
+      if (Date.now() - this.bornAt < SETTLE) continue;
+      this.fresh.add(c.address);
+      wakeItem({ space: c.space });
+    }
+  }
+  // Hidden conversations follow their session: the terminal running each is looked up again (lib/hiding.js relink).
+  async relinkHidden() {
+    if (!Object.keys(hiddenOf(hiddenNow()).convos).length) return;
+    const live = [];
+    for (const c of convos()) if (c.isClaude) live.push({ addr: c.address, session: (await bridge(c.address).catch(() => null))?.session_id, fresh: this.fresh.has(c.address) });
+    setHidden(relink(hiddenNow(), live));
+    // Only its first look decides: hidden later on, it stays hidden.
+    for (const c of live) if (c.session) this.fresh.delete(c.addr);
   }
 
   // Past conversations: every Claude Code session log for the spaces' folders that no live terminal is using.
@@ -92,6 +119,7 @@ export class Rail extends View {
           if (rec[sess]?.space !== c.space || rec[sess]?.task !== task || rec[sess]?.path !== p) { rec[sess] = { space: c.space, task, path: p }; dirty = true; }
         }
         if (dirty) setS("sessSpace", rec);
+        await this.relinkHidden();
         const sp = spaces();
         const dirs = [...new Set(sp.filter((s) => s.folder && !s.machine).map((s) => CLAUDE() + "/projects/" + encodeCwd(s.folder)))];
         const files = Object.values(rec).map((r) => r.path).filter(Boolean);
@@ -127,6 +155,45 @@ export class Rail extends View {
   }
   menu(spec) { openOverlay({ mod: "chatdeck", props: { part: "rowmenu", ...spec }, kind: "popup", width: 250, height: 250 }); }
 
+  spaceMenu(s, running) { this.menu({ kind: "space", space: s.id, name: s.name, live: running, clean: this.cleanList(s.id) }); }
+  // What Clean up lists, for every space or one: the ended conversations with their space's name, whatever their age.
+  cleanList(space = null) {
+    const names = new Map(spaces().map((s) => [s.id, s.name]));
+    return cleanable(this.hist, { h: hiddenNow(), archived: S("archived", {}), space })
+      .map((it) => ({ session: it.session, space: it.space, spaceName: names.get(it.space) || "", name: S("sessSpace", {})[it.session]?.task || it.name, mtime: it.mtime }));
+  }
+
+  // The last row of the list: everything hidden, folded until opened. A hidden space unfolds to what is in it, so it can be opened and read.
+  hiddenList(t, vis, { all, cur, newest, liveRow, teamRow }) {
+    const isOpen = S("hiddenOpen", false);
+    const box = v_flex().id("hidden-list").flex_none().gap(2)
+      .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+      .child(h_flex().id("hidden-head").flex_none().h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .on_click(() => setS("hiddenOpen", !isOpen))
+        .child(svg(ICON(isOpen ? "chevron-down" : "chevron")).size(12).flex_none().text_color(t.dim))
+        .child(div().flex_1().text_size(12.5).text_color(t.dim).child("Hidden (" + vis.count + ")")));
+    if (!isOpen) return box;
+    const archived = S("archived", {});
+    const spaceItem = (id) => {
+      const s = spaces().find((x) => x.id === id), mine = all.filter((c) => c.space === id).sort(newest), unfolded = this.hidOpen[id] === true;
+      const ended = this.hist.filter((it) => it.space === id && !archived[it.session]);
+      return v_flex().flex_none()
+        .child(h_flex().id("hsp-" + id).flex_none().h(34).pl(14).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+          .tooltip((s.folder || s.name) + " · hidden · right-click to show in sidebar")
+          .on_click((_e, cx) => { this.hidOpen[id] = !unfolded; cx.notify(); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.spaceMenu(s, mine.length); })
+          .child(svg(ICON(unfolded ? "chevron-down" : "chevron")).size(12).flex_none().text_color(t.dim))
+          .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(s.name))
+          .child(h_flex().gap(3).children(mine.slice(0, 5).map((c) => dot(statusColor(t, c.status), 7)))))
+        .when(unfolded, (e) => e.children(mine.filter((c) => !vis.convo(c)).map(liveRow)).children(ended.map((it) => this.pastRow(t, it, cur, false)))
+          .when(!mine.length && !ended.length, (x) => x.child(div().pl(34).py(4).text_size(12).text_color(t.dim).child("No agents yet"))));
+    };
+    return box.children(vis.items.spaces.map(spaceItem))
+      .children(this.teams.filter((tm) => vis.items.teams.includes(tm.id)).map(teamRow))
+      .children([...vis.items.live].sort(newest).map(liveRow))
+      .children(vis.items.past.map((it) => this.pastRow(t, it, cur, false)));
+  }
+
   pastRow(t, it, cur, archived) {
     const sel = cur === "past:" + it.session;
     return h_flex().id("past-" + it.session).flex_none().h(40).pl(30).pr(8).gap(10).items_center().rounded(8).cursor_pointer()
@@ -152,6 +219,8 @@ export class Rail extends View {
         const list = await listTeams();
         for (const tm of list) {
           tm.log = await teamLog(tm.id);
+          // A hidden team comes back while a question of its waits for you; a shown one doesn't need the count here.
+          if (hiddenOf(hiddenNow()).teams[tm.id]) { const q = await readJson(DATA() + "/teams/" + tm.id + "/questions.json"); tm.asks = (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
           // A team with live members has its watchdog running: checked once per team while Herdr is up ("team watch"
           // starts one only if none runs). Coordination used to do this for the team it showed, even while hidden.
           // Not a self-test's throwaway team: it runs without a watchdog on purpose, and one started here outlived it.
@@ -172,9 +241,17 @@ export class Rail extends View {
     });
   }
 
-  attention() {
+  // What is shown and what is hidden now (lib/hiding.js), from the live conversations, the ended ones and the teams.
+  vis(all = convos()) {
+    return visibility(hiddenNow(), { spaces: spaces(), live: all, past: this.hist, teams: this.teams.filter((tm) => !tm.system), archived: S("archived", {}),
+      members: terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({ team: x.labels.team, status: x.status })) });
+  }
+
+  // Something hidden counts only when it needs you, not when it finishes.
+  attention(vis = this.vis()) {
     const items = [];
     for (const c of convos()) {
+      if (!vis.convo(c)) continue;
       if (c.status === "blocked") items.push({ kind: "convo", addr: c.address, label: c.task + " · needs you", n: 1 });
       else if (c.status === "done") items.push({ kind: "convo", addr: c.address, label: c.task + " · done", n: 1 });
     }
@@ -205,12 +282,17 @@ export class Rail extends View {
     const cur = !isCoord() && !isDash() ? currentAddress() : null;
     const unread = S("unread", {});
     const drafts = S("draftFlags", {});
-    const att = this.attention().filter((x) => x.addr !== cur);
+    const vis = this.vis(all);
+    const att = this.attention(vis).filter((x) => x.addr !== cur);
     const attN = att.length;
     const sysIds = new Set(this.teams.filter((tm) => tm.system).map((tm) => tm.id));
     const allMembers = terminals().filter((x) => x.state === "live" && x.labels?.team);
-    const teamMembers = allMembers.filter((x) => !sysIds.has(x.labels.team)); // Coordination's; the system team's are under System
-    const sp = spaces();
+    const shownTeams = this.teams.filter((tm) => !tm.system && vis.team(tm));
+    const awayTeams = new Set(vis.items.teams);
+    const everyMember = allMembers.filter((x) => !sysIds.has(x.labels.team)); // Coordination's; the system team's are under System
+    const teamMembers = everyMember.filter((x) => !awayTeams.has(x.labels.team));
+    const spAll = spaces();
+    const sp = spAll.filter((s) => vis.space(s.id)); // a hidden space with an agent that needs you is shown with only that agent
     const open = S("open", {});
     const arranging = !!this.arranging;
 
@@ -226,7 +308,7 @@ export class Rail extends View {
         .children(sp.map((s) => v_flex().id("strip-" + s.id).flex_none().w(40).py(6).gap(4).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip(s.name)
           .on_click(() => { patchS("open", s.id, true); setRailFolded(false); })
           .child(div().text_size(11).font_semibold().text_color(t.muted).child(s.name.slice(0, 3)))
-          .child(h_flex().flex_wrap().justify_center().gap(3).max_w(30).children(all.filter((c) => c.space === s.id).map((c) => dot(statusColor(t, c.status), 7)))))))
+          .child(h_flex().flex_wrap().justify_center().gap(3).max_w(30).children(all.filter((c) => c.space === s.id && vis.convo(c)).map((c) => dot(statusColor(t, c.status), 7)))))))
         .when(this.dev === true, (e) => e.child(div().flex_none().pt(8).child(iconBtn(t, "developer-strip", svg(ICON("terminal")).size(15).text_color(t.muted), "Developer", () => { if (this.dev === true) openDev(); }))))
         .child(div().flex_none().py(8).child(iconBtn(t, "settings-strip", svg(ICON("settings")).size(15).text_color(t.muted), "Herdr settings", () => run("app.settings"))));
     }
@@ -311,15 +393,16 @@ export class Rail extends View {
         .when(arranging, (e) => e.bg(t.accent).text_color("#ffffff")).when(!arranging, (e) => e.text_color(t.dim).hover((h) => h.bg(t.hover)))
         .on_click((_e, cx) => { this.arranging = !arranging; this.drag = null; cx.notify(); })
         .child(arranging ? "Done" : "Rearrange"))
+      .child(iconBtn(t, "clean", ICON("broom"), "Clean up: archive old ended conversations", () => openCleanup(this.cleanList())))
       .child(iconBtn(t, "new-space", ICON("plus"), "New space: choose its folder", (_e, cx) => this.newSpace(cx)));
 
     const teamRow = (tm) => {
       const n = this.teamUnread(tm);
       const on = isCoord() && !dash && S("team", null) === tm.id;
-      const mem = teamMembers.filter((m) => m.labels.team === tm.id);
+      const mem = everyMember.filter((m) => m.labels.team === tm.id);
       return h_flex().id("team-" + tm.id).flex_none().h(34).pl(32).pr(8).gap(6).items_center().rounded(8).cursor_pointer().when(on, (e) => e.bg(t.raised)).hover((h) => h.bg(t.hover))
         .on_click(() => openCoord(tm.id))
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ kind: "team", team: tm.id, name: tm.name || tm.id, live: mem.length }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ kind: "team", team: tm.id, name: tm.name || tm.id, live: mem.length, system: tm.system === true }); })
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(on ? t.foreground : t.muted).child(tm.name || tm.id))
         .child(h_flex().gap(3).children(mem.slice(0, 5).map((m) => dot(statusColor(t, m.status), 7))))
         .when(n > 0, (e) => e.child(div().id("tu-" + tm.id).min_w(22).h(20).px(6).rounded(10).bg(t.accent).text_color("#ffffff").text_size(11).font_semibold().flex().items_center().justify_center()
@@ -327,7 +410,7 @@ export class Rail extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); setS("digest", { team: tm.id, mode: "big", at: Date.now() }); openCoord(tm.id); })
           .child(String(n))));
     };
-    const teamRows = this.teams.filter((tm) => !tm.system).map(teamRow);
+    const teamRows = shownTeams.map(teamRow);
 
     // System: the agents that work on Chatdeck itself. The Chatdeck team (a team marked "system": self-heal's fix sessions are its members); its sessions are not listed here (open the team to reach them).
     const dev = this.dev === true;
@@ -342,14 +425,38 @@ export class Rail extends View {
       .child(iconBtn(t, "new-system", ICON("plus"), sysTeams.length ? "Open the Chatdeck team (starts its lead if it isn't running)" : "Start the Chatdeck team", (_e, cx) => this.startSystem(cx)));
     const sysRows = sysTeams.map(teamRow);
 
-    // Herdr's next/previous agent keys go in the order shown here: spaces top to bottom, newest update first.
-    const order = sp.flatMap((s) => all.filter((c) => c.space === s.id).sort((a, b) => (b.changed || 0) - (a.changed || 0) || b.seq - a.seq).map((c) => c.address));
+    // Herdr's next/previous agent keys go in the order shown here: spaces top to bottom, newest update first, hidden ones last.
+    const newest = (a, b) => (b.changed || 0) - (a.changed || 0) || b.seq - a.seq;
+    const order = agentOrder(spAll.flatMap((s) => all.filter((c) => c.space === s.id).sort(newest)), vis.convo);
     const orderKey = order.join(",");
     if (orderKey !== this.orderKey && !checking()) { this.orderKey = orderKey; setAgentOrder(order); }
 
+    // A running conversation's row.
+    const liveRow = (c) => {
+      const sel = c.address === cur;
+      const n = unread[c.address];
+      const glyph = { chat: "", split: "◧", terminal: ">_" }[viewOf(c.address)];
+      return h_flex().id("cv-" + c.address).flex_none().h(46).pl(30).pr(10).gap(10).items_center().rounded(8).cursor_pointer()
+        .when(sel, (e) => e.bg(t.raised)).hover((h) => h.bg(sel ? t.raised : t.hover))
+        .on_click(() => {
+          if (n) setS("digest", { addr: c.address, mode: "big", at: Date.now() });
+          openConvo(c.address);
+        })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ kind: "live", addr: c.address }); })
+        .child(dot(statusColor(t, c.status), 8))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().truncate().text_size(13).text_color(sel ? t.foreground : t.muted).child(c.task))
+          .child(h_flex().gap(4).text_size(11.5).text_color(t.dim).child(c.app + " ·").child(div().text_color(statusColor(t, c.status)).child(statusWord(c.status)))
+            .when(Boolean(drafts[c.address]) && !sel, (e) => e.child(div().italic().text_color("#c9a96e").child("· Draft")))))
+        .when(Boolean(n) && !sel, (e) => e.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.accent).text_color("#ffffff").text_size(10.5).font_semibold().flex().items_center().justify_center().child(String(n))))
+        .child(div().text_size(11).font_family("JetBrains Mono").text_color(t.dim).child(ago(c.changed)))
+        .child(div().w(16).text_size(10.5).font_family("JetBrains Mono").text_color(t.dim).child(glyph));
+    };
     const spaceList = sp.map((s, si) => {
-      const mine = all.filter((c) => c.space === s.id).sort((a, b) => (b.changed || 0) - (a.changed || 0) || b.seq - a.seq);
-      const isOpen = open[s.id] ?? true;
+      const running = all.filter((c) => c.space === s.id).length; // hidden ones too: the menu warns what a delete would stop
+      const mine = all.filter((c) => c.space === s.id && vis.convo(c)).sort(newest);
+      const part = vis.space(s.id) === "part";
+      const isOpen = part || (open[s.id] ?? true);
       const dragging = this.drag?.id === s.id;
       const head = h_flex().id("sp-" + s.id).flex_none().h(ROW).pr(4).items_center().gap(4).rounded(8)
         .when(Boolean(this.drag) && this.drag.over === si && !dragging, (e) => e.border_t(2).border_color(t.accent))
@@ -358,39 +465,20 @@ export class Rail extends View {
           .on_mouse_down("left", (ev, cx) => { cx.stop_propagation(); this.drag = { id: s.id, from: si, over: si, y0: ev.position.y }; cx.notify(); })
           .child(svg(ICON("grip")).w(10).h(14))))
         .child(h_flex().id("sph-" + s.id).flex_1().min_w(0).h(ROW).pl(arranging ? 0 : 8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-          .tooltip((s.folder || s.name) + " · right-click to rename or delete")
+          .tooltip((s.folder || s.name) + " · right-click to rename, hide or delete")
           .on_click(() => patchS("open", s.id, !isOpen))
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ kind: "space", space: s.id, name: s.name, live: mine.length }); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.spaceMenu(s, running); })
           .child(svg(ICON(isOpen && !arranging ? "chevron-down" : "chevron")).size(12).flex_none().text_color(t.dim))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(s.name))
             .child(div().truncate().text_size(11).font_family("JetBrains Mono").text_color(t.dim).child([s.machine, s.folder?.replace(/\\/g, "/").replace(/^.*\/(?=[^/]+\/[^/]+$)/, "…/"), s.branch].filter(Boolean).join(" · "))))
           .child(h_flex().gap(3).children(mine.map((c) => dot(statusColor(t, c.status), 7)))))
-        .child(iconBtn(t, "new-" + s.id, ICON("plus"), "New agent in " + s.name, () => run("tab.new", { space: s.id, argv: ["claude"] })));
-      const rows = isOpen && !arranging ? mine.map((c) => {
-        const sel = c.address === cur;
-        const n = unread[c.address];
-        const glyph = { chat: "", split: "◧", terminal: ">_" }[viewOf(c.address)];
-        return h_flex().id("cv-" + c.address).flex_none().h(46).pl(30).pr(10).gap(10).items_center().rounded(8).cursor_pointer()
-          .when(sel, (e) => e.bg(t.raised)).hover((h) => h.bg(sel ? t.raised : t.hover))
-          .on_click(() => {
-            if (n) setS("digest", { addr: c.address, mode: "big", at: Date.now() });
-            openConvo(c.address);
-          })
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu({ kind: "live", addr: c.address }); })
-          .child(dot(statusColor(t, c.status), 8))
-          .child(v_flex().flex_1().min_w(0)
-            .child(div().truncate().text_size(13).text_color(sel ? t.foreground : t.muted).child(c.task))
-            .child(h_flex().gap(4).text_size(11.5).text_color(t.dim).child(c.app + " ·").child(div().text_color(statusColor(t, c.status)).child(statusWord(c.status)))
-              .when(Boolean(drafts[c.address]) && !sel, (e) => e.child(div().italic().text_color("#c9a96e").child("· Draft")))))
-          .when(Boolean(n) && !sel, (e) => e.child(div().min_w(18).h(18).px(5).rounded(9).bg(t.accent).text_color("#ffffff").text_size(10.5).font_semibold().flex().items_center().justify_center().child(String(n))))
-          .child(div().text_size(11).font_family("JetBrains Mono").text_color(t.dim).child(ago(c.changed)))
-          .child(div().w(16).text_size(10.5).font_family("JetBrains Mono").text_color(t.dim).child(glyph));
-      }) : [];
+        .child(iconBtn(t, "new-" + s.id, ICON("plus"), "New agent in " + s.name, () => { wakeItem({ space: s.id }); run("tab.new", { space: s.id, argv: ["claude"] }); }));
+      const rows = isOpen && !arranging ? mine.map(liveRow) : [];
       // Ended conversations: the five most recent, then "Show more"; archived ones behind their own row.
       const archived = S("archived", {});
-      const pastAll = isOpen && !arranging ? this.hist.filter((it) => it.space === s.id) : [];
-      const past = pastAll.filter((it) => !archived[it.session]);
+      const pastAll = isOpen && !arranging && !part ? this.hist.filter((it) => it.space === s.id) : [];
+      const past = pastAll.filter((it) => !archived[it.session] && vis.pastItem(it));
       const arch = pastAll.filter((it) => archived[it.session]);
       const ho = this.histOpen[s.id] ?? {};
       const shown = ho.more ? past : past.slice(0, 5);
@@ -398,7 +486,7 @@ export class Rail extends View {
       const small = (id, label, onClick) => h_flex().id(id + s.id).flex_none().h(28).pl(34).pr(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click(onClick).child(div().text_size(12).text_color(t.dim).child(label));
       return v_flex().flex_none().child(head).children(rows)
-        .when(isOpen && !arranging && !mine.length && !past.length, (e) => e.child(div().pl(34).py(4).text_size(12).text_color(t.dim).child("No agents yet")))
+        .when(isOpen && !arranging && !part && !mine.length && !past.length, (e) => e.child(div().pl(34).py(4).text_size(12).text_color(t.dim).child(running || pastAll.some((it) => !archived[it.session]) ? "Everything here is hidden" : "No agents yet")))
         .children(shown.map((it) => this.pastRow(t, it, cur, false)))
         .when(past.length > 5, (e) => e.child(small("pm-", ho.more ? "Show fewer" : "Show " + (past.length - 5) + " more", toggle("more"))))
         .when(arch.length > 0, (e) => e.child(small("pa-", (ho.arch ? "Hide archived" : "Archived") + " (" + arch.length + ")", toggle("arch"))))
@@ -417,7 +505,8 @@ export class Rail extends View {
       .on_window_mouse_up("left", (_ev, cx) => {
         if (!this.drag) return;
         const d = this.drag; this.drag = null;
-        if (d.over !== d.from) run("space.move", { id: d.id, index: d.over + 1 });
+        // Rows are the shown spaces; Herdr counts all of them.
+        if (d.over !== d.from && sp[d.over]) run("space.move", { id: d.id, index: spAll.findIndex((s) => s.id === sp[d.over].id) + 1 });
         cx.notify();
       })
       .child(v_flex().id("rail-list").flex_1().min_h(0).px(4).py(6).gap(2).overflow_y_scroll()
@@ -431,7 +520,8 @@ export class Rail extends View {
           .child(div().flex_none().h(1).mx(8).my(6).bg(t.border)))
         .child(spacesHead)
         .children(spaceList)
-        .when(!sp.length, (e) => e.child(div().px(10).py(8).text_size(12.5).text_color(t.dim).child("No spaces yet. Press + to start one."))))
+        .when(!spAll.length, (e) => e.child(div().px(10).py(8).text_size(12.5).text_color(t.dim).child("No spaces yet. Press + to start one.")))
+        .when(vis.count > 0, (e) => e.child(this.hiddenList(t, vis, { all, cur, newest, liveRow, teamRow }))))
       .when(Boolean(updRow), (e) => e.child(updRow))
       .child(settingsRow);
   }

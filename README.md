@@ -2,7 +2,7 @@
 
 A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations read like a chat app instead of a terminal:
 
-- **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, archive or delete from the right-click menu.
+- **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, hide, archive or delete from the right-click menu.
 - **Views:** Chat, Split (chat beside the terminal) or Terminal.
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
 - **Status bar:** model, context and usage limits.
@@ -89,6 +89,22 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Then follow steps 4–6 above.
+
+## Keeping the sidebar to what you're working on
+
+- **Hide** (right-click a conversation, space or team) is for "not now". Nothing stops: running agents carry on, and still use your usage limits. Hidden things are listed under **Hidden (N)** at the bottom of the sidebar; right-click one and choose **Show in sidebar** to bring it back. A hidden agent that needs you comes back until you've answered it, and starting or resuming work in something hidden shows it again for good.
+- **Archive** is for "done". A running conversation is stopped first; you can resume it later from **Archived (N)** in its space.
+- **Clean up** (the broom next to Spaces, or a space's right-click menu) archives several at once: it lists ended conversations untouched for 7 days or more (or 1, or 30), you untick what to keep, and **Undo** takes it back.
+
+None of these deletes anything, and search still finds everything.
+
+## Matt Pocock's skills (optional)
+
+[His skills](https://github.com/mattpocock/skills) for Claude Code cover grilling a plan, writing specs, test-driven development and code review. They are a third-party plugin that updates itself. `install.ps1` offers to install it; on macOS and Linux, or later:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+```
 
 ## Micro tools
 
