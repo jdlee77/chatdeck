@@ -2,13 +2,16 @@
 
 A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations read like a chat app instead of a terminal:
 
-- **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, archive or delete from the right-click menu.
+- **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, hide, archive or delete from the right-click menu.
 - **Views:** Chat, Split (chat beside the terminal) or Terminal.
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
+- **Copy:** a button on every code block, reply and tool step, and one for the terminal's text.
 - **Status bar:** model, context and usage limits.
 - **Coordination:** teams of agents (a lead plus workers), with a "While you were away" digest. Members work from a shared task board, the lead collects questions only you can answer, and a watchdog keeps the team moving through idle stretches and usage limits.
 
 ![A Chatdeck team in Coordination: the lead in the middle, workers around it, and the messages between them](preview.png)
+
+**New here? Follow [Getting started](docs/GETTING-STARTED.md):** it takes you from nothing installed to your first conversation, step by step.
 
 ## What it needs
 
@@ -83,12 +86,36 @@ No request leaves your machine when Jev is off.
 ## Install from GitHub
 
 ```powershell
-git clone https://github.com/tdl338/chatdeck
+git clone https://github.com/jdlee77/chatdeck
 cd chatdeck
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Then follow steps 4–6 above.
+
+## Copying code and text
+
+- **In the chat:** each code block has its own **Copy**, and **Copy reply** under a reply copies all of it. An opened step has **Copy command** (or **Copy file**, **Copy new text**) and **Copy output**.
+- **From anywhere:** **Copy** beside Chat / Split / Terminal lists the recent code blocks, the last reply, the whole conversation and the terminal's text. It is in the command palette too, and above a member's chat in Coordination.
+- **Part of a terminal:** hold Shift and drag.
+
+Long text the chat cuts short is copied in full.
+
+## Keeping the sidebar to what you're working on
+
+- **Hide** (right-click a conversation, space or team) is for "not now". Nothing stops: running agents carry on, and still use your usage limits. Hidden things are listed under **Hidden (N)** at the bottom of the sidebar; right-click one and choose **Show in sidebar** to bring it back. A hidden agent that needs you comes back until you've answered it, and starting or resuming work in something hidden shows it again for good.
+- **Archive** is for "done". A running conversation is stopped first; you can resume it later from **Archived (N)** in its space.
+- **Clean up** (the broom next to Spaces, or a space's right-click menu) archives several at once: it lists ended conversations untouched for 7 days or more (or 1, or 30), you untick what to keep, and **Undo** takes it back.
+
+None of these deletes anything, and search still finds everything.
+
+## Matt Pocock's skills (optional)
+
+[His skills](https://github.com/mattpocock/skills) for Claude Code cover grilling a plan, writing specs, test-driven development and code review. They are a third-party plugin that updates itself. `install.ps1` offers to install it; on macOS and Linux, or later:
+
+```bash
+claude plugin install mattpocock-skills@claude-plugins-official
+```
 
 ## Micro tools
 

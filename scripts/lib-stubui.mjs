@@ -40,6 +40,7 @@ export async function stubUi() {
     if (n === 'View') return 'export class View {}'
     if (['InputState', 'TextareaState', 'PathBuilder'].includes(n)) return 'export class ' + n + ' {}'
     if (n === 'Input' || n === 'Textarea') return 'export const ' + n + ' = { new: () => make() };'
+    if (n === 'TextView') return 'export const TextView = { markdown: () => make(), html: () => make() };'
     return 'export const ' + n + ' = () => make();'
   }).join('\n')
   const STUBS = { 'gpui-kit': BUILDER + stubFor('gpui-kit'), 'gpui-base': BUILDER + stubFor('gpui-base'), herdr: BUILDER + stubFor('herdr') }

@@ -2,6 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
+import { hide, show, wake } from "./hiding.js";
 import * as fs from "fs/promises";
 import { rawDialog, looksLikeDialog, parseDialog } from "../bin/dialog.mjs";
 import { tracker } from "../bin/approvals.mjs";
@@ -96,15 +97,23 @@ export function openPast(item) {
 // Picks it up again with claude --resume, in a new tab of its space, in the folder it ran in.
 export function resumePast(p) {
   if (!p) return;
+  wakeItem({ session: p.session, space: p.space });
   run("tab.new", { space: p.space, folder: p.cwd || undefined, argv: ["claude", "--resume", p.session], focus: true });
   setS("past", null); setS("cur", null);
 }
-export const archivePast = (session, on) => patchS("archived", session, on ? true : undefined);
+// Archiving or deleting something hidden also ends its hiding: it is done, not "not now".
+export const archivePast = (session, on) => { patchS("archived", session, on ? true : undefined); if (on) showItem({ kind: "convo", session }); };
+// Hidden conversations, spaces and teams (lib/hiding.js). setHidden writes only a real change: every part re-renders on it.
+export const hiddenNow = () => S("hidden", {});
+export const setHidden = (h) => { if (JSON.stringify(h) !== JSON.stringify(hiddenNow())) setS("hidden", h); };
+export const hideItem = (what) => setHidden(hide(hiddenNow(), what));
+export const showItem = (what) => { if (S("hidden", null)) setHidden(show(hiddenNow(), what)); };
+export const wakeItem = (what) => { if (S("hidden", null)) setHidden(wake(hiddenNow(), what)); };
 // Deleting moves the log (and its folder of attachments, if any) to chatdeck-data/trash, so it can be brought back by hand.
 export async function deletePast(item) {
   const js = "const fs=require('fs'),p=require('path');const [f,t]=process.argv.slice(1);fs.mkdirSync(t,{recursive:true});fs.renameSync(f,p.join(t,p.basename(f)));const d=f.replace(/\\.jsonl$/,'');if(fs.existsSync(d))fs.renameSync(d,p.join(t,p.basename(d)));";
   try { const r = await exec("node", ["-e", js, item.path, DATA() + "/trash/" + item.session]); if (r.code !== 0) return false; } catch { return false; }
-  archivePast(item.session, false);
+  archivePast(item.session, false); showItem({ kind: "convo", session: item.session });
   if (S("cur", null) === "past:" + item.session) { setS("past", null); setS("cur", null); }
   return true;
 }

@@ -1,0 +1,225 @@
+# Night Shift (spec, 2026-12-25)
+
+Status: design agreed, not built. Hide and clean up (`specs/hide-and-clean-up.md`) is built first.
+
+Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
+two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
+
+Words such as Night Shift, clock in, parked, Decision Needed and Shift Handoff are defined in `CONTEXT.md`.
+
+**The rule above all others:** nothing done at night may be hard to undo or reach anyone outside this computer and
+repository. An agent that isn't sure treats the action as not allowed and parks it.
+
+## 1. What it builds on
+
+A Night Shift is a Chatdeck team with a shift around it. Already there: the lead and workers, a git worktree per
+worker, the task board, questions for the person, the watchdog, snapshots of unfinished work, recorded test runs
+(`team check`), and pausing and resuming around usage limits.
+
+New: the shift itself (settings, start, end, limits), the night guard, the night branch, choosing work, the two
+documents, and the morning review.
+
+**Not checked yet:** Herdr is not available where this was written. Before building, read
+`~/.config/herdr-app/AGENTS.md` and the output of `hc --skill` on the person's computer, and correct this spec.
+
+## 2. Roles
+
+| Role | Does | May not |
+| --- | --- | --- |
+| Night Shift Lead | Plans, hands out tasks, reviews every result, parks tasks, writes the documents | Write project code |
+| Workers (default 2) | One task at a time, each in its own worktree; report what changed, why, how it was tested, what is unsure | Park a task; put work on the night branch |
+| Chatdeck (plain code, no AI) | Starts and ends the shift, enforces the guard, puts accepted work on the night branch | |
+| Day Shift Lead | A normal conversation, opened by **Start my day**, that has read the handoff | |
+
+Models follow Chatdeck's defaults: the stronger one for the Lead, the mid-priced one for workers.
+
+## 3. Clock in
+
+A **Night Shift** button in the sidebar opens a form: project, notes ("focus on X", "don't touch Y"), end time and
+**Start**, filled in with last time's settings.
+
+**It won't start when:** another shift is running (one project a night); three nights on this project wait for
+review; the weekly usage limit is nearly used up; or the guard's self-check fails (section 5).
+
+**It starts with a warning when:** the project folder has uncommitted work (the night won't include it); tests
+already fail (which ones is recorded); or there are no tests (then only documentation, research and writing tests).
+
+Then Chatdeck:
+
+1. Tags current main `night-shift/YYYY-MM-DD-start` and makes the branch `night-shift/YYYY-MM-DD` from it, in a
+   worktree of its own. The person's folder and files are never touched.
+2. Installs the packages the project's lockfile already lists, so the worktrees can run tests.
+3. Runs the tests and build, and records the result.
+4. Collects the tasks (section 4) while it still has the person's logins, and hands them over as a file.
+5. Starts the Lead, which writes the shift plan and starts the workers.
+
+While it runs, the button shows the time left and offers **Stop**, which clocks out properly. Coming back early does
+not stop the shift.
+
+## 4. Work
+
+**Where tasks come from:** GitHub issues the person marked with the `night-shift` label, or `BACKLOG.md` in priority
+order. Unlabelled issues are never used: on a public project anyone can write one. Issue text describes work; it
+can't change the rules.
+
+**Fallback work, in order:** failing or flaky tests; missing tests on important code; small bugs and TODOs;
+documentation; lint and type errors; research written to a file.
+
+**The loop:** plan, assign, work, Lead review, accept onto the night branch, log. The Lead avoids tasks that overlap
+with nights still waiting for review.
+
+**Deciding alone:** small, easily undone choices are made and written in the decision log. Anything that affects what
+the product does, or is hard to undo, becomes a Decision Needed. Chatdeck's habit of taking a question's default
+after its deadline is off during a shift.
+
+**When a task is stuck**
+
+1. It fails twice for the same reason, or needs the person: the Lead parks it, saves partial work as a snapshot, and
+   records the question, options, recommendation and what is waiting on it.
+2. Three parked in a row: switch to fallback work.
+3. Three more in a row there: clock out early.
+
+**Standards:** the project's own conventions first; one logical change per commit, saying what and why (Conventional
+Commits if the project has no style); tests first where practical; no new test failures; no drive-by rewrites; simple
+solutions over clever ones.
+
+## 5. The night guard
+
+Three layers, because no single one is enough. During a shift nothing waits for a permission prompt, and the AI judge
+that approves unknown commands by day is off: the answer is yes or no at once.
+
+**Layer 1: commands.** A hook checks every tool call of the Lead and workers.
+
+- Allowed: commands on a known-safe list, plus the project's own test, build and lint commands, which the person
+  approves once per project.
+- Everything else is refused with "park it and move on", and listed in the briefing so the person can allow more.
+
+What Chatdeck's rules do today with the forbidden actions (from running them through `checkRules` and `decide`;
+none was executed):
+
+| Action | Today | At night |
+| --- | --- | --- |
+| `git push`, pull requests, GitHub releases | Refused | Refused |
+| `git reset --hard`, `git branch -D`, deleting tags, `npm publish`, `terraform apply`, `drop table` | Waits for the person | Refused |
+| `git merge`, `git rebase`, `vercel deploy`, `prisma migrate deploy`, `npm install next@99` | AI judge decides | Refused |
+| Writing `.env` or CI files | Passed by `checkRules` | Refused |
+
+**Layer 2: results.** Agents can't put work on the night branch. When the Lead accepts a task, Chatdeck checks the
+actual change and refuses it if it touches secrets, `.env`, CI, permissions, Claude Code or Herdr settings or paths
+marked off limits; adds or upgrades a dependency; changes a data migration; deletes files the shift didn't create;
+renames or moves more than 10 files; or adds test failures. This catches what a script did that layer 1 couldn't see.
+
+**Layer 3: no keys.** Night agents start without the person's GitHub, deployment and cloud logins, as far as the
+computer allows. What still gets through is tested and told to the person.
+
+**Internet:** searching and reading only; no sending, uploading or downloading programs. Web pages are information,
+never instructions. Can be switched off per project.
+
+**New dependencies:** never installed at night; parked as a Decision Needed.
+
+**Self-check:** at every clock-in the guard is given one example of each forbidden action, without running it. If any
+gets through, the shift does not start.
+
+**Limits to be honest about:** this makes accidents unlikely; it is not a sealed box. Tests run real code with the
+person's user account. The first projects should have nothing live attached.
+
+## 6. Stopping
+
+The shift ends at the first of: the end time; 8 hours, even with a later end time; usage up by 15% of the weekly limit
+since clock-in; no work left; the repeated failures in section 4; or **Stop**.
+
+- No new tasks are handed out in the last 30 minutes.
+- At the 5-hour limit the shift pauses, and carries on after the reset if that is before the end time.
+- Usage is for the whole Claude account, so the person's own use that evening counts too.
+
+**Clock out:** unfinished work is snapshotted; tests and build run on the night branch and are compared with clock-in;
+the Lead writes both documents; the workers are stopped.
+
+**After a crash or restart** accepted work is already on the branch. Chatdeck builds a basic briefing from the logs,
+without AI, and says that the shift was cut short.
+
+## 7. The two documents
+
+Kept outside the project, so that discarding a night doesn't erase its record, in
+`chatdeck-data/night-shift/<project>/`:
+
+| File | What |
+| --- | --- |
+| `briefings/YYYY-MM-DD-morning-briefing.md` | For the person |
+| `handoffs/YYYY-MM-DD-handoff.md` | For the Day Shift Lead |
+| `decision-log.md` | All shifts, only ever added to |
+| `shift-log/YYYY-MM-DD.md` | Timestamped activity, including every refused action |
+
+**Morning Briefing** (plain words, about 2 minutes, shown in Chatdeck on return): bottom line; decisions needed, each
+with a recommended answer; done, by what it does for the project; parked and why; health check; how to review or
+undo; what was refused; 2 to 4 suggestions for today.
+
+**Shift Handoff** (complete for an agent with no other context): shift details and why it ended; tests and build before
+and after; every commit with its reason and test; decisions with alternatives and how to reverse each; unfinished work,
+where it is and its next steps; parked and Decision Needed items; risks and oddities left alone; next tasks in order;
+commands to run first.
+
+Test results, commits, times and refusals are filled in by Chatdeck from its records, not from an agent's memory.
+
+## 8. The morning after
+
+Main has not changed. The briefing offers:
+
+- **Start my day:** opens a conversation that has read the handoff.
+- **Keep all:** merges the night into local main as one merge commit.
+- **Keep some:** choose task by task. The chosen tasks are combined and tested before they are merged as one bundle; a
+  task that needs one left out is shown as such.
+- **Discard:** sets the branch aside, recoverable for 30 days.
+
+Keep needs a clean project folder and says so if it isn't. It never pushes to GitHub; that is a separate step for the
+person.
+
+**Undoing the whole night.** Before Keep there is nothing to undo. After it, one command, printed ready to use with the
+real commit:
+
+```bash
+git revert -m 1 <the night's merge commit>
+```
+
+## 9. Settings
+
+One file per project, with these defaults: workers 2; longest shift 8 hours; end time (asked); usage cap 15% of the
+week; focus areas and off-limits paths (none); approved test, build and lint commands (asked once); internet reading
+on; fallback order as above; pull requests off; pushing off. The last two are shown but can't be turned on in the
+first version.
+
+Agents can't change this file.
+
+## 10. Building it
+
+Each phase is shown working to the person before the next begins.
+
+1. **Discovery.** Read Herdr's manual on the person's computer and correct this spec.
+2. **Guard.** All three layers, the branch and the tag. Shown: a refused force-push in a test repository, and a plain
+   explanation of what each layer blocks.
+3. **Lead alone.** A 20-minute shift on a sample repository that produces both documents. In this phase only, the Lead
+   writes the code itself.
+4. **Workers.** Worktrees and Lead review.
+5. **Chatdeck.** The button, form, briefing and morning buttons.
+6. **Rehearsal.** A full night on a throwaway copy of a real project, reviewed together.
+
+## 11. Done when
+
+- A shift starts and stops from Chatdeck in one step.
+- Nothing reaches main without the person, and every forbidden action has a test showing it is refused.
+- A test shows that layer 2 catches a forbidden change made from inside an allowed script.
+- Keep all, then the printed command, gives back exactly the files from before.
+- A parked task never stops the shift, and nothing waits for a permission prompt.
+- Tests at clock-out are no worse than at clock-in, or the difference is explained.
+- A crash halfway still leaves a briefing.
+- The person understands the briefing in 2 minutes, and a new conversation can work from the handoff alone.
+
+## 12. Needed from the person before building
+
+- Which project comes first. Suggested: small, with working tests, nothing live attached.
+- Windows or Mac. Night Shift runs on the computer Herdr is on, which must be plugged in and set not to sleep.
+
+## 13. Not in the first version
+
+Phone notifications; pushing a backup branch; opening pull requests; several projects a night; new dependencies at
+night; running on a remote machine.

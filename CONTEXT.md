@@ -1,0 +1,75 @@
+# Chatdeck
+
+A chat-first layout for Herdr. This glossary fixes the words for what the sidebar shows, how things leave it, and unattended work.
+
+## Language
+
+### What the sidebar holds
+
+**Space**:
+A named place tied to a folder, holding the conversations started there.
+_Avoid_: Project, workspace
+
+**Conversation**:
+One session with an agent, either running or ended.
+_Avoid_: Session, chat, thread
+
+**Team**:
+A lead and its workers under Coordination, sharing one task board.
+_Avoid_: Group, crew
+
+### Putting things away
+
+**Hide**:
+To take a conversation, space or team out of the sidebar without stopping anything: "not now". It can always be shown again.
+_Avoid_: Mute, snooze, minimize, clean up
+
+**Archive**:
+To file away a conversation you are done with. A running one is stopped first, and it can be resumed later.
+_Avoid_: Hide, close
+
+**Delete**:
+To remove a conversation, space or team for good as far as the sidebar is concerned. Never part of cleaning up.
+_Avoid_: Archive, remove
+
+**Clean up**:
+To archive several old ended conversations at once, after confirming the list.
+_Avoid_: Purge, prune, auto-archive
+
+### Night Shift
+
+**Night Shift**:
+A stretch of unattended work on one project by a team, with a set start and end, whose results wait for the person to review.
+_Avoid_: Overnight run, batch, autopilot
+
+**Night Shift Lead**:
+The lead of the team during a Night Shift. It alone may park a task.
+_Avoid_: Manager, supervisor
+
+**Day Shift Lead**:
+The agent the person works with during the day, which starts from the last Shift Handoff.
+_Avoid_: Main agent, assistant
+
+**Clock in / Clock out**:
+The start of a Night Shift, when its starting point is recorded, and its orderly end, when both documents are written.
+_Avoid_: Launch, shutdown
+
+**Parked**:
+Said of a task set aside for the night because it can't go on safely without the person.
+_Avoid_: Blocked, failed, skipped
+
+**Decision Needed**:
+A question only the person can answer, with options and a recommendation. It is never answered on their behalf during a Night Shift.
+_Avoid_: Blocker, open question
+
+**Morning Briefing**:
+The plain-language summary of a Night Shift, written for the person.
+_Avoid_: Report, digest
+
+**Shift Handoff**:
+The detailed technical account of a Night Shift, written for the Day Shift Lead.
+_Avoid_: Briefing, summary
+
+**Decision log**:
+The running record of choices agents made by themselves, with the reasons and how to reverse each one.
+_Avoid_: Shift log

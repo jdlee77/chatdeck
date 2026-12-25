@@ -6,6 +6,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { resumableOf } from "./resumable.js";
 import { asShaped } from "../bin/qshape.mjs";
 import { closingOf } from "./keeps.js";
+import { openCopy } from "./copy.js";
 import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
 import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
@@ -1099,6 +1100,7 @@ export class Coord extends View {
         .when(narrow, (e) => e.child(iconBtn(t, "chat-back", div().text_size(16).child("←"), "Back to the team", (_e, cx) => this.select(selM.address, cx))))
         .child(dot(statusColor(t, selM.status), 8)).child(div().flex_none().text_size(14).font_semibold().text_color(t.foreground).child(selM.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(selM.role + " · " + selM.model + " · " + selM.effort + ({ jev: " (Jev)", you: " (set by you)", default: " (default)" }[selM.picked] ?? "")))
+        .child(iconBtn(t, "chat-copy", ICON("copy"), "Copy code, replies or the terminal's text", () => openCopy(selM.address)))
         .child(iconBtn(t, "fs", "⤢", "Open full screen chat", () => openConvo(selM.address)))
         .when(!narrow, (e) => e.child(iconBtn(t, "chat-x", ICON("close"), "Close chat", (_e, cx) => this.select(selM.address, cx)))))
       // T189 (A35): what was made, folded on top of the chat. The lead's is the team's (who made each, and the spec files); a member's is its own.

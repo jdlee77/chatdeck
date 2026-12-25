@@ -1,6 +1,7 @@
 // Chatdeck: a chat-first Herdr layout. One mod, several parts, chosen by props.part:
 //   rail (spaces and their agents), top (title bar), chat, status, coord (Coordination),
-//   search and pop (overlays), tools (the tools bar), toolpop (a tool's card) and hub (the tools page), dash (the Dashboard). Data comes from Claude Code's session logs, the status line
+//   search and pop (overlays), tools (the tools bar), toolpop (a tool's card), hub (the tools page),
+//   dash (the Dashboard), cleanup (the Clean up dialog) and copy (the Copy menu). Data comes from Claude Code's session logs, the status line
 //   bridge (bin/statusline.mjs), Frugal's status files and the team command (bin/team.mjs).
 import { View } from "gpui-kit";
 import { props } from "herdr";
@@ -15,8 +16,10 @@ import { RowMenu } from "./lib/rowmenu.js";
 import { ToolsBar, ToolPop, Hub } from "./lib/tools.js";
 import { Dev } from "./lib/dev.js";
 import { Dash } from "./lib/dash.js";
+import { Cleanup } from "./lib/cleanup.js";
+import { CopyMenu } from "./lib/copy.js";
 
-const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash };
+const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash, cleanup: Cleanup, copy: CopyMenu };
 
 // This copy becomes the part itself (not a view nested inside a wrapper), so Herdr's live-data
 // and shared-state updates re-render the part directly.

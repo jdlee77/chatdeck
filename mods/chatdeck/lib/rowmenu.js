@@ -3,7 +3,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, run, terminals, spaces, checking, exec } from "herdr";
-import { S, setS, BIN, DATA, openCoord, btn, ICON, openConvo, openPast, resumePast, archivePast, deletePast, transcriptPath, convos, bridge, readJson } from "./common.js";
+import { S, setS, BIN, DATA, openCoord, btn, ICON, openConvo, openPast, resumePast, archivePast, deletePast, transcriptPath, convos, bridge, readJson, hiddenNow, hideItem, showItem, wakeItem } from "./common.js";
+import { norm as hiddenOf, liveHidden, pastHidden } from "./hiding.js";
+import { openCleanup } from "./cleanup.js";
 
 export class RowMenu extends View {
   init(_p, cx) {
@@ -77,6 +79,20 @@ export class RowMenu extends View {
       .on_click((_e, cx) => onClick(cx))
       .child(svg(ICON(icon)).size(14).flex_none().text_color(danger ? t.blocked : t.muted)).child(label);
   }
+  // Hide ("not now": nothing stops) or, for something hidden, Show in sidebar. `live`: how many agents in it keep running.
+  hideItemRow(t, id, live) {
+    const p = this.p, h = hiddenNow(), s = hiddenOf(h);
+    if (p.system) return null; // the System area is developer mode's own
+    const space = p.kind === "live" ? convos().find((c) => c.address === p.addr)?.space : p.item?.space;
+    // In a hidden space the space is what is hidden: showing one conversation of it would do nothing.
+    if ((p.kind === "live" || p.kind === "past") && s.spaces[space]) return null;
+    const on = p.kind === "space" ? s.spaces[p.space] : p.kind === "team" ? s.teams[p.team] : p.kind === "live" ? liveHidden(h, p.addr) : pastHidden(h, p.item?.session);
+    // The session as the menu read it when it opened; until then a running one is known by its terminal (lib/hiding.js relink).
+    const what = p.kind === "space" ? { kind: "space", id: p.space } : p.kind === "team" ? { kind: "team", id: p.team }
+      : p.kind === "live" ? { kind: "convo", addr: p.addr, session: this.session || undefined } : { kind: "convo", session: p.item?.session };
+    if (on) return this.item(t, id, "show", "Show in sidebar", () => { showItem(what); this.close(); });
+    return this.item(t, id, "hide", "Hide" + (live ? " · " + (live === 1 ? "1 agent keeps" : live + " agents keep") + " running" : ""), () => { hideItem(what); this.close(); });
+  }
   // A running conversation: its log, then close its tab (which ends the agent) and wait for the terminal to go.
   async endLive(cx) {
     const addr = this.p.addr;
@@ -110,13 +126,15 @@ export class RowMenu extends View {
       return box.child(div().px(8).pt(6).pb(4).text_size(12.5).line_height(1.4).text_color(t.foreground).child(text))
         .child(h_flex().px(6).pb(6).pt(2).gap(6).justify_end()
           .child(btn(t, "sp-no", "Cancel", () => this.close()))
-          .child(btn(t, "sp-yes", "Delete", () => { run("space.close", { id: p.space, confirmed: true }); this.close(); }, "amber")));
+          .child(btn(t, "sp-yes", "Delete", () => { run("space.close", { id: p.space, confirmed: true }); showItem({ kind: "space", id: p.space }); this.close(); }, "amber")));
     }
     return box
-      .child(this.item(t, "sp-new", "plus", "New conversation", () => { run("tab.new", { space: p.space, argv: ["claude"] }); this.close(); }))
+      .child(this.item(t, "sp-new", "plus", "New conversation", () => { wakeItem({ space: p.space }); run("tab.new", { space: p.space, argv: ["claude"] }); this.close(); }))
       .child(this.item(t, "sp-rename", "edit", "Rename…", (cx) => { this.renaming = true; this.nameIn.set_value(this.currentName()); this.nameIn.focus?.(); cx.notify(); }))
       .child(this.billingItem(t, "sp-bill"))
       .child(div().h(1).mx(6).my(2).bg(t.border))
+      .child(this.hideItemRow(t, "sp-hide", p.live))
+      .child(this.item(t, "sp-clean", "broom", "Clean up this space…", () => { this.close(); openCleanup(p.clean, p.space); }))
       .child(this.item(t, "sp-del", "trash", "Delete space…", (cx) => { this.ask = "space"; cx.notify(); }, true));
   }
   // A Coordination team: open it, rename it, or delete it (stops its sessions; its files go to chatdeck-data/trash/teams).
@@ -127,13 +145,14 @@ export class RowMenu extends View {
       return box.child(div().px(8).pt(6).pb(4).text_size(12.5).line_height(1.4).text_color(t.foreground).child("Delete the team \"" + this.currentName() + "\"?" + (n ? " Its " + (n === 1 ? "running session stops" : n + " running sessions stop") + "." : "") + " Its log, board and questions move to chatdeck-data\\trash."))
         .child(h_flex().px(6).pb(6).pt(2).gap(6).justify_end()
           .child(btn(t, "tm-no", "Cancel", () => this.close()))
-          .child(btn(t, "tm-yes", "Delete", (_e, cx) => { this.busy = "Deleting…"; cx.notify(); cx.spawn(async () => { await exec("node", [BIN() + "/team.mjs", "delete", "--team", p.team, "--force"], { timeout: 60000 }).catch(() => {}); if (S("team", null) === p.team) setS("team", null); this.close(); }); }, "amber")));
+          .child(btn(t, "tm-yes", "Delete", (_e, cx) => { this.busy = "Deleting…"; cx.notify(); cx.spawn(async () => { await exec("node", [BIN() + "/team.mjs", "delete", "--team", p.team, "--force"], { timeout: 60000 }).catch(() => {}); showItem({ kind: "team", id: p.team }); if (S("team", null) === p.team) setS("team", null); this.close(); }); }, "amber")));
     }
     return box
       .child(this.item(t, "tm-open", "coord", "Open", () => { openCoord(p.team); this.close(); }))
       .child(this.item(t, "tm-rename", "edit", "Rename…", (cx) => { this.renaming = true; this.nameIn.set_value(this.currentName()); this.nameIn.focus?.(); cx.notify(); }))
       .child(this.billingItem(t, "tm-bill"))
       .child(div().h(1).mx(6).my(2).bg(t.border))
+      .when(!p.system, (e) => e.child(this.hideItemRow(t, "tm-hide", p.live)))
       .child(this.item(t, "tm-del", "trash", "Delete team…", (cx) => { this.ask = "team"; cx.notify(); }, true));
   }
   render(cx) {
@@ -165,12 +184,14 @@ export class RowMenu extends View {
           .child(btn(t, "rm-no", "Cancel", () => this.close()))
           .child(btn(t, "rm-yes", del ? "Delete" : "Archive", (_e, cx) => this.act(this.ask, cx), "amber")));
     }
+    const hideRow = archived ? null : this.hideItemRow(t, "rm-hide", live ? 1 : 0);
     return box
       .child(this.item(t, "rm-open", "chat", "Open", (cx) => this.act("open", cx)))
       .when(!live, (e) => e.child(this.item(t, "rm-resume", "rewind", "Resume", (cx) => this.act("resume", cx))))
       .child(this.item(t, "rm-rename", "edit", "Rename…", (cx) => { this.renaming = true; this.nameIn.set_value(this.currentName()); this.nameIn.focus?.(); cx.notify(); }))
       .when(Boolean(this.session), (e) => e.child(this.billingItem(t, "rm-bill")))
       .child(div().h(1).mx(6).my(2).bg(t.border))
+      .when(Boolean(hideRow), (e) => e.child(hideRow))
       .child(archived ? this.item(t, "rm-unarch", "unarchive", "Unarchive", (cx) => this.act("unarchive", cx))
         : this.item(t, "rm-arch", "archive", live ? "Archive…" : "Archive", (cx) => { if (live) { this.ask = "archive"; cx.notify(); } else this.act("archive", cx); }))
       .child(this.item(t, "rm-del", "trash", "Delete…", (cx) => { this.ask = "delete"; cx.notify(); }, true));

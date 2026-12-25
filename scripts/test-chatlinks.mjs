@@ -7,6 +7,7 @@ const f = new Function(grab("const URL_RE") + "\n" + grab("const escMd") + "; re
 assert.equal(f.keepAngles("see https://a.com/x, ok"), "see [https://a.com/x](https://a.com/x), ok");
 assert.equal(f.keepAngles("`https://c.d` [x](https://e.f) <a>"), "`https://c.d` [x](https://e.f) \\<a>");
 assert.ok(f.plainMd("go https://z.io.").includes("](https://z.io)"));
-const n = (src.match(/TextView\.markdown/g) || []).length - 1;
-assert.equal((src.match(/on_link_click\(openLink\)/g) || []).length >= 5, true, "every chat markdown view opens links");
+const views = (src.match(/TextView\.markdown\(/g) || []).length;
+assert.ok(views >= 3);
+assert.equal((src.match(/on_link_click\(openLink\)/g) || []).length, views, "every chat markdown view opens links");
 console.log("chat links ok");
