@@ -31,7 +31,7 @@ What it touches:
 
 ## Install
 
-On Windows, run `install.ps1` from this folder (`powershell -ExecutionPolicy Bypass -File install.ps1`). It copies everything below and never overwrites existing files. Then do steps 4–6.
+On Windows, run `install.ps1` from this folder (`powershell -ExecutionPolicy Bypass -File install.ps1`). It copies everything below and never overwrites existing files. Then switch to the layout with **ctrl-shift-l**: a setup opens and does steps 4 and 5 for you.
 
 To install by hand:
 
@@ -91,7 +91,7 @@ cd chatdeck
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-Then follow steps 4–6 above.
+Then switch to the layout with **ctrl-shift-l** and follow the setup.
 
 ## Copying code and text
 

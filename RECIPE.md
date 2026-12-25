@@ -134,7 +134,7 @@ The window has no system title bar (`titlebar: none`, traffic lights at 14,12 on
   - `chat` (lib/chat.js); also `digest`, the floating card
   - `status` (lib/status.js)
   - `coord` (lib/coord.js)
-  - overlays: `search` (lib/search.js), `pop` (status popups, lib/pop.js), `rowmenu` (lib/rowmenu.js) and `copy` (the Copy menu, lib/copy.js)
+  - overlays: `search` (lib/search.js), `pop` (status popups, lib/pop.js), `rowmenu` (lib/rowmenu.js), `copy` (the Copy menu, lib/copy.js) and `setup` (the click-through setup, lib/setup.js with bin/setup.mjs)
 
   Parts share state through `setShared` keys prefixed `chatdeck.`: current address, mode, view per conversation, unread, queue, archived, hidden, names and so on. Its `mod.json` is `place: none`, with palette entries for search, the three views and the sidebar toggle.
 - **`chatdeck-toast`** is the notification toast.

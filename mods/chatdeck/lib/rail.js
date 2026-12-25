@@ -7,6 +7,7 @@ import { openDev } from "./dev.js";
 import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
+import { openSetup } from "./setup.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
@@ -339,6 +340,9 @@ export class Rail extends View {
     // Herdr's own settings, always at the bottom of the sidebar.
     const settingsRow = v_flex().flex_none().px(4).pb(6)
       .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+      .when(Boolean(S("setupLeft", false)), (e) => e.child(h_flex().id("setup-row").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .tooltip("Finish setting up Chatdeck").on_click(() => openSetup())
+        .child(div().w(15).flex_none().text_size(13).text_color(t.accent).child("→")).child(div().flex_1().truncate().text_size(13).text_color(t.foreground).child("Set up Chatdeck"))))
       // Check for updates now, rather than at the daily check. A newer release opens its note; otherwise it says so here.
       .child(h_flex().id("upd-check").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => {

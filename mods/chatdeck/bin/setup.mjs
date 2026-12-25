@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// Setting Chatdeck up from inside it (lib/setup.js draws the steps). Each change is one file, made only when its button is pressed,
+// after a copy of that file goes to chatdeck-data/backups/setup-<time>. A file that can't be read as JSON is never changed.
+//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar }
+//   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
+//   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
+import { join, dirname, basename, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+// The same as keys.json in the repository, which isn't installed (scripts/test-setup.mjs keeps them equal).
+export const SECTION = 'layout:chatdeck'
+export const KEYS = { 'ctrl-shift-k': 'chatdeck.search', 'ctrl-shift-b': 'chatdeck.toggle-rail', 'ctrl-alt-1': 'chatdeck.view-chat', 'ctrl-alt-2': 'chatdeck.view-split', 'ctrl-alt-3': 'chatdeck.view-terminal', 'ctrl-shift-j': 'chatdeck.toggle-panel' }
+
+const slash = (p) => String(p).replace(/\\/g, '/')
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+
+/** Chatdeck's keys missing from a keys.json, and the ones set to something else there. */
+export function keysState(json) {
+  const have = isObj(json?.[SECTION]) ? json[SECTION] : {}
+  const missing = Object.keys(KEYS).filter((k) => !(k in have))
+  return { missing, other: Object.keys(KEYS).filter((k) => k in have && have[k] !== KEYS[k]) }
+}
+export function withKeys(json) {
+  const cur = json ?? {}
+  return { ...cur, [SECTION]: { ...KEYS, ...(isObj(cur[SECTION]) ? cur[SECTION] : {}) } }
+}
+
+/** The status line command for this computer. */
+export function barCommand(appHome, platform = process.platform) {
+  const bin = slash(appHome) + '/mods/chatdeck/bin'
+  return platform === 'win32' ? 'node "' + bin + '/statusline.mjs"' : 'bash "' + bin + '/chatdeck-hook" statusline'
+}
+/** 'on' (Chatdeck's), 'none', or 'other' (yours, with its command). */
+export function barState(json) {
+  const s = json?.statusLine
+  if (!s) return { bar: 'none' }
+  const c = slash(s.command || '')
+  return /\/chatdeck\/bin\/(statusline\.mjs|chatdeck-hook)/.test(c) ? { bar: 'on' } : { bar: 'other', command: String(s.command || s.type || 'unknown').slice(0, 200) }
+}
+export const withBar = (json, command) => ({ ...(json ?? {}), statusLine: { type: 'command', command, padding: 0 } })
+
+/** { json } (null: no file yet), or { error }. */
+export function readJson(path) {
+  let text
+  try { text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '') } catch (e) { return e.code === 'ENOENT' ? { json: null } : { error: "couldn't be read (" + e.code + ')' } }
+  if (!text.trim()) return { json: null }
+  try { const json = JSON.parse(text); return isObj(json) ? { json, text } : { error: "isn't a settings file Chatdeck understands" } } catch { return { error: 'has a mistake in it, so nothing was changed' } }
+}
+function change(path, next, data) {
+  let backup = null
+  const real = existsSync(path) ? realpathSync(path) : path // a linked settings file stays a link
+  if (existsSync(real)) {
+    const dir = join(data, 'backups', 'setup-' + new Date().toISOString().replace(/[:.]/g, '-'))
+    mkdirSync(dir, { recursive: true }); backup = join(dir, basename(path)); copyFileSync(real, backup)
+  }
+  mkdirSync(dirname(real), { recursive: true })
+  const tmp = real + '.' + process.pid + '.tmp'
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n'); renameSync(tmp, real)
+  return backup
+}
+
+export function paths(env = process.env) {
+  const app = env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
+  return { app, data: join(app, 'chatdeck-data'), keys: join(app, 'keys.json'), settings: join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json') }
+}
+// On Windows a program can be a .cmd, which only the shell starts; the names here are fixed words.
+const version = (name) => { const r = spawnSync(name, ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32', windowsHide: true }); return r.status === 0 ? (/\d+(\.\d+)+/.exec(r.stdout || '') || [true])[0] : null }
+const onPath = (name) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], { stdio: 'ignore', windowsHide: true }).status === 0
+
+export function status(p = paths()) {
+  const k = readJson(p.keys), s = readJson(p.settings)
+  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
+}
+export function addKeys(p = paths()) {
+  const k = readJson(p.keys)
+  if (k.error) return { ok: false, error: 'keys.json ' + k.error }
+  if (!keysState(k.json).missing.length) return { ok: true, same: true }
+  return { ok: true, backup: change(p.keys, withKeys(k.json), p.data) }
+}
+export function connectBar(p = paths(), replace = false, platform = process.platform) {
+  const s = readJson(p.settings)
+  if (s.error) return { ok: false, error: "Claude Code's settings.json " + s.error }
+  const now = barState(s.json)
+  if (now.bar === 'on') return { ok: true, same: true }
+  if (now.bar === 'other' && !replace) return { ok: false, other: now.command, error: 'you already have a status line' }
+  return { ok: true, backup: change(p.settings, withBar(s.json, barCommand(p.app, platform)), p.data) }
+}
+
+if (process.argv[1] && (() => { try { return fileURLToPath(import.meta.url) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+  const [cmd, ...rest] = process.argv.slice(2)
+  let out
+  try { out = cmd === 'status' ? status() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }
+  console.log(JSON.stringify(out))
+}

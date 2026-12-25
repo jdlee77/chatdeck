@@ -73,28 +73,16 @@ powershell -ExecutionPolicy Bypass -File "$HOME\chatdeck\install.ps1"
 
 It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
 
-### 3. Connect the keys and the status bar
+### 3. Open Chatdeck and follow the setup
 
-This step edits two settings files. The easy way is to let Claude Code do it: run `claude` in PowerShell and paste this.
+In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. A setup opens by itself and takes you through four steps:
 
-```text
-Finish setting up Chatdeck for me on Windows. Make a backup copy of each file before you change it, keep everything else in it, and show me the changes.
-1. Merge the "layout:chatdeck" section of chatdeck\keys.json (in my home folder) into .config\herdr-app\keys.json (in my home folder). Create that file if it isn't there.
-2. In .claude\settings.json (in my home folder), set statusLine to {"type": "command", "command": "node \"<my home folder with forward slashes>/.config/herdr-app/mods/chatdeck/bin/statusline.mjs\"", "padding": 0}. If I already have a status line, ask me before replacing it.
-3. Check that .local\bin in my home folder is on my user PATH, and add it if it isn't.
-```
+1. **Check what's installed.** Anything missing is named, with where to get it.
+2. **Add the keys.** Press **Add keys**.
+3. **Connect the status bar.** Press **Connect**. If you already have a status line in Claude Code, it shows you and asks before replacing it.
+4. **Start your first conversation.** Pick a project folder.
 
-To do it by hand instead, follow steps 4 and 5 under [Install in the README](../README.md#install).
-
-### 4. Check it and switch to it
-
-Open a new PowerShell window:
-
-```powershell
-herdr-app check "$HOME\.config\herdr-app\mods\chatdeck"
-```
-
-It should say `check passed`. In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**.
+Each button changes one settings file and keeps a copy of the old one. You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, press **Ctrl+Shift+P** and type "set up".
 
 ## Set up on macOS or Linux
 
@@ -114,9 +102,11 @@ cp -R ~/chatdeck/claude/skills/* ~/.claude/skills/
 cp ~/chatdeck/bin/team ~/.local/bin/
 ```
 
-Then do steps 4 to 6 under [Install in the README](../README.md#install): the keys, the status line and the check.
+Then [open Chatdeck and follow the setup](#3-open-chatdeck-and-follow-the-setup).
 
 ## Your first five minutes
+
+If the setup already started your first conversation, go to step 3.
 
 1. **Add a space.** Click **+** next to **Spaces** and pick the folder of a project. A space is one project.
 2. **Start a conversation.** Click **+** next to the space, then type what you want in the box at the bottom. The first time in a folder, Claude Code asks whether you trust it. If the chat stays empty, choose **Terminal** at the top right, answer there, and go back to **Chat**.
@@ -155,12 +145,12 @@ cp ~/chatdeck/bin/team ~/.local/bin/
 | --- | --- |
 | `git`, `node`, `claude` or `herdr-app` is "not recognized" | Close PowerShell and open it again. If that doesn't help, restart the computer, then install that piece again. |
 | "running scripts is disabled on this system" | Use the full command above, with `-ExecutionPolicy Bypass`. |
-| Ctrl+Shift+L doesn't show Chatdeck | Run the check in step 4 of the Windows setup. If it passes, close Herdr and open it again. |
+| Ctrl+Shift+L doesn't show Chatdeck | In a new PowerShell window, run `herdr-app check "$HOME\.config\herdr-app\mods\chatdeck"`. If it says `check passed`, close Herdr and open it again. |
 | The installer says "skipped (already there)" | That part is already installed. To replace it with a newer one, use the commands under [Updating](#updating). |
-| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: do step 3 again, then start a new conversation. |
+| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: press Ctrl+Shift+P, choose **Set up Chatdeck**, then start a new conversation. |
 | "No messages yet", but the agent is running | Look at **Terminal** view: it is probably waiting for an answer there. |
 | Dragging in the terminal doesn't select text | Hold **Shift** while you drag. The selection is copied when you let go. |
-| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: do step 3 again. |
+| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: press Ctrl+Shift+P and choose **Set up Chatdeck**. |
 
 Still stuck? Start a conversation, describe what you see, and paste the output of `herdr-app status`.
 
