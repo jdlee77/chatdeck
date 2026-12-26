@@ -1,11 +1,13 @@
 # Getting started with Chatdeck
 
-This guide takes you from nothing installed to your first conversation. You don't need to be a developer. Plan on copying a few commands and answering a few questions.
+This guide takes you from nothing installed to your first conversation, and then to adding skills and letting a team work while you're away. You don't need to be a developer. Plan on copying a few commands and answering a few questions.
 
 - [What you're installing](#what-youre-installing)
 - [Set up on Windows](#set-up-on-windows)
 - [Set up on macOS or Linux](#set-up-on-macos-or-linux)
 - [Your first five minutes](#your-first-five-minutes)
+- [Add skills](#add-skills)
+- [Let a team work while you're away](#let-a-team-work-while-youre-away)
 - [Updating](#updating)
 - [If something isn't right](#if-something-isnt-right)
 - [Going back, or removing it](#going-back-or-removing-it)
@@ -116,7 +118,58 @@ If the setup already started your first conversation, go to step 3.
 
 Useful keys: **Ctrl+Shift+K** searches all chats, **Ctrl+Shift+B** shows or hides the sidebar, and **Ctrl+Alt+1**, **2** and **3** switch between Chat, Split and Terminal.
 
+## Add skills
+
+A skill is a set of instructions that Claude uses when a task fits. A plugin is a package of skills, and some plugins also bring programs or connections to other services.
+
+Click **Skills** at the bottom of the sidebar:
+
+1. **See what you have.** Each plugin says in plain words what is inside. Turn it on or off, update it or remove it.
+2. **Add more.** Choose one under **Suggested**, or search Anthropic's official list with one English word. Being on that list doesn't prove that a plugin is safe.
+3. **Look before you turn it on.** A new plugin arrives switched off. Read what is inside, then choose **Turn on** or **Remove**.
+
+A change counts from your next new conversation. While a Night Shift runs, you can look but not change anything.
+
+## Let a team work while you're away
+
+**Night Shift** gives one project to a small team for a few hours: a lead who plans and checks, and one to four workers. They work on a separate copy. Nothing reaches your project until you choose to keep it.
+
+### Before the first one
+
+- **The project** is in git, with everything committed and a copy somewhere else, such as GitHub.
+- **It has tests, and they are harmless.** The team runs them. A guard checks the team's commands, but not what your tests do, so don't use a project whose tests touch real data, send messages or cost money. Without tests, the team only writes documents, research and tests.
+- **It has a list.** Put a file named `BACKLOG.md` in the project with small, clear tasks, the most important first, and commit it. You can ask an agent to write it with you.
+
+Try a copy of a project first, for an hour or so.
+
+### Start it
+
+1. Send a short message in any conversation and wait for the reply. That tells Chatdeck how much of your weekly allowance is used, so the shift can stop after 15% of it.
+2. Click **Night Shift** in the sidebar. Choose the project and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
+3. Press **Start**, and stay until the first tasks appear.
+4. Leave the computer plugged in, awake, and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
+
+To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
+
+### In the morning
+
+The **Morning Briefing** opens by itself. It says what was done, what needs your decision and what to try yourself.
+
+| Button | What it does |
+| --- | --- |
+| **Start my day** | Opens a conversation that has read the night's notes. It doesn't keep or discard anything. |
+| **Keep all** | Tests the work again, then adds it to your project on this computer. Nothing goes to GitHub. |
+| **Keep some…** | The same, for the tasks you tick. |
+| **Discard** | Sets the work aside for 30 days, in case you change your mind. |
+| **Decide later** | Closes the briefing. Click **Night Shift** to open it again. |
+
+After you keep a night, the briefing shows one command that takes all of it out again.
+
+The [README](../README.md#night-shift) says more about what the team can and can't do.
+
 ## Updating
+
+Don't update while a Night Shift is running.
 
 On Windows, run these two commands. Your conversations, settings, layout and keys stay as they are, and the old files are kept in `.config\herdr-app\chatdeck-data\backups`.
 
@@ -150,6 +203,8 @@ cp ~/chatdeck/bin/team ~/.local/bin/
 | The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: press Ctrl+Shift+P, choose **Set up Chatdeck**, then start a new conversation. |
 | "No messages yet", but the agent is running | Look at **Terminal** view: it is probably waiting for an answer there. |
 | Dragging in the terminal doesn't select text | Hold **Shift** while you drag. The selection is copied when you let go. |
+| There's no eye beside Night Shift | It's only there while a shift runs. |
+| A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
 | Ctrl+Shift+K and the other keys do nothing | The keys weren't added: press Ctrl+Shift+P and choose **Set up Chatdeck**. |
 
 Still stuck? Start a conversation, describe what you see, and paste the output of `herdr-app status`.
@@ -172,5 +227,9 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Hide:** out of the sidebar, still running.
 - **Archive:** done for now. You can resume it later.
 - **Coordination:** teams of agents, where a lead hands out the work. You don't need it to start.
-- **Night Shift:** a team that works on one project while you're away. Nothing it does reaches your project until you choose to keep it. The README explains it.
+- **Night Shift:** a team that works on one project while you're away. Nothing it does reaches your project until you choose to keep it.
+- **Morning Briefing:** what a Night Shift tells you when it ends.
+- **Night View:** the dark screen that shows a Night Shift at work.
+- **Skill:** instructions that Claude uses when a task fits.
+- **Plugin:** a package of skills, sometimes with programs or connections.
 - **Terminal:** the text window underneath the chat. Anything the chat can't show is there.
