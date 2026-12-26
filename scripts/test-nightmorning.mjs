@@ -12,7 +12,7 @@ import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk, minutesTo } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { openShift, sweep, allShifts } from '../mods/chatdeck/bin/nightmorning.mjs'
-import { readJson, writeJson } from '../mods/chatdeck/bin/nightstate.mjs'
+import { readJson, writeJson, projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightmorning-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url))
 const g = (d, ...a) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...a], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }
@@ -104,6 +104,14 @@ await t('the buttons for each state', () => {
   assert.ok(see(view({ mode: 'running', st: { running: { project: 'x', dir: '/n', phase: 'work', end: Date.now() + 9e5, tasks: [{ id: 'T1', title: 'A', state: 'reported' }] }, nights: [] } })).on('ni-stop'))
 })
 await t('Start sends the form, then opens a terminal that outlives the window', async () => { host({ request: { ok: true, file: '/f', repo: '/p' } }); const v = view({ mode: 'form', folder: '/p', pr: {}, commands: [{ line: 'npm test', on: true }, { line: 'npm run lint', on: false }], workers: 2, internet: true }); await see(v).press('ni-start'); assert.deepEqual(sent[0][1].commands, ['npm test']); const h = sent.find((x) => x[0] === 'hc')[1]; assert.ok(h.includes('--outlive-parent') && h.includes('--no-parent')); assert.deepEqual(h.slice(-3), ['start', '--request', '/f']); assert.equal(v.mode, 'running') })
+await t('a suggestion the form never showed is new and ticked; one that was left out stays out', async () => {
+  const d = makeSample(join(root, 'sugg')), pk = join(d, 'package.json'), add = (more) => { const x = readJson(pk); writeFileSync(pk, JSON.stringify({ ...x, scripts: { ...x.scripts, ...more } })) }, ask = () => desk('project', { folder: d }), f = { folder: d, until: '7:00', workers: 2 }
+  add({ lint: 'x' }); assert.deepEqual((await ask()).fresh, []); await desk('request', { ...f, commands: ['npm test'] })
+  const set = join(projectHome(d), 'settings.json'), { offered, ...old } = readJson(set); writeJson(set, old) // as an older Chatdeck wrote it: lint had been shown, and left out
+  assert.ok(offered.includes('npm run lint')); assert.deepEqual((await ask()).fresh, []); add({ typecheck: 'tsc --noEmit' }); const pr = await ask(); assert.deepEqual(pr.fresh, ['npm run typecheck'])
+  const v = view({}); v.form = Night.prototype.form; host({ project: pr }); await v.form(cx, d); assert.deepEqual(v.commands.map((c) => [c.line, c.on]), [['npm test', true], ['npm run typecheck', true], ['npm run lint', false]]); assert.match(see(v).text, /npm run typecheck\s+\(new suggestion\)/)
+  await desk('request', { ...f, commands: ['npm test'] }); assert.deepEqual((await ask()).fresh, [])
+})
 await t('a form that is refused says why and starts nothing', async () => { host({ request: { ok: false, why: 'Nope.' } }); const v = view({ mode: 'form', folder: '/p', pr: {}, commands: [], workers: 2 }); await see(v).press('ni-start'); assert.ok(!sent.some((x) => x[0] === 'hc')); assert.match(see(v).text, /Nope/) })
 await t('Keep some sends the ticked tasks, and keeps them ticked when it is refused', async () => { host({ keep: { ok: false, why: 'Needs One.', needs: ['T1'] }, night: { ...N, state: 'waiting' } }); const v = view({ mode: 'brief', night: { ...N, state: 'waiting' } }); await see(v).press('ni-some'); ui.calls(ui.find(see(v).tree, 'ni-t-T1'), 'on_click')[0][0]({}, cx); await see(v).press('ni-keep-some'); assert.deepEqual(sent.find((x) => x[0] === 'keep')[1], { dir: '/n', tasks: ['T2'] }); assert.deepEqual([...v.pick], ['T2']); assert.match(see(v).text, /Needs One/) })
 await t('Start my day opens Claude in the project with the handoff', async () => { host(); await see(view({ mode: 'brief', night: { ...N, state: 'waiting' } })).press('ni-day'); const c = sent.find((x) => x[1] === 'tab.new')[2]; assert.equal(c.space, 's1'); assert.match(c.argv[1], /x-handoff\.md.*not in the main branch yet/); assert.deepEqual(c.argv.slice(2), ['--add-dir', '/h']); assert.match(dayPrompt({ ...N, state: 'kept' }), /I kept/); assert.match(dayPrompt({ ...N, state: 'some', kept: ['Two'] }), /only these tasks, now in the main branch: Two\./) })

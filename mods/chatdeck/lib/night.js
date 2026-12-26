@@ -80,7 +80,7 @@ export class Night extends View {
     this.pr = pr ?? { bad: "Couldn't look at this project." };
     const s = pr?.settings ?? {};
     this.workers = s.workers ?? 2; this.internet = s.internet !== false;
-    this.commands = [...new Set([...(s.commands ?? []), ...(pr?.suggested ?? [])])].map((line) => ({ line, on: s.commands ? s.commands.includes(line) : true }));
+    this.commands = [...new Set([...(s.commands ?? []), ...(pr?.suggested ?? [])])].map((line) => ({ line, fresh: Boolean(pr?.fresh?.includes(line)), on: !s.commands || s.commands.includes(line) || Boolean(pr?.fresh?.includes(line)) }));
     this.until.set_value(s.until ?? "7:00"); this.notes.set_value(s.notes ?? ""); this.off.set_value((s.offLimits ?? []).join(", "));
     cx.notify();
   }
@@ -167,7 +167,7 @@ export class Night extends View {
       body.child(label("Ends at", div().w(110).child(box(Input.new(this.until))), "At most 8 hours after it starts. It also stops when it has used 15% of your weekly limit."));
       body.child(label("Notes for the team (optional)", box(Textarea.new(this.notes).h(54))));
       body.child(label("Workers", h_flex().gap(6).children([1, 2, 3, 4].map((n) => chip("ni-w" + n, String(n), this.workers === n, (_e, cx) => { this.workers = n; cx.notify(); }))), "More workers get more done and use more of your Claude allowance."));
-      body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line, (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
+      body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
       body.child(label("Leave alone (optional)", box(Input.new(this.off))));
       body.child(tick("ni-net", this.internet, "It may search and read the internet", (_e, cx) => { this.internet = !this.internet; cx.notify(); }));
       body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));

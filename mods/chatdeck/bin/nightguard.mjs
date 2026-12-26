@@ -165,6 +165,8 @@ const SAFE = {
   mv: (a, ctx) => { const p = plain(a); return only(a, /^-[vn]+$/, 'mv') || (p.length < 2 ? 'mv needs a source and a target.' : firstBad(p, (x) => badWrite(ctx, x)) || firstBad(p.slice(0, -1), (x) => badWrite(ctx, join(p.at(-1), basename(x))))) },
   rm: (a, ctx) => only(a, /^-[fv]+$/, 'rm') || (plain(a).length ? null : 'rm needs a file.') || firstBad(plain(a), (p) => badWrite(ctx, p) || (ctx.scratch && within(place(ctx, p), ctx.scratch) || ctx.isNew?.(place(ctx, p)) === true ? null : 'It would delete ' + p + ', which was there before the shift.')),
   git,
+  // Only which version it is. Running a file with node needs the person's approval.
+  node: (a) => (a.length === 1 && /^(--version|-v)$/.test(a[0]) ? null : '"node ' + String(a[0] ?? '').slice(0, 60) + '" is not on the list of safe commands, and not one of the project\'s approved commands.'),
 }
 SAFE.egrep = SAFE.fgrep = SAFE.grep
 SAFE.rg = (a, ctx) => { const f = a.find((x) => /^--(pre|hostname-bin|search-zip|hidden|no-ignore)|^-[a-zA-Z]*[uz.]/.test(x)); return f ? 'rg ' + f + ' is not on the list.' : SAFE.grep(a, ctx) }

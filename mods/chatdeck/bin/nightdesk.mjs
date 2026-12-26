@@ -16,12 +16,14 @@ const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--
 const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 const about = ({ s, review }) => ({ dir: s.dir, project: basename(s.repo), repo: s.repo, name: s.night.name, start: s.start0, ...review, handoff: docOf(s, 'handoff') })
 
-/** What the form needs to know about a project. */
+// What was suggested before Chatdeck kept count of it.
+const FIRST = ['npm test', 'npm run build', 'npm run lint']
+/** What the form needs to know about a project. `fresh`: suggestions the person hasn't had on a form for it yet. */
 export function project(folder, env = process.env) {
   const repo = repoOf(folder); if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
   try { mainBranch(repo) } catch { return { folder, repo, bad: 'This project has no main branch with work on it yet.' } }
-  const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), waiting = waitingNights(repo).length, week = weekUsed(env)
-  return { folder, repo, name: basename(repo), settings: set, suggested: suggestCommands(repo), dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
+  const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, week = weekUsed(env)
+  return { folder, repo, name: basename(repo), settings: set, suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
     bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : week != null && week >= 95 ? 'Your weekly usage limit is nearly used up (' + Math.round(week) + '%).' : null }
 }
 /** Minutes until an end time such as "7:00", "07.30" or "7 am"; null when it can't be read. */
@@ -42,7 +44,7 @@ export function request(o, env = process.env) {
   for (const c of commands) { const b = badApproval(c); if (b) return { ok: false, why: '"' + c + '" can\'t be used: ' + b + '.' } }
   const workers = Number(o.workers); if (!Number.isInteger(workers) || workers < 1 || workers > WORKERS_MAX) return { ok: false, why: 'Choose 1 to ' + WORKERS_MAX + ' workers.' }
   const home = projectHome(p.repo, env), file = join(home, 'request.json'); mkdirSync(home, { recursive: true })
-  const set = { ...p.settings, commands, workers, offLimits: list(o.offLimits), internet: o.internet !== false, until: String(o.until).trim(), notes: String(o.notes || '').trim() }
+  const set = { ...p.settings, commands, offered: [...new Set([...(p.settings.offered || FIRST), ...p.suggested])], workers, offLimits: list(o.offLimits), internet: o.internet !== false, until: String(o.until).trim(), notes: String(o.notes || '').trim() }
   writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes, notes: set.notes }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
   return { ok: true, file, repo: p.repo, minutes, capped: minutes > MAX_HOURS * 60 }
 }

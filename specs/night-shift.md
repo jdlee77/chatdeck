@@ -100,8 +100,9 @@ that approves unknown commands by day is off: the answer is yes or no at once.
 
 **Layer 1: commands.** A hook checks every tool call of the Lead and workers.
 
-- Allowed: commands on a known-safe list, plus the project's own test, build and lint commands, which the person
-  approves once per project.
+- Allowed: commands on a known-safe list, plus the project's own test, type check, build and lint commands, which the
+  person approves once per project. A suggestion the form hasn't shown for that project before is ticked and marked as new.
+- `node` may only say its version, unless the person approves more.
 - Everything else is refused with "park it and move on", and listed in the briefing so the person can allow more.
 
 What Chatdeck's rules do today with the forbidden actions (from running them through `checkRules` and `decide`;
@@ -206,7 +207,7 @@ git revert --no-edit -m 1 <the night's merge commit>
 ## 9. Settings
 
 One file per project, with these defaults: workers 2; longest shift 8 hours; end time (asked); usage cap 15% of the
-week; focus areas and off-limits paths (none); approved test, build and lint commands (asked once); internet reading
+week; focus areas and off-limits paths (none); approved test, type check, build and lint commands (asked once); internet reading
 on; fallback order as above; pull requests off; pushing off. The last two are shown but can't be turned on in the
 first version.
 

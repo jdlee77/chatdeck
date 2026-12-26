@@ -1,5 +1,5 @@
 // What a Night Shift remembers: one folder per shift with its settings (shift.json) and everything that happened (events.jsonl, only ever added to).
-// Also the project's checks (its approved test, build and lint commands). Agents can't write here; they report through nightlead.mjs.
+// Also the project's checks (its approved test, type check, build and lint commands). Agents can't write here; they report through nightlead.mjs.
 import { appendFileSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, basename, resolve } from 'node:path'
 import { homedir } from 'node:os'
