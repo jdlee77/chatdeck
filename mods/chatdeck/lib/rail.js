@@ -7,6 +7,9 @@ import { openDev } from "./dev.js";
 import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
+import { openSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
+import { openNight, openNightView } from "./night.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
@@ -303,6 +306,7 @@ export class Rail extends View {
         .child(iconBtn(t, "dash-strip", svg(ICON("dashboard")).size(15).text_color(t.accent), "Dashboard", () => openDash()))
         .when(attN > 0, (e) => e.child(div().id("att-strip").flex_none().min_w(24).h(24).px(6).rounded(12).bg(t.blocked).text_color("#1a1205").text_size(12).font_semibold().flex().items_center().justify_center().cursor_pointer().tooltip("Next: " + att[0].label).on_click(() => this.goNext(att)).child(String(attN))))
         .child(iconBtn(t, "coord-strip", svg(ICON("coord")).size(15).text_color(t.accent), "Coordination", () => openCoord()))
+        .child(iconBtn(t, "night-strip", svg(ICON("moon")).size(15).text_color(t.accent), "Night Shift" + (S("night", null)?.text ? ": " + S("night", null).text : ""), () => openNight()))
         .when(this.dev === true, (e) => e.child(iconBtn(t, "system-strip", svg(ICON("fork")).size(15).text_color(t.accent), "System", () => (sysIds.size ? openCoord([...sysIds][0]) : this.startSystem(null)))))
         .child(div().flex_none().w(24).h(1).bg(t.border))
         .children(sp.map((s) => v_flex().id("strip-" + s.id).flex_none().w(40).py(6).gap(4).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip(s.name)
@@ -339,6 +343,9 @@ export class Rail extends View {
     // Herdr's own settings, always at the bottom of the sidebar.
     const settingsRow = v_flex().flex_none().px(4).pb(6)
       .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+      .when(Boolean(S("setupLeft", false)), (e) => e.child(h_flex().id("setup-row").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .tooltip("Finish setting up Chatdeck").on_click(() => openSetup())
+        .child(div().w(15).flex_none().text_size(13).text_color(t.accent).child("→")).child(div().flex_1().truncate().text_size(13).text_color(t.foreground).child("Set up Chatdeck"))))
       // Check for updates now, rather than at the daily check. A newer release opens its note; otherwise it says so here.
       .child(h_flex().id("upd-check").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => {
@@ -356,6 +363,10 @@ export class Rail extends View {
         .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
         .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
+      .child(h_flex().id("skills-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .on_click(() => openSkills())
+        .child(svg(ICON("skills")).size(15).flex_none().text_color(t.muted))
+        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Skills")))
       .child(h_flex().id("settings").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click(() => run("app.settings"))
         .child(svg(ICON("settings")).size(15).flex_none().text_color(t.muted))
@@ -384,6 +395,15 @@ export class Rail extends View {
       .when(coordNeeds > 0, (e) => e.child(div().text_size(11).text_color(t.blocked).child(coordNeeds + " need you")))
       .child(h_flex().gap(3).children(teamMembers.slice(0, 6).map((m) => dot(statusColor(t, m.status), 7))))
       .child(iconBtn(t, "new-team", ICON("plus"), "New team", () => { setS("newTeam", Date.now()); openCoord(); }));
+
+    // Night Shift (specs/night-shift.md): the time left while one runs, else the nights that wait for a review.
+    const ns = S("night", null);
+    const nightRow = h_flex().id("night-row").flex_none().h(40).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+      .on_click(() => openNight())
+      .child(svg(ICON("moon")).size(15).text_color(t.accent))
+      .child(div().flex_1().text_size(13.5).font_semibold().text_color(t.foreground).child("Night Shift"))
+      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : t.blocked).child(ns.text)))
+      .when(Boolean(ns?.on), (e) => e.child(iconBtn(t, "night-view", ICON("show"), "Night View", () => openNightView(), 24)));
 
     // Same look as the Coordination row: icon, title, then its actions.
     const spacesHead = h_flex().id("spaces-head").flex_none().h(40).pl(10).pr(4).gap(8).items_center()
@@ -514,6 +534,8 @@ export class Rail extends View {
         .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
         .child(coordRow)
         .children(teamRows)
+        .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+        .child(nightRow)
         .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
         .when(dev, (e) => e.child(sysHead).children(sysRows)
           .when(!sysTeams.length, (x) => x.child(div().pl(34).py(4).text_size(12).text_color(t.dim).child("Nothing yet. Press + to start the Chatdeck team.")))

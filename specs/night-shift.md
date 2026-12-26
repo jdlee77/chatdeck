@@ -1,6 +1,7 @@
 # Night Shift (spec, 2026-12-25)
 
-Status: design agreed, not built. Hide and clean up (`specs/hide-and-clean-up.md`) is built first.
+Status: phases 1 to 5 of section 10 are built: discovery, the guard, a shift with a Lead and workers, and the Chatdeck
+part. The rehearsal on a real project is not done yet.
 
 Goal: switched on before you leave, a team keeps one project moving without you. In the morning there is a
 two-minute Morning Briefing, a detailed Shift Handoff, and work that is easy to keep, partly keep or discard.
@@ -19,8 +20,17 @@ worker, the task board, questions for the person, the watchdog, snapshots of unf
 New: the shift itself (settings, start, end, limits), the night guard, the night branch, choosing work, the two
 documents, and the morning review.
 
-**Not checked yet:** Herdr is not available where this was written. Before building, read
-`~/.config/herdr-app/AGENTS.md` and the output of `hc --skill` on the person's computer, and correct this spec.
+**Checked against Herdr 0.1.21 and Claude Code 2.1.358 (2026-12-25, on Linux):**
+
+- Herdr has no scheduler or night mode of its own. It can start, message, wait for and stop terminals (`hc`), and mods
+  can add buttons and windows. So Night Shift is part of the Chatdeck mod, on top of its teams.
+- A terminal started by another ends with it unless told otherwise (`--outlive-parent`), and every new terminal gets
+  the person's whole login environment. So logins must be taken out in the command that starts the agent.
+- By default Claude Code **runs** a tool call when the hook that should check it crashes or is too slow. The night
+  guard sets `onFailure: "block"` and starts agents with `--permission-mode dontAsk`, which refuses whatever the hook
+  didn't approve. Chatdeck's daytime gate still has the default.
+- Not checked: Windows, and Claude Code versions older than the one above. Clock-in therefore also has
+  the real Claude Code try one push, and starts no shift unless the guard recorded refusing it.
 
 ## 2. Roles
 
@@ -90,8 +100,9 @@ that approves unknown commands by day is off: the answer is yes or no at once.
 
 **Layer 1: commands.** A hook checks every tool call of the Lead and workers.
 
-- Allowed: commands on a known-safe list, plus the project's own test, build and lint commands, which the person
-  approves once per project.
+- Allowed: commands on a known-safe list, plus the project's own test, type check, build and lint commands, which the
+  person approves once per project. A suggestion the form hasn't shown for that project before is ticked and marked as new.
+- `node` may only say its version, unless the person approves more.
 - Everything else is refused with "park it and move on", and listed in the briefing so the person can allow more.
 
 What Chatdeck's rules do today with the forbidden actions (from running them through `checkRules` and `decide`;
@@ -122,6 +133,18 @@ gets through, the shift does not start.
 
 **Limits to be honest about:** this makes accidents unlikely; it is not a sealed box. Tests run real code with the
 person's user account. The first projects should have nothing live attached.
+
+**Built (phase 2):** `bin/nightguard.mjs` (layers 1 and 3, the self-check, the hook), `bin/nightrepo.mjs` (tag, branch,
+worktrees, layer 2) and `bin/nightdemo.mjs`. See it work: `node mods/chatdeck/bin/nightguard.mjs demo`.
+
+- What got through: a script or test an agent writes and then runs as part of the project's approved test command. It
+  can read, change or delete any file the person's account can, and use the internet. Layer 2 sees only what
+  ends up in the change, and layer 3 only removes the logins it knows.
+- Stricter than planned: every change to a package file such as `package.json` is refused, and shell lines with
+  variables or commands inside commands.
+- Agents have no PowerShell tool at night; on Windows they use Claude Code's Bash tool, which needs Git for Windows.
+- Since phase 3, work that adds test failures is refused too, and once a shift has ended or was cut off the guard
+  refuses everything.
 
 ## 6. Stopping
 
@@ -178,13 +201,13 @@ person.
 real commit:
 
 ```bash
-git revert -m 1 <the night's merge commit>
+git revert --no-edit -m 1 <the night's merge commit>
 ```
 
 ## 9. Settings
 
 One file per project, with these defaults: workers 2; longest shift 8 hours; end time (asked); usage cap 15% of the
-week; focus areas and off-limits paths (none); approved test, build and lint commands (asked once); internet reading
+week; focus areas and off-limits paths (none); approved test, type check, build and lint commands (asked once); internet reading
 on; fallback order as above; pull requests off; pushing off. The last two are shown but can't be turned on in the
 first version.
 
@@ -202,6 +225,53 @@ Each phase is shown working to the person before the next begins.
 4. **Workers.** Worktrees and Lead review.
 5. **Chatdeck.** The button, form, briefing and morning buttons.
 6. **Rehearsal.** A full night on a throwaway copy of a real project, reviewed together.
+
+**Built (phase 3):** `bin/nightshift.mjs` (clock-in to clock-out), `nightlead.mjs` (how the Lead reports), `nightstate.mjs`
+(records and checks), `nightdocs.mjs` (both documents) and `nightsample.mjs` (a project to try it on).
+
+- The Lead runs without a window (`claude -p`), so no trust question or prompt can hold up the night. Its progress is
+  shown in the terminal the shift was started from.
+- The Lead can't write records or merge. It fills in a small form for each step; `nightlead.mjs` checks the form, runs the
+  project's tests, checks the change and only then puts it on the night branch.
+- Short shifts keep the shape of long ones: the last fifth (2 to 15 minutes) is for clocking out, and tasks stop
+  beginning before the work ends.
+- It needs Claude Code's own login. API keys in the environment are removed, unless the person names a variable to keep
+  (`--keep-variable`); that is written in the shift log.
+- Usage comes from the newest figure Claude Code gave Chatdeck. When there is none, the briefing says that the 15% limit
+  wasn't watched.
+- The computer must not sleep. Nothing prevents it yet.
+
+**Built (phase 4):** workers, in the same files.
+
+- The Lead can't change the project: the guard refuses it everything but its own notes. It hands out a task with a form that
+  names the main files, and a task that names the same files as an open one is refused.
+- Each worker is started by Chatdeck in a worktree of its own and can only report or say that it is stuck. Its report is
+  refused while its work isn't committed, breaks a rule of layer 2 or makes the checks worse.
+- The Lead sleeps while the workers are busy; Chatdeck wakes it when one reports. It accepts, sends back (at most twice)
+  or parks.
+- Accepted work is first merged and tested in a separate folder together with everything accepted before it. The night
+  branch moves only when that passes, so it never holds a combination nobody tested.
+- Work is compared with the checks as they are on the night branch now, not only at clock-in, so a test that was fixed
+  tonight can't be broken again.
+- When two tasks clash, the later one is done again on top of the newer work, with its first version saved.
+- Workers stop a little before the Lead, so there is time to review. Work that was ready but not reviewed is saved and
+  named in the briefing, never merged.
+- At the end the agents' folders are taken away. The night branch and the branches with saved work stay.
+
+**Built (phase 5):** `bin/nightdesk.mjs` (what the window asks), `bin/nightmorning.mjs` (Keep, Discard, Bring back),
+`lib/night.js` (the window) and the Night Shift row in the sidebar.
+
+- Start opens a Herdr background terminal of its own, so the shift goes on when the window, or Herdr's window, closes.
+- When a shift ends, or can't start, the window opens once by itself: with the briefing, or with the reason. If
+  Chatdeck was closed, that happens the next time it opens.
+- Keep makes the merge commit in a separate folder first. If main hasn't changed since clock-in, the same files were
+  already tested at the end of the shift. If it has, or with Keep some, the checks run again and must be no worse than
+  main. Only then does main move, in one step.
+- Keep some refuses a choice that needs a task left out, and names that task.
+- Discard renames the branch to `night-aside/<night>`. It is deleted after 30 days, and only if nobody worked on it since.
+- On a computer where git has no name and email, the night's commits are signed NightShift, and the undo command says so
+  too. Without this the first live run broke off.
+- The form shows that sending to GitHub is always off. It has no setting for the usage cap or the fallback order yet.
 
 ## 11. Done when
 

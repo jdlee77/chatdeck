@@ -1,7 +1,7 @@
 // Chatdeck: a chat-first Herdr layout. One mod, several parts, chosen by props.part:
 //   rail (spaces and their agents), top (title bar), chat, status, coord (Coordination),
 //   search and pop (overlays), tools (the tools bar), toolpop (a tool's card), hub (the tools page),
-//   dash (the Dashboard), cleanup (the Clean up dialog) and copy (the Copy menu). Data comes from Claude Code's session logs, the status line
+//   dash (the Dashboard), cleanup (the Clean up dialog), copy (the Copy menu), setup (the click-through setup) , night (the Night Shift window), nightview (Night View) and skills (the Skills window). Data comes from Claude Code's session logs, the status line
 //   bridge (bin/statusline.mjs), Frugal's status files and the team command (bin/team.mjs).
 import { View } from "gpui-kit";
 import { props } from "herdr";
@@ -18,8 +18,12 @@ import { Dev } from "./lib/dev.js";
 import { Dash } from "./lib/dash.js";
 import { Cleanup } from "./lib/cleanup.js";
 import { CopyMenu } from "./lib/copy.js";
+import { Setup } from "./lib/setup.js";
+import { Night } from "./lib/night.js";
+import { NightView } from "./lib/nightview.js";
+import { Skills } from "./lib/skills.js";
 
-const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash, cleanup: Cleanup, copy: CopyMenu };
+const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash, cleanup: Cleanup, copy: CopyMenu, setup: Setup, night: Night, nightview: NightView, skills: Skills };
 
 // This copy becomes the part itself (not a view nested inside a wrapper), so Herdr's live-data
 // and shared-state updates re-render the part directly.

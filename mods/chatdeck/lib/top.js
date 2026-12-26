@@ -5,6 +5,9 @@ import { h_flex } from "gpui-base";
 import { theme, run, window, openOverlay, closeOverlay, nextCommand, checking, setWindowTitle, spaces, settings, layout } from "herdr";
 import { useCx, currentAddress, onScreen, isCoord, isDash, openDash, dispatchQueues, convos, pastOf, ago, activeTab, isPast, openCoord, openConvo } from "./common.js";
 import { openCopy } from "./copy.js";
+import { openSetup, offerSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
+import { openNight, openNightView, pollNight } from "./night.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
 import { awPoll, awTick, awTitle } from "./aw.js";
 import { S, setS, currentConvo, viewOf, setView, applyView, toggleRail, railFolded, setRailFolded, canSplit, findNode, iconBtn, ICON, digestFloats } from "./common.js";
@@ -19,7 +22,11 @@ export function openSearch() {
 // Commands, the window title and the per-conversation view live in the header (one copy).
 function watch(view, cx) {
   view.lastTitle = null;
+  cx.spawn(async () => { try { await offerSetup(); } catch {} });
   cx.timer.every(1000, (cx) => { useCx(cx); dispatchQueues(); awTick(cx); });
+  // Night Shift (lib/night.js): the time left in the sidebar, and the Morning Briefing when a shift has ended.
+  cx.spawn(async () => { try { await pollNight(true); } catch {} });
+  cx.timer.every(5000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollNight(); } catch {} }); });
   // The micro tools (lib/tools.js): read their status files every couple of seconds and publish what changed.
   cx.spawn(async () => { try { await pollTools(); } catch {} });
   cx.timer.every(2000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollTools(); } catch {} }); });
@@ -60,6 +67,10 @@ function watch(view, cx) {
       else if (c.startsWith("view-") && cv) setView(cv.address, c.slice(5));
       // "chatdeck.open-t4w" shows that conversation (a team member too); "chatdeck.coord" shows Coordination. For scripts and tests.
       else if (c.startsWith("open-")) openConvo(c.slice(5));
+      else if (c === "setup") openSetup();
+      else if (c === "night") openNight();
+      else if (c === "night-view") openNightView();
+      else if (c === "skills") openSkills();
       else if (c === "coord") openCoord();
       else if (c === "hub") openHub();
       else if (c === "dashboard") openDash();

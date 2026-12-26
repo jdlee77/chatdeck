@@ -52,7 +52,7 @@ if ((Get-Command claude -ErrorAction SilentlyContinue) -and [Environment]::UserI
   }
   Write-Host ""
 }
-Write-Host "Still to do by hand (see README.md):"
+Write-Host "In Herdr, switch layouts with ctrl-shift-l until you see Chatdeck. Its setup does the rest. By hand instead (see README.md):"
 Write-Host " 1. Add the keys in keys.json to $app\keys.json"
 Write-Host " 2. Set Claude Code's status line to Chatdeck's bridge in $claude\settings.json"
 Write-Host " 3. Make sure $bin is on PATH, then switch layouts with ctrl-shift-l"

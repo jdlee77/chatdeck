@@ -1,6 +1,6 @@
 # Hide and clean up (spec, 2026-12-25)
 
-Status: built; not yet tried in Herdr or on Windows (see "Done when").
+Status: built and tried in Herdr on Linux; not yet tried on Windows (see "Done when").
 
 Goal: the sidebar shows only what you are working on now, without deleting anything.
 Words used here (hide, archive, delete, clean up, space, conversation, team) are defined in `CONTEXT.md`.

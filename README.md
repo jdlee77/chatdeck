@@ -5,6 +5,7 @@ A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations re
 - **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, hide, archive or delete from the right-click menu.
 - **Views:** Chat, Split (chat beside the terminal) or Terminal.
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
+- **Night Shift:** a team works on one project while you're away and leaves you a briefing. You choose what to keep.
 - **Copy:** a button on every code block, reply and tool step, and one for the terminal's text.
 - **Status bar:** model, context and usage limits.
 - **Coordination:** teams of agents (a lead plus workers), with a "While you were away" digest. Members work from a shared task board, the lead collects questions only you can answer, and a watchdog keeps the team moving through idle stretches and usage limits.
@@ -31,7 +32,7 @@ What it touches:
 
 ## Install
 
-On Windows, run `install.ps1` from this folder (`powershell -ExecutionPolicy Bypass -File install.ps1`). It copies everything below and never overwrites existing files. Then do steps 4–6.
+On Windows, run `install.ps1` from this folder (`powershell -ExecutionPolicy Bypass -File install.ps1`). It copies everything below and never overwrites existing files. Then switch to the layout with **ctrl-shift-l**: a setup opens and does steps 4 and 5 for you.
 
 To install by hand:
 
@@ -91,7 +92,23 @@ cd chatdeck
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-Then follow steps 4–6 above.
+Then switch to the layout with **ctrl-shift-l** and follow the setup.
+
+## Night Shift
+
+Click **Night Shift** in the sidebar, choose a project and an end time, and press **Start**. A lead and its workers go through the project's `BACKLOG.md` (or its to-do notes and open problems) on a separate copy. They can't send anything to GitHub, install packages, deploy or touch passwords; anything that needs you is parked as a question.
+
+Leave the computer on, plugged in and awake. You can close Chatdeck; the shift goes on. **Stop** in the same place ends it early and still writes the briefing.
+
+When it ends, the **Morning Briefing** opens with your choices:
+
+- **Start my day** opens a conversation that has read the night's notes.
+- **Keep all** or **Keep some** tests the work together with your project, then adds it to your main branch on this computer.
+- **Discard** sets it aside. **Bring back** returns it for 30 days.
+
+After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops at 15% of your weekly limit when Chatdeck can read your usage.
+
+**Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
 
 ## Copying code and text
 
@@ -116,6 +133,8 @@ None of these deletes anything, and search still finds everything.
 ```bash
 claude plugin install mattpocock-skills@claude-plugins-official
 ```
+
+To see what you have, click **Skills** at the bottom of the sidebar: turn a plugin on or off, update it or remove it. You can add these skills there too, or search Anthropic's official list for others. A new plugin starts switched off, so you can see what's inside before you turn it on.
 
 ## Micro tools
 
