@@ -117,7 +117,12 @@ export function weekOf(info = {}) {
   const w = info.unifiedWindows?.seven_day; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
   return info.rateLimitType === 'seven_day' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
 }
-/** Counts how much of the weekly limit went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, used }, or null before the first reading. */
+/** The same for the 5-hour limit. */
+export function fiveOf(info = {}) {
+  const w = info.unifiedWindows?.five_hour; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
+  return info.rateLimitType === 'five_hour' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
+}
+/** Counts how much of the weekly limit (or, the same way, the 5-hour one) went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, used }, or null before the first reading. */
 export function weekWatch() {
   let from = null, last = null, base = 0, before = 0
   return {

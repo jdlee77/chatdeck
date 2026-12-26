@@ -5,6 +5,8 @@ import { h_flex, v_flex, InputState, Input, Textarea, TextareaState, TextView } 
 import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checking } from "herdr";
 import { BIN, DATA, S, setS, btn, mono, readJson } from "./common.js";
 import { copyBtn } from "./copy.js";
+import { duration, profileLine } from "../bin/profiles.mjs";
+import { openProfiles, drawProfiles, profileInputs } from "./nightprofiles.js";
 
 export const ask = async (word, o, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/nightdesk.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
 let openId = null;
@@ -53,7 +55,7 @@ export class Night extends View {
     this.mode = "wait"; this.st = null; this.msg = this.p.why ? { bad: true, text: this.p.why } : null; this.busy = null; this.copied = null;
     const inp = (placeholder) => InputState.new({ placeholder });
     this.until = inp("7:00"); this.more = inp("Another command, e.g. npm run lint"); this.off = inp("Folders or files to leave alone, separated by commas");
-    this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" });
+    this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this);
     cx?.spawn(async (cx) => { await this.look(cx); });
     cx?.timer?.every?.(5000, (cx) => { if (this.mode === "running" && !this.busy) cx.spawn(async (cx) => { await this.look(cx); }); });
   }
@@ -79,9 +81,9 @@ export class Night extends View {
     const pr = await ask("project", { folder: this.folder }); if (pr && pr.folder !== this.folder) return; // another one was chosen meanwhile
     this.pr = pr ?? { bad: "Couldn't look at this project." };
     const s = pr?.settings ?? {};
-    this.workers = s.workers ?? 2; this.internet = s.internet !== false;
+    this.profiles = pr?.profiles ?? []; this.profile = pr?.profile ?? null; this.menu = false;
     this.commands = [...new Set([...(s.commands ?? []), ...(pr?.suggested ?? [])])].map((line) => ({ line, fresh: Boolean(pr?.fresh?.includes(line)), on: !s.commands || s.commands.includes(line) || Boolean(pr?.fresh?.includes(line)) }));
-    this.until.set_value(s.until ?? "7:00"); this.notes.set_value(s.notes ?? ""); this.off.set_value((s.offLimits ?? []).join(", "));
+    this.until.set_value(s.until ?? "7:00"); this.notes.set_value(""); this.off.set_value((s.offLimits ?? []).join(", "));
     cx.notify();
   }
   async brief(dir, cx) { this.night = await ask("night", { dir }); this.pick = null; this.mode = this.night?.text ? "brief" : "none"; cx.notify(); }
@@ -95,7 +97,7 @@ export class Night extends View {
     const extra = this.more.value().trim();
     const commands = [...this.commands.filter((c) => c.on).map((c) => c.line), ...(extra ? [extra] : [])];
     this.act("Starting…", cx, async (cx) => {
-      const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), workers: this.workers, commands, offLimits: this.off.value().split(","), internet: this.internet });
+      const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(",") });
       if (!r?.ok) { this.msg = { bad: true, text: r?.why ?? "That didn't work." }; return; }
       const h = await hc(["run", "--bg", "--name", "night-shift", "--cwd", r.repo, "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", BIN() + "/nightshift.mjs", "start", "--request", r.file]).catch(() => null);
       if (!h || (h.code ?? 0) !== 0) { this.msg = { bad: true, text: "Herdr couldn't open a terminal for the shift." }; return; }
@@ -123,11 +125,12 @@ export class Night extends View {
     // The scrolling part gets a new id when what it shows changes, so a choice's answer at the top is seen.
     const t = theme(), close = () => closeOverlay(this.p.overlay);
     const text = (x, c) => div().text_size(13).line_height(1.5).text_color(c ?? t.muted).child(x);
-    const body = v_flex().id("ni-body-" + [this.mode, this.night?.name, this.night?.state, Boolean(this.pick)].join("-")).flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(12), foot = [];
+    const body = v_flex().id("ni-body-" + [this.mode, Boolean(this.edit), this.night?.name, this.night?.state, Boolean(this.pick)].join("-")).flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(12), foot = [];
     let title = "Night Shift", sub = null;
     if (this.mode === "wait") body.child(text("Looking…"));
     else if (this.mode === "none") { body.child(text("Couldn't read the Night Shift's records. Check under Set up Chatdeck that Node.js is installed.")); foot.push(btn(t, "ni-close", "Close", close)); }
     else if (this.mode === "form") this.drawForm(t, body, foot, text, close);
+    else if (this.mode === "profiles") { title = this.edit ? (this.edit.id ? "Change profile" : "New profile") : "Profiles"; drawProfiles(this, t, body, foot, text); }
     else if (this.mode === "running") {
       const r = this.st?.running; title = "Night Shift is running";
       sub = r ? r.project + (r.end ? " · ends at " + new Date(r.end).toTimeString().slice(0, 5) + ", " + left(r.end - Date.now()) + " left" : "") : "Opening…";
@@ -136,7 +139,7 @@ export class Night extends View {
       const word = { working: "being worked on", reported: "in review", stuck: "in review", done: "done", parked: "parked" };
       for (const k of r?.tasks ?? []) body.child(h_flex().gap(10).items_start().child(div().w(110).flex_none().text_size(12.5).text_color(k.state === "done" ? t.done : k.state === "parked" ? t.dim : t.working).child(word[k.state] ?? k.state)).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.foreground).child(k.title)));
       if (r?.phase === "work" && !r.tasks.length) body.child(text("The Lead is planning the night."));
-      for (const w of r?.warnings ?? []) body.child(text(w, /weekly usage/.test(w) ? t.blocked : t.dim));
+      for (const w of r?.warnings ?? []) body.child(text(w, /tell your (weekly|5-hour) usage/.test(w) ? t.blocked : t.dim));
       body.child(text("You can close this, and Chatdeck. Leave the computer on, plugged in and awake. The Morning Briefing opens here when the shift ends."));
       if (r?.dir && r.phase !== "closing") foot.push(btn(t, "ni-stop", this.stopping ? "Stopping…" : "Stop", (_e, cx) => { if (this.stopping) return; this.stopping = true; cx.notify(); cx.spawn(async (cx) => { const x = await ask("stop"); if (!x?.ok) { this.stopping = false; this.msg = { bad: true, text: x?.why ?? "That didn't work." }; } cx.notify(); }); }));
       foot.push(null, btn(t, "ni-close", "Close", close), btn(t, "ni-view", "Night View", () => openNightView(), "primary"));
@@ -164,16 +167,20 @@ export class Night extends View {
     if (list.length && !p) body.child(text("Looking at the project…"));
     else if (p?.bad) body.child(text(p.bad, t.blocked));
     else if (p) {
-      body.child(label("Ends at", div().w(110).child(box(Input.new(this.until))), "At most 8 hours after it starts. It also stops when it has used 15% of your weekly limit."));
-      body.child(label("Notes for the team (optional)", box(Textarea.new(this.notes).h(54))));
-      body.child(label("Workers", h_flex().gap(6).children([1, 2, 3, 4].map((n) => chip("ni-w" + n, String(n), this.workers === n, (_e, cx) => { this.workers = n; cx.notify(); }))), "More workers get more done and use more of your Claude allowance."));
+      const prof = this.profiles?.find((x) => x.id === this.profile), pick = h_flex().id("ni-profile").gap(8).items_center().h(32).px(9).rounded(7).border(1).border_color(t.border).bg(t.background).cursor_pointer().on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(prof?.name ?? "Choose a profile")).child(div().flex_none().text_size(12).text_color(t.dim).child(this.menu ? "▴" : "▾"));
+      const menu = v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden().children((this.profiles ?? []).map((x) => v_flex().id("ni-prof-" + x.id).px(9).py(6).gap(1).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { this.profile = x.id; this.menu = false; this.msg = null; cx.notify(); })
+        .child(div().text_size(13).text_color(x.id === this.profile ? t.accent : t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(x)))));
+      body.child(label("Profile", v_flex().gap(4).child(pick).when(Boolean(this.menu), (e) => e.child(menu)), prof && !this.menu ? profileLine(prof) : null));
+      body.child(label("Ends at", div().w(110).child(box(Input.new(this.until))), prof ? "It never runs longer than " + duration(prof.minutes) + " with this profile." : null));
+      body.child(label("Notes for this shift (optional)", box(Textarea.new(this.notes).h(54))));
       body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
       body.child(label("Leave alone (optional)", box(Input.new(this.off))));
-      body.child(tick("ni-net", this.internet, "It may search and read the internet", (_e, cx) => { this.internet = !this.internet; cx.notify(); }));
       body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));
       if (p.dirty) body.child(text("Your project has changes that aren't committed. The night won't include them.", t.blocked));
     }
     if (this.st?.nights?.length) foot.push(btn(t, "ni-last", "Last briefing", (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.brief(this.st.nights[0].dir, cx); }); }));
+    if (p && !p.bad) foot.push(btn(t, "ni-profiles", "Profiles", (_e, cx) => openProfiles(this, cx)));
     foot.push(null, btn(t, "ni-close", "Cancel", close));
     if (p && !p.bad) foot.push(btn(t, "ni-start", "Start", (_e, cx) => this.start(cx), "primary"));
   }

@@ -24,6 +24,12 @@ await t('no reading from Claude Code: the shift runs and warns, in the window an
   assert.match(early.join(' '), /15% limit wasn't watched/); assert.match(readFileSync(x.docs.briefing, 'utf8'), /15% limit wasn't watched/); assert.ok(!existsSync(join(x.dir, 'usage.json')))
 })
 await t('an agent tells it later: the warning goes away', async () => { const x = await go('lateweek'); assert.doesNotMatch(readFileSync(x.docs.briefing, 'utf8'), /wasn't watched/); assert.ok(existsSync(join(x.dir, 'usage.json'))) })
+await t('a profile\'s own limits: a smaller share of the week, and a share of the 5-hour limit', async () => {
+  let x = await go('week', { week: 5 }); assert.match(x.why, /^usage went up by 5% of your weekly limit/)
+  x = await go('five', { five: 20 }); assert.match(x.why, /^usage went up by 20% of your 5-hour limit/); x = await go('five'); assert.doesNotMatch(x.why, /usage/)
+  x = await go('noweek', { five: 20 }); assert.match(readFileSync(x.docs.briefing, 'utf8'), /5-hour usage, so the 20% limit wasn't watched/)
+  await assert.rejects(go('week', { week: 80 }), /1 to 50%/); await assert.rejects(go('week', { five: 5 }), /10 to 100%/)
+})
 await t('nearly used up, which only Claude Code\'s own first answer shows', () => assert.rejects(go('nearlyfull'), /nearly used up \(96%\)/))
 await t('counting: old figures don\'t lower it, and a new week goes on counting', () => {
   const w = state.weekWatch(), a = days(1), b = days(8), used = (p, resets) => { w.hear({ p, resets }); return w.now().used }

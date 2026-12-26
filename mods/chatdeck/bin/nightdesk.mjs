@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // What the Night Shift window in Chatdeck asks for: node nightdesk.mjs <word> [json]. Always answers with one line of JSON. The shift itself is started by
 // the window in a terminal of its own (nightshift.mjs start --request <file>), so it goes on when the window or Chatdeck closes.
-import { readFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, realpathSync, writeFileSync, renameSync } from 'node:fs'
 import { join, resolve, basename } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { git, mainBranch, waitingNights } from './nightrepo.mjs'
 import { badApproval, realPlace } from './nightguard.mjs'
 import { nightHome, projectHome, readJson, writeJson, events, standing, weekUsed } from './nightstate.mjs'
-import { suggestCommands, recover, WAITING_MAX, WORKERS_MAX, MAX_HOURS, runningFile, outcomeFile } from './nightshift.mjs'
+import { suggestCommands, recover, WAITING_MAX, runningFile, outcomeFile } from './nightshift.mjs'
+import { FIRST_PROFILES, profileTrouble, cleanProfile, freeName } from './profiles.mjs'
 import { statusText } from './nightlead.mjs'
 import { viewOf } from './nightview.mjs'
 import { openShift, allShifts, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
@@ -16,6 +18,41 @@ const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--
 const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 const about = ({ s, review }) => ({ dir: s.dir, project: basename(s.repo), repo: s.repo, name: s.night.name, start: s.start0, ...review, handoff: docOf(s, 'handoff') })
 
+// ---- profiles ----
+const profilesFile = (env) => join(nightHome(env), 'profiles.json')
+/** The person's profiles. One that can't be used (the file was edited by hand) is left out; there is always at least one. */
+export function profiles(env = process.env) {
+  const l = readJson(profilesFile(env))?.profiles, ok = []
+  for (const x of Array.isArray(l) ? l : []) { const p = x && typeof x === 'object' ? cleanProfile(x) : null; if (p?.id && !ok.some((o) => o.id === p.id) && !profileTrouble(p, ok)) ok.push(p) }
+  return ok.length ? ok : FIRST_PROFILES.map((p) => ({ ...p }))
+}
+function writeProfiles(list, env) {
+  const f = profilesFile(env); mkdirSync(nightHome(env), { recursive: true })
+  if (existsSync(f) && !Array.isArray(readJson(f)?.profiles)) renameSync(f, f + '.damaged') // what couldn't be read is kept
+  writeJson(f, { profiles: list })
+}
+/** Adds a profile (no id) or changes one. */
+export function saveProfile(p, env = process.env) {
+  const list = profiles(env), x = cleanProfile(p || {}), why = profileTrouble(x, list); if (why) return { ok: false, why }
+  if (x.id && !list.some((o) => o.id === x.id)) return { ok: false, why: 'That profile isn\'t there any more.' }
+  if (x.id) list[list.findIndex((o) => o.id === x.id)] = x; else { x.id = randomUUID().slice(0, 8); list.push(x) }
+  writeProfiles(list, env); return { ok: true, profile: x, profiles: list }
+}
+export function deleteProfile(id, env = process.env) {
+  const list = profiles(env); if (!list.some((p) => p.id === id)) return { ok: false, why: 'That profile isn\'t there any more.' }
+  if (list.length === 1) return { ok: false, why: 'One profile has to stay.' }
+  const rest = list.filter((p) => p.id !== id); writeProfiles(rest, env); return { ok: true, profiles: rest }
+}
+/** The profile a project uses at night: the one it used last. A project from before there were profiles keeps its own choices as a profile with its name. */
+function profileFor(repo, set, env) {
+  const list = profiles(env), last = list.find((p) => p.id === set.profiles?.night); if (last) return last.id
+  const first = list.find((p) => p.id === 'overnight') || list[0]; if (set.profiles || !set.commands) return first.id
+  const own = { ...FIRST_PROFILES[0], id: '', workers: set.workers ?? 2, internet: set.internet !== false, notes: String(set.notes || '').trim() }
+  if (own.workers === 2 && own.internet && !own.notes) return first.id
+  own.name = freeName(basename(repo), list); const r = saveProfile(own, env); if (!r.ok) return first.id
+  writeJson(join(projectHome(repo, env), 'settings.json'), { ...set, profiles: { night: r.profile.id } }); return r.profile.id
+}
+
 // What was suggested before Chatdeck kept count of it.
 const FIRST = ['npm test', 'npm run build', 'npm run lint']
 /** What the form needs to know about a project. `fresh`: suggestions the person hasn't had on a form for it yet. */
@@ -23,7 +60,8 @@ export function project(folder, env = process.env) {
   const repo = repoOf(folder); if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
   try { mainBranch(repo) } catch { return { folder, repo, bad: 'This project has no main branch with work on it yet.' } }
   const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, week = weekUsed(env)
-  return { folder, repo, name: basename(repo), settings: set, suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
+  const profile = profileFor(repo, set, env)
+  return { folder, repo, name: basename(repo), settings: set, profile, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
     bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : week != null && week >= 95 ? 'Your weekly usage limit is nearly used up (' + Math.round(week) + '%).' : null }
 }
 /** Minutes until an end time such as "7:00", "07.30" or "7 am"; null when it can't be read. */
@@ -42,11 +80,13 @@ export function request(o, env = process.env) {
   if (minutes < 10) return { ok: false, why: 'That is less than 10 minutes from now.' }
   const list = (v) => (Array.isArray(v) ? v : []).map((x) => String(x).trim()).filter(Boolean), commands = list(o.commands)
   for (const c of commands) { const b = badApproval(c); if (b) return { ok: false, why: '"' + c + '" can\'t be used: ' + b + '.' } }
-  const workers = Number(o.workers); if (!Number.isInteger(workers) || workers < 1 || workers > WORKERS_MAX) return { ok: false, why: 'Choose 1 to ' + WORKERS_MAX + ' workers.' }
+  const prof = p.profiles.find((x) => x.id === o.profile); if (!prof) return { ok: false, why: 'That profile isn\'t there any more. Choose another one.' }
   const home = projectHome(p.repo, env), file = join(home, 'request.json'); mkdirSync(home, { recursive: true })
-  const set = { ...p.settings, commands, offered: [...new Set([...(p.settings.offered || FIRST), ...p.suggested])], workers, offLimits: list(o.offLimits), internet: o.internet !== false, until: String(o.until).trim(), notes: String(o.notes || '').trim() }
-  writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes, notes: set.notes }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
-  return { ok: true, file, repo: p.repo, minutes, capped: minutes > MAX_HOURS * 60 }
+  const set = { ...p.settings, commands, offered: [...new Set([...(p.settings.offered || FIRST), ...p.suggested])], workers: prof.workers, offLimits: list(o.offLimits), internet: prof.internet, until: String(o.until).trim(), profiles: { ...p.settings.profiles, night: prof.id } }
+  delete set.notes // standing notes are in the profile; what is typed in the form is for this night
+  const notes = [prof.notes, String(o.notes || '').trim()].filter(Boolean).join('\n\n'), runs = Math.min(minutes, prof.minutes)
+  writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes: runs, notes, workers: prof.workers, internet: prof.internet, week: prof.week, five: prof.five, profile: prof.name }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
+  return { ok: true, file, repo: p.repo, minutes: runs }
 }
 /** How things stand now. */
 export function state(env = process.env) {
@@ -65,6 +105,9 @@ export async function desk(word, o = {}, env = process.env) {
     recover(env); const r = readJson(runningFile(env)); if (r) return r.dir ? viewOf(r.dir, env) || { phase: 'starting' } : { phase: 'starting' }
     return (o.dir && viewOf(openShift(o.dir, env).dir, env)) || { phase: 'none', outcome: readJson(outcomeFile(env)) }
   }
+  if (word === 'profiles') return { ok: true, profiles: profiles(env) }
+  if (word === 'profile-save') return saveProfile(o.profile, env)
+  if (word === 'profile-delete') return deleteProfile(o.id, env)
   if (word === 'project') return project(o.folder, env)
   if (word === 'request') return request(o, env)
   if (word === 'night') return night(o.dir, env)

@@ -2,7 +2,7 @@
 
 When the person is close to their usage limit during the day, Chatdeck offers to write down what could be done next. After the limit
 resets, a small team works through it, behind the same guard as a Night Shift, and the person chooses what to keep. Profiles hold the
-choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Not built yet.
+choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phase 1 is built (section 5).
 
 Words: Reset Shift, Reset List and Profile are in `CONTEXT.md`. Everything not said here is as in `specs/night-shift.md`.
 
@@ -80,6 +80,8 @@ Each phase is shown working to the person before the next begins.
 4. **Several projects,** one after another.
 
 It is offered to Chatdeck's owner only after the person has used it for a while.
+
+**Built (phase 1):** the rules are in `bin/profiles.mjs`, keeping them in `bin/nightdesk.mjs` (`chatdeck-data/night-shift/profiles.json`), the page in `lib/nightprofiles.js`. A shift gets its limits in its request. When Chatdeck speaks up is kept in each profile (80%) but isn't on the page yet: nothing uses it before phase 2.
 
 ## 6. Not in this version
 

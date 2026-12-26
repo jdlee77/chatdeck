@@ -144,9 +144,11 @@ Try a copy of a project first, for an hour or so.
 
 ### Start it
 
-1. Click **Night Shift** in the sidebar. Choose the project and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
-2. Press **Start**, and stay until the first tasks appear. The shift stops after using 15% of your weekly allowance. If it can't read your usage, the window says so, and only the end time and **Stop** end it.
+1. Click **Night Shift** in the sidebar. Choose the project, a **profile** and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
+2. Press **Start**, and stay until the first tasks appear. The shift stops after using the share of your weekly allowance its profile allows (15% to begin with). If it can't read your usage, the window says so, and only the end time and **Stop** end it.
 3. Leave the computer plugged in, awake, and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
+
+A **profile** is a named set of choices: how many workers, the longest time, how much of your weekly and 5-hour limits it may use, whether it may read the internet, and notes for every shift. **Overnight** is for a whole night, **After reset** for a few hours, **Light** for one hour with one worker. Press **Profiles** in the Night Shift window to change, copy or add one. Choices you made for a project before there were profiles are kept as a profile with the project's name.
 
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 
@@ -227,6 +229,7 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Archive:** done for now. You can resume it later.
 - **Coordination:** teams of agents, where a lead hands out the work. You don't need it to start.
 - **Night Shift:** a team that works on one project while you're away. Nothing it does reaches your project until you choose to keep it.
+- **Profile:** a named set of choices for how a shift runs. It fits any project.
 - **Morning Briefing:** what a Night Shift tells you when it ends.
 - **Night View:** the dark screen that shows a Night Shift at work.
 - **Skill:** instructions that Claude uses when a task fits.

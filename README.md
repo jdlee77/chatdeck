@@ -106,7 +106,9 @@ When it ends, the **Morning Briefing** opens with your choices:
 - **Keep all** or **Keep some** tests the work together with your project, then adds it to your main branch on this computer.
 - **Discard** sets it aside. **Bring back** returns it for 30 days.
 
-After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops after 15% of your weekly limit. If it can't read your usage, it says so when it starts, and only the end time and **Stop** end it.
+After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops after the share of your weekly limit that its profile allows, 15% to begin with. If it can't read your usage, it says so when it starts, and only the end time and **Stop** end it.
+
+**Profiles** are named sets of choices for how a shift runs: workers, longest time, how much of your weekly and 5-hour limits it may use, internet, and standing notes. Pick one in the start form; the **Profiles** button there lets you change, copy and add them. Three come with Chatdeck: Overnight, After reset and Light. The commands a team may run are still approved per project.
 
 **Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
 

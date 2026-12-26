@@ -149,7 +149,7 @@ worktrees, layer 2) and `bin/nightdemo.mjs`. See it work: `node mods/chatdeck/bi
 
 ## 6. Stopping
 
-The shift ends at the first of: the end time; 8 hours, even with a later end time; usage up by 15% of the weekly limit
+The shift ends at the first of: the end time; 8 hours, even with a later end time; usage up by the share of the weekly or 5-hour limit in its profile (`reset-shift.md`, section 4)
 since clock-in; no work left; the repeated failures in section 4; or **Stop**.
 
 - No new tasks are handed out in the last 30 minutes.
