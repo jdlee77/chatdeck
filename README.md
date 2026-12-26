@@ -33,15 +33,38 @@ What it touches:
 
 ## Install
 
-On Windows, run `install.ps1` from this folder (`powershell -ExecutionPolicy Bypass -File install.ps1`). It copies everything below and never overwrites existing files. Then switch to the layout with **ctrl-shift-l**: a setup opens and does steps 4 and 5 for you.
+New to this? [Getting started](docs/GETTING-STARTED.md) has a complete path for each system. With Herdr, Claude Code, Node.js and Git already there:
 
-To install by hand:
+**Windows** (PowerShell)
+
+```powershell
+git clone https://github.com/jdlee77/chatdeck "$HOME\chatdeck"
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\chatdeck\install.ps1"
+```
+
+**Mac** (Apple chip) **and Linux**
+
+```bash
+git clone https://github.com/jdlee77/chatdeck ~/chatdeck
+```
+
+```bash
+sh ~/chatdeck/install.sh
+```
+
+Then switch to the layout with **ctrl-shift-l** (Mac: **cmd-shift-l**). A setup opens, asks which system you're on, and does the rest. The installers never overwrite existing files.
+
+<details>
+<summary>By hand instead</summary>
 
 1. Copy `layouts/chatdeck.json` and `layouts/chatdeck.svg` to `~/.config/herdr-app/layouts/`.
 2. Copy `mods/chatdeck` and `mods/chatdeck-toast` to `~/.config/herdr-app/mods/`.
-3. Copy `claude/skills/*` to `~/.claude/skills/`, and `bin/team` and `bin/team.cmd` to a folder on PATH (for example `~/.local/bin`). These are only needed for Coordination teams.
+3. Copy `claude/skills/*` to `~/.claude/skills/`, and `bin/team` (and `bin/team.cmd` on Windows) to a folder on PATH, for example `~/.local/bin`. These are only needed for Coordination teams.
 4. Merge `keys.json` into `~/.config/herdr-app/keys.json`, adding the `layout:chatdeck` section.
-5. Point Claude Code's status line at Chatdeck's bridge in `~/.claude/settings.json`, replacing any status line you already have. On macOS and Linux:
+5. Point Claude Code's status line at Chatdeck's bridge in `~/.claude/settings.json`, replacing any status line you already have. On a Mac and Linux:
    ```json
    "statusLine": { "type": "command", "command": "bash \"~/.config/herdr-app/mods/chatdeck/bin/chatdeck-hook\" statusline", "padding": 0 }
    ```
@@ -49,10 +72,12 @@ To install by hand:
    ```json
    "statusLine": { "type": "command", "command": "node \"~/.config/herdr-app/mods/chatdeck/bin/statusline.mjs\"", "padding": 0 }
    ```
-   Use the full path to your home folder in place of `~`, for example `/Users/you/...` or `C:/Users/you/...`.
+   Use the full path to your home folder in place of `~`.
+6. Run `herdr-app check ~/.config/herdr-app/mods/chatdeck`, then switch to the layout (or run `herdr-app do layout.switch --name chatdeck`).
 
-   The bridge prints nothing, so the status moves to Chatdeck's bar. Set `CHATDECK_STATUSLINE_TEXT=1` to keep a short line in the terminal too.
-6. Run `herdr-app check ~/.config/herdr-app/mods/chatdeck`, then switch to the layout with **ctrl-shift-l** (or `herdr-app do layout.switch --name chatdeck`).
+</details>
+
+The status line bridge prints nothing, so the status moves to Chatdeck's bar. Set `CHATDECK_STATUSLINE_TEXT=1` to keep a short line in the terminal too.
 
 ## Running without Jev
 
@@ -85,16 +110,6 @@ No request leaves your machine when Jev is off.
 | ctrl-shift-b | toggle the sidebar |
 | ctrl-shift-j | toggle the panel |
 
-## Install from GitHub
-
-```powershell
-git clone https://github.com/jdlee77/chatdeck
-cd chatdeck
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
-
-Then switch to the layout with **ctrl-shift-l** and follow the setup.
-
 ## Night Shift
 
 Click **Night Shift** in the sidebar, choose a project and an end time, and press **Start**. A lead and its workers go through the project's `BACKLOG.md` (or its to-do notes and open problems) on a separate copy. They can't send anything to GitHub, install packages, deploy or touch passwords; anything that needs you is parked as a question.
@@ -119,18 +134,15 @@ After keeping, the briefing shows one command that takes the whole night out aga
 
 ### Keep the computer awake, let the monitor turn off
 
-Do this once before your first Night Shift. **Set up Chatdeck** shows the same step and reads what Windows is set to now (press **Ctrl+Shift+P** and type "set up").
+Do this once before your first Night Shift. When the monitor is off the team keeps working; when the computer sleeps, the shift stops. For plugged in:
 
-1. Open **Settings > System > Power & battery** (just **Power** on many desktop computers).
-2. Open **Screen, sleep, & hibernate timeouts** (or **Screen and sleep**) and choose these:
-
-| Windows setting, plugged in | Set it to | Why |
+| | Turn the monitor off after 5 or 10 minutes | Never let the computer sleep |
 | --- | --- | --- |
-| Turn my screen off after | 5 or 10 minutes | The monitor turns off, so nothing burns in. The shift goes on. |
-| Make my device sleep after | Never | A sleeping computer stops the shift. |
-| Make my device hibernate after, if it's there | Never | The same. |
+| Windows | **Settings > System > Power & battery** (or **Power**): turn my screen off after | The same page: sleep and hibernate on **Never** |
+| Mac | **System Settings > Lock Screen** | **Battery > Options** (MacBook) or **Energy**: prevent automatic sleeping when the display is off |
+| Linux (GNOME) | **Settings > Power**: Screen Blank | The same page: Automatic Suspend off for Plugged In |
 
-On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. The names differ a little between Windows versions.
+On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Set up Chatdeck** (in the command palette, type "set up") shows the same for your system, reads what it is set to now, and opens the settings.
 
 ## Copying code and text
 
@@ -178,7 +190,7 @@ limited (up to 3 sessions a day, one working at a time, cool-down after a failur
 
 Chatdeck has a version, and each version is a tagged release on GitHub. Once a day it checks for a newer release; when there is one, **Update to x.y.z** appears at the bottom of the sidebar. Click it to see what changed, then choose **Update now**, **Later** or **Skip this version**. Nothing is installed without your click.
 
-- **Update now** runs that release's `install.ps1 -Update`. It replaces Chatdeck's own files and keeps the old ones in `chatdeck-data/backups`. Your teams, history, settings, layout and keys stay as they are.
+- **Update now** runs that release's installer (`install.ps1 -Update` on Windows, `install.sh --update` on a Mac and Linux). It replaces Chatdeck's own files and keeps the old ones in `chatdeck-data/backups`. Your teams, history, settings, layout and keys stay as they are.
 - From a terminal: `node ~/.config/herdr-app/mods/chatdeck/bin/update.mjs check --force`, then `... apply`.
 - **Don't check for updates** in the same box turns the check off; `update.mjs on` turns it back on. The check is one request to GitHub's public API and sends nothing about you or your work.
 

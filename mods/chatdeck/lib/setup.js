@@ -1,22 +1,25 @@
-// The click-through setup (part "setup"): checks what's installed, adds the keys, connects the status bar, says how to keep the computer awake for
-// Night Shift, starts a first conversation.
+// The click-through setup (part "setup"): asks which system you're on (the words of every later step follow that, bin/systems.mjs), checks what's
+// installed, connects the keys and the status bar, says how to keep the computer awake for Night Shift, starts a first conversation.
 // The changes are made by bin/setup.mjs, one per button. It opens by itself once, when something is missing; a row at the bottom of the
 // sidebar stays until the steps are done or you press Finish ("setupLeft"). It is in the palette too.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, exec, run, spaces, pickFolder, checking } from "herdr";
+import { theme, props, closeOverlay, openOverlay, exec, run, spaces, pickFolder, checking, window as win } from "herdr";
 import { BIN, S, setS, btn, mono } from "./common.js";
+import { SYSTEMS, systemOf, installLine } from "../bin/systems.mjs";
 
 let openId = null; // one at a time: opening it again replaces it
 export const openSetup = () => { if (openId != null) closeOverlay(openId); openId = openOverlay({ mod: "chatdeck", props: { part: "setup" }, kind: "popup", at: "top", offset: 40, width: 540, height: 460 }); };
 const ask = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/setup.mjs", ...args], { timeout: 60000 })).stdout); } catch { return null; } };
 
 // What still needs doing, from setup.mjs status (null: node didn't run).
-export const STEPS = ["check", "keys", "bar", "awake", "start"];
+export const STEPS = ["os", "check", "connect", "awake", "start"];
+const oldNode = (s) => Boolean(s?.node) && parseInt(s.node, 10) < 18;
+const keysOpen = (s) => Boolean(s?.keys?.error || s?.keys?.missing?.length);
 export const need = {
-  check: (s) => !s || !s.claude,
-  keys: (s) => Boolean(s && (s.keys?.error || s.keys?.missing?.length)),
-  bar: (s) => Boolean(s && s.bar !== "on"),
+  os: () => false,
+  check: (s) => !s || !s.claude || oldNode(s),
+  connect: (s) => Boolean(s && (keysOpen(s) || s.bar !== "on")),
   awake: () => false, // only for Night Shift, so it is never "still open"
   start: () => false,
 };
@@ -38,7 +41,7 @@ export async function offerSetup() {
 export class Setup extends View {
   init(_p, cx) {
     this.p = props() ?? {};
-    this.at = 0; this.st = undefined; this.busy = true; this.msg = null;
+    this.at = 0; this.os = null; this.st = undefined; this.busy = true; this.msg = null;
     if (!checking()) setS("setupSeen", true);
     cx?.spawn(async (cx) => { await this.check(); cx.notify(); });
   }
@@ -54,6 +57,9 @@ export class Setup extends View {
       cx.notify();
     });
   }
+  // The computer Chatdeck runs on, and the system chosen in the first step, which decides the words.
+  here() { return systemOf(this.st?.system ?? win()?.platform); }
+  system() { const o = this.os ?? S("setupOs", null); return SYSTEMS[o] ? o : this.here(); }
   go(n, cx) { this.at = Math.max(0, Math.min(STEPS.length - 1, n)); this.msg = null; cx.notify(); }
   begin(cx) {
     cx.spawn(async (cx) => {
@@ -70,52 +76,58 @@ export class Setup extends View {
     });
   }
   render() {
-    const t = theme(), s = this.st, step = STEPS[this.at];
+    const t = theme(), s = this.st, step = STEPS[this.at], os = this.system(), sys = SYSTEMS[os], here = this.here() === os;
     const text = (x) => div().text_size(13).line_height(1.5).text_color(t.muted).child(x);
     const row = (ok, name, note, optional) => h_flex().gap(10).items_center().min_h(26)
       .child(div().w(16).flex_none().text_size(13).text_color(ok ? t.done : optional ? t.dim : t.blocked).child(ok ? "✓" : optional ? "–" : "✕"))
       .child(div().w(110).flex_none().text_size(13).text_color(t.foreground).child(name)).child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4).text_color(t.dim).child(note));
     const code = (x) => div().w_full().min_w(0).px(10).py(8).rounded(7).border(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.foreground).child(x);
+    // A command to paste, with its Copy button, or the page to get it from.
+    const get = (id, what, page) => { const line = installLine(os, what, this.st?.pm); return !line ? text("Get it from " + page + ".") : v_flex().gap(6).child(text("Paste this in " + sys.where + ":")).child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).child(code(line))).child(btn(t, id, this.copied === id ? "Copied" : "Copy", (_e, cx) => { cx.write_to_clipboard(line); this.copied = id; cx.notify(); }))); };
     const body = v_flex().id("su-body").flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(10);
     let title = "", action = null;
-    if (step === "check") {
+    if (step === "os") {
+      title = "Which system are you on?";
+      body.child(text("The next steps show what fits it."));
+      for (const [id, x] of Object.entries(SYSTEMS)) { const on = id === os; body.child(h_flex().id("su-os-" + id).px(12).py(10).gap(10).items_center().rounded(8).border(1).border_color(on ? t.accent : t.border).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { this.os = id; setS("setupOs", id); cx.notify(); })
+        .child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "●" : "○"))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(x.about)))
+        .when(id === this.here(), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child("This computer")))); }
+      if (!here) body.child(text("Chatdeck is running on " + SYSTEMS[this.here()].name + ". You'll see the instructions for " + sys.name + ", but the buttons change this computer."));
+    } else if (step === "check") {
       title = "Check what's installed";
       if (this.busy) body.child(text("Checking…"));
-      else if (!s) body.child(row(false, "Node.js", "Not found. Install it from nodejs.org, then close Herdr and open it again."));
-      else body.child(row(true, "Node.js", s.node))
-        .child(row(Boolean(s.claude), "Claude Code", s.claude ? String(s.claude) : "Not found. Install it from code.claude.com, then close Herdr and open it again."))
-        .child(row(Boolean(s.git), "Git", s.git ? String(s.git) : "Not found. You can go on without it; it's needed for updates and for teams that work in parallel.", true))
-        .child(row(Boolean(s.team), "Team command", s.team ? "Ready" : "Not on your PATH. Only Coordination needs it.", true));
+      else if (!s) { body.child(row(false, "Node.js", "Not found. Install it, then close Herdr and open it again.")).child(get("su-copy-node", "node", "nodejs.org")); }
+      else {
+        body.child(row(!oldNode(s), "Node.js", oldNode(s) ? s.node + " is too old. Chatdeck needs 18 or newer." : s.node)).when(oldNode(s), (e) => e.child(get("su-copy-node", "node", "nodejs.org")))
+          .child(row(Boolean(s.claude), "Claude Code", s.claude ? String(s.claude) : "Not found. Install it, then close Herdr and open it again.")).when(!s.claude, (e) => e.child(get("su-copy-claude", "claude", "code.claude.com")))
+          .child(row(Boolean(s.git), "Git", s.git ? String(s.git) : "Not found. Updates, Night Shift and teams need it.", true)).when(!s.git, (e) => e.child(get("su-copy-git", "git", "git-scm.com")))
+          .child(row(Boolean(s.team), "Team command", s.team ? "Ready" : "Not on your PATH. Only Coordination needs it.", true));
+      }
       if (!this.busy && need.check(s)) action = btn(t, "su-again", "Check again", (_e, cx) => { this.busy = true; cx.notify(); cx.spawn(async (cx) => { await this.check(); cx.notify(); }); });
-    } else if (step === "keys") {
-      title = "Add the keys";
-      body.child(text("Ctrl+Shift+K searches your chats, Ctrl+Shift+B hides the sidebar, and Ctrl+Alt+1, 2 and 3 switch between Chat, Split and Terminal. They work only in Chatdeck."));
-      if (s?.keys?.error) body.child(row(false, "keys.json", "This file " + s.keys.error + "."));
-      else if (!need.keys(s)) body.child(row(true, "Added", s?.keys?.other?.length ? "You use " + s.keys.other.join(", ") + " for something else, so that stays as it is." : ""));
-      else action = btn(t, "su-keys", "Add keys", (_e, cx) => this.act(["keys"], cx), "primary");
-    } else if (step === "bar") {
-      title = "Connect the status bar";
-      body.child(text("The bar at the bottom shows the model, how full the conversation is, and your usage limits. Claude Code sends them once this is connected."));
-      if (s?.bar === "on") body.child(row(true, "Connected", "It fills in after an agent's first reply. Conversations already open need a restart."));
-      else if (s?.bar === "error") body.child(row(false, "settings.json", "Claude Code's settings file " + s.error + "."));
-      else if (s?.bar === "other") { body.child(text("You already have a status line in Claude Code. Connecting replaces it:")).child(code(s.command)); action = btn(t, "su-replace", "Replace it", (_e, cx) => this.act(["bar", "--replace"], cx)); }
-      else action = btn(t, "su-bar", "Connect", (_e, cx) => this.act(["bar"], cx), "primary");
+    } else if (step === "connect") {
+      title = "Connect Chatdeck";
+      const keys = s?.keys ?? {}, bar = s?.bar, some = keysOpen(s) && !keys.error || bar === "none";
+      body.child(row(Boolean(s) && !keysOpen(s), "Keys", keys.error ? "The file keys.json " + keys.error + "." : keysOpen(s) || !s ? "Not added yet." : keys.other?.length ? "Added. You use " + keys.other.join(", ") + " for something else, so that stays as it is." : "Added."))
+        .child(text("Ctrl+Shift+K searches your chats, Ctrl+Shift+B hides the sidebar, and " + sys.alt + "+1, 2 and 3 switch between Chat, Split and Terminal. They work only in Chatdeck."))
+        .child(row(bar === "on", "Status bar", bar === "on" ? "Connected. It fills in after an agent's first reply. Conversations already open need a restart." : bar === "error" ? "Claude Code's settings file " + s.error + "." : bar === "other" ? "You already have a status line in Claude Code." : "Not connected yet."))
+        .child(text("The bar at the bottom shows the model, how full the conversation is, and your usage limits."));
+      if (bar === "other") body.child(text("Yours stays unless you replace it:")).child(code(s.command)).child(h_flex().child(btn(t, "su-replace", "Replace it", (_e, cx) => this.act(["bar", "--replace"], cx))));
+      if (some) { body.child(text("Connect changes one settings file for each, and keeps a copy of the old one.")); action = btn(t, "su-connect", bar === "none" && keysOpen(s) ? "Connect both" : "Connect", (_e, cx) => this.act(["connect"], cx), "primary"); }
     } else if (step === "awake") {
       title = "Keep the computer awake for Night Shift";
       body.child(text("A Night Shift stops when the computer sleeps. The screen may turn off: the shift goes on, and nothing burns into the screen."));
-      const rows = powerRows(s?.power), mac = s?.system === "darwin", win = s?.system === "win32";
+      const rows = here ? powerRows(s?.power) : [], can = here && (!sys.open.gnome || s?.gnome);
       for (const [ok, name, note] of rows) body.child(row(ok, name, note));
-      if (win) {
-        body.child(text("In Windows, open Settings > System > Power & battery (or Power), then the screen and sleep times. For plugged in, set the screen to 5 or 10 minutes, and sleep and hibernate to Never."))
-          .child(text("On a laptop, keep the lid open and the charger in. Turn the screen off by waiting, not with the power button: that can put the computer to sleep."));
-        if (!this.busy) body.child(h_flex().child(btn(t, "su-power-again", "Check again", (_e, cx) => { this.busy = true; cx.notify(); cx.spawn(async (cx) => { await this.check(); cx.notify(); }); })));
-        if (!rows.length || rows.some((r) => !r[0])) action = btn(t, "su-power", "Open Windows settings", () => { exec("explorer", ["ms-settings:powersleep"]).catch(() => {}); }, "primary");
-      } else body.child(text(mac ? "On a Mac, open System Settings. Under Lock Screen, let the display turn off after 5 or 10 minutes. Under Energy (or Battery > Options), turn on preventing automatic sleep when the display is off. Keep a laptop open and plugged in." : "In your system's power settings, let the screen turn off after 5 or 10 minutes and turn automatic suspend off while plugged in. Keep a laptop open."));
+      for (const x of sys.awake) body.child(text(x));
+      body.child(text("On a laptop, keep the lid open and the charger in. Turn the screen off by waiting, not with the power button: that can put the computer to sleep."));
+      if (rows.length && !this.busy) body.child(h_flex().child(btn(t, "su-power-again", "Check again", (_e, cx) => { this.busy = true; cx.notify(); cx.spawn(async (cx) => { await this.check(); cx.notify(); }); })));
+      if (can && (!rows.length || rows.some((r) => !r[0]))) action = btn(t, "su-power", sys.open.label, () => { exec(...sys.open.run).catch(() => {}); }, "primary");
       body.child(text("You only need this if you use Night Shift."));
     } else {
       title = "Start your first conversation";
       const open = STEPS.filter((k) => need[k](s));
-      if (open.length) body.child(text("Still open: " + open.map((k) => ({ check: "something to install", keys: "the keys", bar: "the status bar" })[k]).join(", ") + ". You can come back to this: press Ctrl+Shift+P and type \"set up\"."));
+      if (open.length) body.child(text("Still open: " + open.map((k) => ({ check: "something to install", connect: "the keys or the status bar" })[k]).join(", ") + ". You can come back to this: press " + sys.palette + " and type \"set up\"."));
       body.child(text(spaces().length ? "This starts Claude Code in the space you're in." : "Pick a project folder. It becomes a space in the sidebar, and Claude Code starts in it."))
         .child(text("If the chat stays empty, choose Terminal at the top right: Claude Code may be asking whether you trust the folder."))
         .child(text("Every code block has a Copy button. Right-click a conversation to hide or archive it."));

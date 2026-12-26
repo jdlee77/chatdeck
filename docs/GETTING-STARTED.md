@@ -2,16 +2,18 @@
 
 This guide takes you from nothing installed to your first conversation, and then to adding skills and letting a team work while you're away. You don't need to be a developer. Plan on copying a few commands and answering a few questions.
 
-- [What you're installing](#what-youre-installing)
-- [Set up on Windows](#set-up-on-windows)
-- [Set up on macOS or Linux](#set-up-on-macos-or-linux)
-- [Your first five minutes](#your-first-five-minutes)
-- [Add skills](#add-skills)
-- [Let a team work while you're away](#let-a-team-work-while-youre-away)
-- [Updating](#updating)
-- [If something isn't right](#if-something-isnt-right)
-- [Going back, or removing it](#going-back-or-removing-it)
-- [Words you'll see](#words-youll-see)
+## Which system are you on?
+
+Follow only the path for your own system. Each one is complete, and they all end at the same place.
+
+| Windows | Mac | Linux |
+| --- | --- | --- |
+| Windows 10 or 11 | macOS 13 or newer, with an Apple chip (M1 or newer) | Ubuntu, Debian, Fedora, Arch and others |
+| **[Set up on Windows](#set-up-on-windows)** | **[Set up on a Mac](#set-up-on-a-mac)** | **[Set up on Linux](#set-up-on-linux)** |
+
+To see which chip a Mac has, open the Apple menu and choose **About This Mac**. Herdr has no ready-made app for Macs with an Intel chip.
+
+Already set up? Go to [your first five minutes](#your-first-five-minutes), [skills](#add-skills), [Night Shift](#let-a-team-work-while-youre-away), [updating](#updating), [help](#if-something-isnt-right) or [removing it](#going-back-or-removing-it).
 
 ## What you're installing
 
@@ -21,15 +23,15 @@ This guide takes you from nothing installed to your first conversation, and then
 | [Herdr](https://herdr.dev/download/) | The app your agents run in. It keeps them running when you close the window. |
 | Chatdeck (this) | A layout for Herdr that shows Claude Code as a chat instead of a terminal. |
 | [Node.js](https://nodejs.org) 18 or newer | Runs Chatdeck's helper programs. You never open it yourself. |
-| [Git](https://git-scm.com/downloads) | Downloads Chatdeck and its updates. |
+| [Git](https://git-scm.com/downloads) | Downloads Chatdeck and its updates. Night Shift needs it too. |
+
+The commands below install each of these. Skip any you already have.
 
 ## Set up on Windows
 
 Open **PowerShell** from the Start menu (the prompt starts with `PS`). Paste one command at a time and press Enter. You don't need "Run as administrator".
 
 ### 1. Install Git, Node.js, Claude Code and Herdr
-
-Skip any you already have.
 
 ```powershell
 winget install Git.Git
@@ -75,37 +77,149 @@ powershell -ExecutionPolicy Bypass -File "$HOME\chatdeck\install.ps1"
 
 It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
 
-### 3. Open Chatdeck and follow the setup
+### 3. Open Chatdeck
 
-In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. A setup opens by itself and takes you through five steps:
+In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. Then [follow the setup](#follow-the-setup).
 
-1. **Check what's installed.** Anything missing is named, with where to get it.
-2. **Add the keys.** Press **Add keys**.
-3. **Connect the status bar.** Press **Connect**. If you already have a status line in Claude Code, it shows you and asks before replacing it.
-4. **Keep the computer awake.** Only for Night Shift. On Windows it reads your sleep and screen times, and **Open Windows settings** takes you to the right page. It changes nothing itself.
-5. **Start your first conversation.** Pick a project folder.
+## Set up on a Mac
 
-**Add keys** and **Connect** each change one settings file and keep a copy of the old one. You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, press **Ctrl+Shift+P** and type "set up".
+Open **Terminal**: press **Cmd+Space**, type "terminal" and press Return. Paste one command at a time and press Return.
 
-## Set up on macOS or Linux
+### 1. Install Git, Node.js, Claude Code and Herdr
 
-Install [Git](https://git-scm.com/downloads), [Node.js](https://nodejs.org), [Claude Code](https://code.claude.com/docs/en/setup) and [Herdr](https://herdr.dev/download/). Open Herdr once, and run `claude` once to sign in. Then, in a terminal:
+**Git.** A window opens. Choose **Install** and wait until it says it's done:
+
+```bash
+xcode-select --install
+```
+
+**Node.js.** Download the macOS installer from [nodejs.org](https://nodejs.org), open it and follow its steps.
+
+**Claude Code:**
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+**Herdr.** This puts it in the **Applications** folder inside your home folder:
+
+```bash
+curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+```
+
+**Close Terminal and open it again**, so it finds what you installed. Then check that each of these prints a version number. Node.js must be 18 or newer:
+
+```bash
+git --version
+```
+
+```bash
+node --version
+```
+
+```bash
+claude --version
+```
+
+Run `claude` once and sign in when it asks. Type `/exit` to leave. Then open **Herdr** once from Spotlight (**Cmd+Space**, then type "herdr"), so it creates its settings folder.
+
+### 2. Install Chatdeck
 
 ```bash
 git clone https://github.com/jdlee77/chatdeck ~/chatdeck
 ```
 
-`install.ps1` is for Windows, so here you copy the files yourself. On a first install, paste this whole block:
-
 ```bash
-mkdir -p ~/.config/herdr-app/layouts ~/.config/herdr-app/mods ~/.claude/skills ~/.local/bin
-cp ~/chatdeck/layouts/chatdeck.* ~/.config/herdr-app/layouts/
-cp -R ~/chatdeck/mods/chatdeck ~/chatdeck/mods/chatdeck-toast ~/.config/herdr-app/mods/
-cp -R ~/chatdeck/claude/skills/* ~/.claude/skills/
-cp ~/chatdeck/bin/team ~/.local/bin/
+sh ~/chatdeck/install.sh
 ```
 
-Then [open Chatdeck and follow the setup](#3-open-chatdeck-and-follow-the-setup).
+It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
+
+### 3. Open Chatdeck
+
+In Herdr, press **Cmd+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. Then [follow the setup](#follow-the-setup).
+
+## Set up on Linux
+
+Open a terminal. Paste one command at a time and press Enter.
+
+### 1. Install Git, Node.js, Claude Code and Herdr
+
+**Git, Node.js and curl.** On Ubuntu and Debian:
+
+```bash
+sudo apt update && sudo apt install git nodejs curl
+```
+
+On Fedora:
+
+```bash
+sudo dnf install git nodejs curl
+```
+
+On Arch:
+
+```bash
+sudo pacman -S git nodejs curl
+```
+
+Older systems, such as Ubuntu 22.04, come with a Node.js that is too old. If `node --version` below says less than 18, follow [nodejs.org/en/download](https://nodejs.org/en/download) instead.
+
+**Claude Code:**
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+**Herdr:**
+
+```bash
+curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+```
+
+**Close the terminal and open it again**, so it finds what you installed. Then check that each of these prints a version number. Node.js must be 18 or newer:
+
+```bash
+git --version
+```
+
+```bash
+node --version
+```
+
+```bash
+claude --version
+```
+
+Run `claude` once and sign in when it asks. Type `/exit` to leave. Then open **Herdr** once from your applications menu, so it creates its settings folder.
+
+### 2. Install Chatdeck
+
+```bash
+git clone https://github.com/jdlee77/chatdeck ~/chatdeck
+```
+
+```bash
+sh ~/chatdeck/install.sh
+```
+
+It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
+
+### 3. Open Chatdeck
+
+In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. Then [follow the setup](#follow-the-setup).
+
+## Follow the setup
+
+From here on, everything happens in Chatdeck. The setup opens by itself, and its first question decides which instructions you see:
+
+1. **Which system are you on?** Yours is already chosen. Press **Next**.
+2. **Check what's installed.** For anything missing, it shows the command for your system with a **Copy** button.
+3. **Connect Chatdeck.** One button adds the keys and connects the status bar, and keeps a copy of each file it changes. If you already have a status line in Claude Code, yours stays unless you choose **Replace it**.
+4. **Keep the computer awake.** Only for Night Shift. It shows what your computer is set to now, where it can read that, and opens the right settings. It changes nothing itself.
+5. **Start your first conversation.** Pick a project folder.
+
+You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, open the command palette and type "set up".
 
 ## Your first five minutes
 
@@ -117,7 +231,15 @@ If the setup already started your first conversation, go to step 3.
 4. **Answer when it asks.** An agent that needs your permission turns amber, and the question appears in the chat.
 5. **Tidy up.** Right-click a conversation and choose **Hide** for "not now" or **Archive** for "done". The broom next to **Spaces** archives old ones together. None of these deletes anything.
 
-Useful keys: **Ctrl+Shift+K** searches all chats, **Ctrl+Shift+B** shows or hides the sidebar, and **Ctrl+Alt+1**, **2** and **3** switch between Chat, Split and Terminal.
+Useful keys:
+
+| What it does | Windows and Linux | Mac |
+| --- | --- | --- |
+| Next layout, until you see Chatdeck | Ctrl+Shift+L | Cmd+Shift+L |
+| Command palette | Ctrl+Shift+P | Cmd+Shift+P |
+| Search all chats | Ctrl+Shift+K | Control+Shift+K |
+| Show or hide the sidebar | Ctrl+Shift+B | Control+Shift+B |
+| Chat, Split, Terminal | Ctrl+Alt+1, 2, 3 | Control+Option+1, 2, 3 |
 
 ## Add skills
 
@@ -155,27 +277,38 @@ Try a copy of a project first, for an hour or so.
 
 ### Keep the computer awake, but let the monitor turn off
 
-These are two different things. When the **monitor** is off, the team keeps working. When the **computer** sleeps, the shift stops. Set this once:
+These are two different things. When the **monitor** is off, the team keeps working. When the **computer** sleeps, the shift stops. Set this once, for when it's plugged in:
 
-1. Press the Windows key, type **power**, and open **Power & sleep settings**. Or open **Settings > System > Power & battery** (just **Power** on many desktop computers).
+**Windows**
+
+1. Open **Settings > System > Power & battery** (just **Power** on many desktop computers).
 2. Open **Screen, sleep, & hibernate timeouts**. Some versions call it **Screen and sleep**.
 3. Choose these:
 
-| Windows setting, plugged in | Set it to | Why |
-| --- | --- | --- |
-| Turn my screen off after | 5 or 10 minutes | The monitor turns off, so nothing burns in. The shift goes on. |
-| Make my device sleep after | Never | A sleeping computer stops the shift. |
-| Make my device hibernate after, if it's there | Never | The same. |
+| When plugged in | Set it to |
+| --- | --- |
+| Turn my screen off after | 5 or 10 minutes |
+| Make my device sleep after | Never |
+| Make my device hibernate after, if it's there | Never |
 
-4. Check it: press **Ctrl+Shift+P**, type "set up", and go to step 4. **Sleep** and **Screen** should each have a ✓.
+**Mac**
 
-**On a laptop,** keep the charger in and the lid open: closing the lid normally puts it to sleep. If you want to close it, open **Control Panel > Power Options > Choose what closing the lid does** and set **Plugged in** to **Do nothing**.
+1. Open **System Settings > Lock Screen**. Set the display to turn off after 5 or 10 minutes on the power adapter.
+2. Turn on **Prevent automatic sleeping when the display is off**. On a MacBook it's under **Battery > Options**, on other Macs under **Energy**.
 
-**Turn the monitor off by waiting,** or with the monitor's own button. The computer's power button, and **Sleep** in the Start menu, put the whole computer to sleep.
+**Linux**
 
-**Night View** works with this: it goes black after 2 minutes, then Windows turns the monitor off. Move the mouse to see how the shift is going.
+1. Open **Settings > Power** (this is GNOME, which Ubuntu and Fedora use; others have the same choices under other names).
+2. Set **Screen Blank** to 5 or 10 minutes.
+3. Turn **Automatic Suspend** off for **Plugged In**.
 
-On a Mac, let the display turn off under **System Settings > Lock Screen**, and turn on preventing automatic sleep when the display is off, under **Energy** (or **Battery > Options**).
+**Check it:** open the command palette, type "set up", and go to step 4. **Sleep** and **Screen** should each have a ✓. On Linux it can only read this in GNOME.
+
+**On a laptop,** keep the charger in and the lid open: closing the lid normally puts it to sleep. On Windows you can change that under **Control Panel > Power Options > Choose what closing the lid does**: set **Plugged in** to **Do nothing**.
+
+**Turn the monitor off by waiting,** or with the monitor's own button. The computer's power button can put the whole computer to sleep, and so does **Sleep** in the menu.
+
+**Night View** works with this: it goes black after 2 minutes, then the monitor turns off. Move the mouse to see how the shift is going.
 
 ### Start it
 
@@ -230,7 +363,9 @@ The [README](../README.md#night-shift) says more about what the team can and can
 
 Don't update while a Night Shift is running.
 
-On Windows, run these two commands. Your conversations, settings, layout and keys stay as they are, and the old files are kept in `.config\herdr-app\chatdeck-data\backups`.
+When a new release is published, **Update to x.y.z** appears at the bottom of the sidebar, and one click does it all. Or run two commands. Either way your conversations, settings, layout and keys stay as they are, and the old files are kept in `.config/herdr-app/chatdeck-data/backups`.
+
+**Windows**, in PowerShell:
 
 ```powershell
 git -C "$HOME\chatdeck" pull
@@ -240,43 +375,78 @@ git -C "$HOME\chatdeck" pull
 powershell -ExecutionPolicy Bypass -File "$HOME\chatdeck\install.ps1" -Update
 ```
 
-Herdr picks up the new version by itself. When a new release is published, **Update to x.y.z** also appears at the bottom of the sidebar, and one click does the same.
-
-On macOS and Linux, paste this instead (the sidebar button needs PowerShell there):
+**Mac and Linux**, in a terminal:
 
 ```bash
 git -C ~/chatdeck pull
-cp -R ~/chatdeck/mods/chatdeck ~/chatdeck/mods/chatdeck-toast ~/.config/herdr-app/mods/
-cp -R ~/chatdeck/claude/skills/* ~/.claude/skills/
-cp ~/chatdeck/bin/team ~/.local/bin/
 ```
 
+```bash
+sh ~/chatdeck/install.sh --update
+```
+
+Herdr picks up the new version by itself.
+
 ## If something isn't right
+
+**Windows**
 
 | What you see | What to do |
 | --- | --- |
 | `git`, `node`, `claude` or `herdr-app` is "not recognized" | Close PowerShell and open it again. If that doesn't help, restart the computer, then install that piece again. |
 | "running scripts is disabled on this system" | Use the full command above, with `-ExecutionPolicy Bypass`. |
 | Ctrl+Shift+L doesn't show Chatdeck | In a new PowerShell window, run `herdr-app check "$HOME\.config\herdr-app\mods\chatdeck"`. If it says `check passed`, close Herdr and open it again. |
+
+**Mac and Linux**
+
+| What you see | What to do |
+| --- | --- |
+| "command not found" for `claude`, `herdr-app` or `team` | Close the terminal and open it again. If it stays, [add the folder they are in](#add-localbin-to-your-path). |
+| Cmd+Shift+L (Mac) or Ctrl+Shift+L (Linux) doesn't show Chatdeck | Run `herdr-app check ~/.config/herdr-app/mods/chatdeck`. If it says `check passed`, close Herdr and open it again. |
+| The setup says Node.js isn't found, but `node --version` works in a terminal | Close Herdr completely and open it again. If you use a version manager such as nvm, install Node.js from [nodejs.org](https://nodejs.org) as well: programs opened from a menu don't always see nvm's. |
+| "Intel Macs aren't supported" | Herdr's ready-made app needs an Apple chip (M1 or newer). |
+
+**Any system**
+
+| What you see | What to do |
+| --- | --- |
 | The installer says "skipped (already there)" | That part is already installed. To replace it with a newer one, use the commands under [Updating](#updating). |
-| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: press Ctrl+Shift+P, choose **Set up Chatdeck**, then start a new conversation. |
+| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: open the command palette, choose **Set up Chatdeck**, then start a new conversation. |
 | "No messages yet", but the agent is running | Look at **Terminal** view: it is probably waiting for an answer there. |
 | Dragging in the terminal doesn't select text | Hold **Shift** while you drag. The selection is copied when you let go. |
 | A Night Shift stopped in the middle of the night | The computer probably slept or restarted. See [Keep the computer awake](#keep-the-computer-awake-but-let-the-monitor-turn-off). |
 | There's no eye beside Night Shift | It's only there while a shift runs. |
 | A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
-| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: press Ctrl+Shift+P and choose **Set up Chatdeck**. |
+| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: open the command palette and choose **Set up Chatdeck**. |
 
 Still stuck? Start a conversation, describe what you see, and paste the output of `herdr-app status`.
 
+### Add ~/.local/bin to your PATH
+
+On a Mac and Linux, Claude Code, Herdr and Chatdeck's `team` command go into the folder `.local/bin` in your home folder. PATH is the list of folders a terminal looks in. Paste the line for your system once, then close the terminal and open it again.
+
+Mac:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
+
+Linux:
+
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
 ## Going back, or removing it
 
-To use another layout, press **Ctrl+Shift+L**. Your agents keep running, and Chatdeck stays installed.
+To use another layout, press **Ctrl+Shift+L** (Mac: **Cmd+Shift+L**). Your agents keep running, and Chatdeck stays installed.
 
-To remove Chatdeck, switch to another layout first. Then:
+To remove Chatdeck, switch to another layout first. The folders below are in your home folder. Names that start with a dot are hidden: on a Mac, press **Cmd+Shift+.** in Finder to see them; in most Linux file managers, **Ctrl+H**. Then:
 
 1. Delete `chatdeck.json` and `chatdeck.svg` from `.config/herdr-app/layouts`, and the `chatdeck` and `chatdeck-toast` folders from `.config/herdr-app/mods`.
 2. Remove `statusLine` from `.claude/settings.json`.
+3. Delete `chatdeck-team`, `team-digest`, `design-board` and `improvement-round` from `.claude/skills`, and `team` (and `team.cmd` on Windows) from `.local/bin`.
+4. If you like, remove the `layout:chatdeck` part from `.config/herdr-app/keys.json`.
 
 Your conversations belong to Claude Code and stay where they are. Leave `.config/herdr-app/chatdeck-data` in place if you might come back: it holds your names, your hidden and archived lists, and conversations you deleted.
 

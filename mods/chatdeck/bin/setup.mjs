@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Setting Chatdeck up from inside it (lib/setup.js draws the steps). Each change is one file, made only when its button is pressed,
 // after a copy of that file goes to chatdeck-data/backups/setup-<time>. A file that can't be read as JSON is never changed.
-//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar, system, power }
+//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar, system, pm, gnome, power }
+//   node setup.mjs connect [--replace] both of the next two; a status line you already have stays, unless --replace
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
 //   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
@@ -70,15 +71,30 @@ export function paths(env = process.env) {
 const version = (name) => { const r = spawnSync(name, ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32', windowsHide: true }); return r.status === 0 ? (/\d+(\.\d+)+/.exec(r.stdout || '') || [true])[0] : null }
 const onPath = (name) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], { stdio: 'ignore', windowsHide: true }).status === 0
 
-// Windows' own times while plugged in, in seconds (0: never, null: not told). powercfg's words are in the computer's language, so only the numbers are
-// read: the last two are plugged in and on battery. Nothing is changed.
+// The computer's own times while plugged in, in seconds (0: never, null: not told). Nothing is changed.
+// Windows: powercfg's words are in the computer's language, so only the numbers are read: the last two are plugged in and on battery.
 export const pluggedIn = (out) => { const n = [...String(out ?? '').matchAll(/:\s*0x([0-9a-f]+)\s*$/gim)].map((m) => parseInt(m[1], 16)); return n.length >= 2 ? n[n.length - 2] : null }
 const askPower = (group, name) => { const r = spawnSync('powercfg', ['/query', 'SCHEME_CURRENT', group, name], { encoding: 'utf8', timeout: 5000, windowsHide: true }); return r.status === 0 ? r.stdout : null }
+/** A Mac: the part of `pmset -g custom` about the power adapter, in minutes. */
+export function macPower(out) {
+  const part = /^AC Power:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)/m.exec(String(out ?? ''))?.[1]; if (!part) return null
+  const of = (k) => { const m = new RegExp('^\\s*' + k + '\\s+(\\d+)', 'm').exec(part); return m ? Number(m[1]) * 60 : null }
+  return { sleep: of('sleep'), hibernate: null, screen: of('displaysleep') }
+}
+/** GNOME: get(schema, key) gives gsettings' answer. Other desktops keep these times elsewhere, so nothing is said about them. */
+export function gnomePower(get) {
+  const num = (x) => { const m = /(\d+)\s*$/.exec(String(x ?? '').trim()); return m ? Number(m[1]) : null }, type = get('org.gnome.settings-daemon.plugins.power', 'sleep-inactive-ac-type')
+  const off = /nothing|blank/.test(type ?? ''), time = num(get('org.gnome.settings-daemon.plugins.power', 'sleep-inactive-ac-timeout'))
+  return { sleep: type == null ? null : off ? 0 : /hibernate/.test(type) ? null : time, hibernate: /hibernate/.test(type ?? '') ? time : null, screen: num(get('org.gnome.desktop.session', 'idle-delay')) }
+}
+const isGnome = (env = process.env) => process.platform === 'linux' && /gnome/i.test(env.XDG_CURRENT_DESKTOP || '')
+const says = (name, args) => { const r = spawnSync(name, args, { encoding: 'utf8', timeout: 5000 }); return r.status === 0 ? r.stdout : null }
+export const powerNow = () => (process.platform === 'darwin' ? macPower(says('pmset', ['-g', 'custom'])) : isGnome() ? gnomePower((s, k) => says('gsettings', ['get', s, k])) : power())
 export const power = (platform = process.platform, query = askPower) => (platform !== 'win32' ? null : { sleep: pluggedIn(query('SUB_SLEEP', 'STANDBYIDLE')), hibernate: pluggedIn(query('SUB_SLEEP', 'HIBERNATEIDLE')), screen: pluggedIn(query('SUB_VIDEO', 'VIDEOIDLE')) })
 
 export function status(p = paths()) {
   const k = readJson(p.keys), s = readJson(p.settings)
-  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), system: process.platform, power: power(), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
+  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), system: process.platform, pm: process.platform === 'linux' ? ['apt', 'dnf', 'pacman', 'zypper'].find(onPath) || null : null, gnome: isGnome(), power: powerNow(), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
 }
 export function addKeys(p = paths()) {
   const k = readJson(p.keys)
@@ -94,10 +110,15 @@ export function connectBar(p = paths(), replace = false, platform = process.plat
   if (now.bar === 'other' && !replace) return { ok: false, other: now.command, error: 'you already have a status line' }
   return { ok: true, backup: change(p.settings, withBar(s.json, barCommand(p.app, platform)), p.data) }
 }
+/** The keys and the status bar in one go. Each is done whether or not the other can be. */
+export function connect(p = paths(), replace = false, platform = process.platform) {
+  const k = addKeys(p), s = readJson(p.settings), mine = !s.error && !replace && barState(s.json).bar === 'other', b = mine ? { ok: true } : connectBar(p, replace, platform), bad = [k, b].filter((x) => !x.ok).map((x) => x.error)
+  return { ok: !bad.length, ...(bad.length ? { error: bad.join('; ') } : {}), backup: k.backup || b.backup || null }
+}
 
 if (process.argv[1] && (() => { try { return fileURLToPath(import.meta.url) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
   const [cmd, ...rest] = process.argv.slice(2)
   let out
-  try { out = cmd === 'status' ? status() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }
+  try { out = cmd === 'status' ? status() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : cmd === 'connect' ? connect(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | connect [--replace] | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }
   console.log(JSON.stringify(out))
 }
