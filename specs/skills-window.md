@@ -20,16 +20,18 @@ details | enable | disable | update | uninstall`, with `--json` where there is o
 - **Update** says so when the new version starts more by itself, or connects to more, than the old one.
 - **Suggested:** Matt Pocock's skills, `frontend-design`, `skill-creator`. Read before they are suggested; one that is installed leaves this list.
 - **Search:** the official list only (`claude-plugins-official`). A result shows the name, the description, where it comes from, and
-  how many people installed it when the list says so (311 of 7,672 did on 2026-12-26). Other places: PowerShell, as today.
+  how many people installed it when the list says so (311 of 313 did on 2026-12-26). `claude plugin
+  list --available` also returns a much wider directory (`anthropic-plugin-directory`, 7,360 entries): left out. Other places: PowerShell, as today.
 - **Installing:** it is installed and switched off at once, because Claude Code shows what is inside only after an install. Then
   the window says what is in it: "27 skills. Nothing starts by itself. No connections." and offers **Turn on** or **Remove**. A plugin
   with hooks (programs that start by themselves), servers or connections gets a plain warning first. If switching it off fails,
-  it is removed again. A plugin that asks to run a command of its own to install is not installed; the window says why.
+  it is removed again. What it brings along is switched off too. Between installing and switching off there is about a second in which a new
+  conversation could load it. A plugin that asks to run a command of its own to install is not installed; the window says why.
 - **When it counts:** changes apply to new conversations, and the window says so.
 - **While a Night Shift runs:** the window can be looked at, but nothing can be changed.
 - **When it can't:** without Claude Code or a connection it says so, and what is installed still shows if it can be read.
 
-"Nothing starts by itself" is about hooks and servers. A skill can still bring scripts that Claude may run when it is used, under
+"Nothing starts by itself" is said only without hooks, servers and connections: a connection is opened with every conversation, often by a program. A skill can still bring scripts that Claude may run when it is used, under
 the usual permission questions (`skill-creator` does).
 
 ## Night Shift
@@ -48,7 +50,7 @@ plugin's hooks do run. Checked 2026-12-26 with a harmless test plugin: under the
 
 1. **Plugins off at night** (built), with a test that a plugin's program doesn't run. Before the full rehearsal night.
 2. **Installed** (built): the row and window with on/off, Update and Remove.
-3. **Suggested and Search:** install switched off, look inside, Turn on or Remove.
+3. **Suggested and Search** (built): install switched off, look inside, Turn on or Remove.
 
 ## Not in this version
 

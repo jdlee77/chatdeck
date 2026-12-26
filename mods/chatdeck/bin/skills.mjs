@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What the Skills window shows and does (specs/skills-window.md; lib/skills.js draws it). It asks Claude Code's own plugin commands and prints
-// one line of JSON.   node skills.mjs list | on | off | update | remove   ['{"id":"name@list"}']
+// one line of JSON.   node skills.mjs list | on | off | update | remove | add   ['{"id":"name@list"}']   or   search '{"q":"words"}'
 import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -11,6 +11,13 @@ import { recover, runningFile, quoted } from './nightshift.mjs'
 
 const WIN = process.platform === 'win32', ID = /^[\w.-]+@[\w.-]+$/
 const OWN = new Set(['chatdeck-team', 'team-digest', 'design-board', 'improvement-round'])
+export const OFFICIAL = 'claude-plugins-official'; const OFFICIAL_REPO = 'anthropics/claude-plugins-official'
+/** Read before they were put here (2026-12-26); read a new one the same way before adding it. */
+export const SUGGESTED = [
+  { name: 'mattpocock-skills', by: 'Matt Pocock', what: 'Helps you plan before building: it questions your idea, writes specs, tests and reviews. A few of its skills write to GitHub issues, only when you type them yourself.' },
+  { name: 'frontend-design', by: 'Anthropic', what: 'Makes pages and screens look designed, not generic.' },
+  { name: 'skill-creator', by: 'Anthropic', what: 'Helps you make and test skills of your own. Its tests start Claude, which uses some of your allowance.' },
+].map((x) => ({ id: x.name + '@' + OFFICIAL, ...x }))
 /** Runs `claude plugin …`; before: options that come ahead of the word plugin. { ok, out, err } */
 export function claudePlugin(args, env = process.env, claude = ['claude'], ms = 120000, before = []) {
   return new Promise((done) => {
@@ -44,7 +51,7 @@ const nightOn = (env) => { try { recover(env) } catch {} return Boolean(readJson
 async function installed(env, claude) {
   const r = await claudePlugin(['list', '--json'], env, claude, 60000); let l = null; try { l = JSON.parse(r.out) } catch {}
   if (!r.ok || !Array.isArray(l)) return { why: r.missing || /not recognized|not found/i.test(r.err) ? 'Claude Code wasn\'t found on this computer.' : 'Claude Code couldn\'t list its plugins. ' + firstLine(r.err || r.out) }
-  return { list: l.filter((p) => ID.test(p?.id ?? '') && !p.id.endsWith('@builtin')).map((p) => ({ id: p.id, name: p.id.split('@')[0], from: p.id.split('@')[1], version: p.version || '', path: p.installPath || '', on: Boolean(p.enabled), kind: kindOf(p), unused: Boolean(p.noteDetails?.some((x) => /shadowed/.test(x.type))), broken: Boolean(p.errors?.length) })) }
+  return { list: l.filter((p) => ID.test(p?.id ?? '') && !p.id.endsWith('@builtin')).map((p) => ({ id: p.id, name: p.id.split('@')[0], from: p.id.split('@')[1], version: p.version || '', path: p.installPath || '', on: Boolean(p.enabled), kind: kindOf(p), unused: Boolean(p.noteDetails?.some((x) => /shadowed/.test(x.type))), needs: Boolean(p.hasUserConfig), broken: Boolean(p.errors?.length) })) }
 }
 const firstLine = (s) => String(s).replace(/\u001b\[[\d;]*m/g, '').trim().split('\n').pop().replace(/^[×✘✖]\s*/, '').slice(0, 240)
 const RISK = ['hooks', 'servers', 'helpers']
@@ -59,9 +66,49 @@ async function look(p, env, claude) {
 }
 /** Everything in the window: { night, plugins, singles } or with why when the plugins can't be read. */
 export async function list(env = process.env, claude = ['claude']) {
-  const r = await installed(env, claude), out = { night: nightOn(env), plugins: r.list || [], singles: singles(env), ...(r.why ? { why: r.why } : {}) }
+  const r = await installed(env, claude), out = { night: nightOn(env), plugins: r.list || [], suggested: r.list ? SUGGESTED.filter((x) => !r.list.some((p) => p.name === x.name)) : [], singles: singles(env), ...(r.why ? { why: r.why } : {}) }
   const todo = out.plugins.filter((p) => !p.unused); await Promise.all([1, 2, 3, 4].map(async () => { for (let p; (p = todo.shift());) { p.inside = (await look(p, env, claude)).shown; delete p.path } }))
   out.plugins.sort((a, b) => a.name.localeCompare(b.name)); return out
+}
+/** Makes sure the official list is there and is really Anthropic's. null when it is, or why not. */
+async function official(env, claude) {
+  const find = async () => { const r = await claudePlugin(['marketplace', 'list', '--json'], env, claude, 60000); try { return JSON.parse(r.out).find((x) => x.name === OFFICIAL) || null } catch { return undefined } }
+  let m = await find(); if (m === null) { const r = await claudePlugin(['marketplace', 'add', OFFICIAL_REPO], env, claude); m = await find(); if (!m) return 'Couldn\'t fetch the official list. ' + firstLine(r.err || r.out) }
+  if (!m) return 'Claude Code isn\'t there or couldn\'t say which lists it has.'
+  return m.source === 'github' && m.repo === OFFICIAL_REPO ? null : 'The list called ' + OFFICIAL + ' on this computer isn\'t Anthropic\'s, so Chatdeck doesn\'t use it.'
+}
+async function offered(env, claude) {
+  const why = await official(env, claude); if (why) return { why }
+  // Claude Code also mixes in a much wider directory (anthropic-plugin-directory, thousands of entries); only the official list counts here.
+  const r = await claudePlugin(['list', '--available', '--json'], env, claude, 60000); try { return { list: JSON.parse(r.out).available.filter((x) => x.marketplaceName === OFFICIAL && ID.test(x.pluginId) && x.pluginId === x.name + '@' + OFFICIAL) } } catch { return { why: 'The official list couldn\'t be read. ' + firstLine(r.err) } }
+}
+/** Who is behind an entry: the GitHub account it is fetched from. What the list keeps itself: Anthropic's own, or added to the list for someone else. */
+export function maker(source) {
+  if (typeof source === 'string') return source.startsWith('./plugins/') ? 'Anthropic\'s own collection' : 'Kept in Anthropic\'s list'
+  const g = /github\.com[/:]([\w.-]+)\//.exec(source?.url || '')?.[1] || /^([\w.-]+)\//.exec(source?.repo || '')?.[1]; return g ? 'From ' + g + ' on GitHub' : 'Maker not given'
+}
+/** Entries with all the words, the best first: the name itself, then words in the name, then how many people have it. */
+export function found(all, q, max = 20) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8); if (!words.length) return { hits: [], total: 0 }
+  const rank = (x) => { const n = x.name.toLowerCase(); return n === words.join('-') ? 3 : words.every((w) => n.includes(w)) ? 2 : words.some((w) => n.includes(w)) ? 1 : 0 }
+  const l = all.filter((x) => { const t = (x.name + ' ' + (x.description || '')).toLowerCase(); return words.every((w) => t.includes(w)) }).map((x) => ({ x, r: rank(x) })).sort((a, b) => b.r - a.r || (b.x.installCount || 0) - (a.x.installCount || 0) || a.x.name.localeCompare(b.x.name))
+  return { total: l.length, hits: l.slice(0, max).map(({ x }) => ({ id: x.pluginId, name: x.name, what: String(x.description || '').replace(/\s+/g, ' ').replace(/^(.{260})\S*\s.*$/, '$1…'), by: maker(x.source), count: x.installCount || null })) }
+}
+export async function search(q, env = process.env, claude = ['claude']) { const r = await offered(env, claude); return r.why ? { ok: false, why: r.why } : { ok: true, of: r.list.length, ...found(r.list, q) } }
+/** Installs one plugin from the official list and switches it off at once, with anything it brought along. What can't be switched off is removed again. */
+export async function add(id, env = process.env, claude = ['claude']) {
+  if (nightOn(env)) return { ok: false, why: 'A Night Shift is running. You can add plugins when it has ended.' }
+  if (!ID.test(id ?? '') || !id.endsWith('@' + OFFICIAL)) return { ok: false, why: 'Chatdeck only installs from the official list.' }
+  const [o, before] = await Promise.all([offered(env, claude), installed(env, claude)]); if (o.why || before.why) return { ok: false, why: o.why || before.why }
+  if (before.list.some((x) => x.id === id)) return { ok: false, why: 'You already have it.' }
+  const e = o.list.find((x) => x.pluginId === id); if (!e) return { ok: false, why: 'It isn\'t in the official list any more.' }
+  const own = 'It wants to run a command of its own to install. Chatdeck doesn\'t allow that.'; if (e.source?.source === 'command') return { ok: false, why: own }
+  const run = (...a) => claudePlugin(a, env, claude, 180000), r = await run('install', id, '--scope', 'user', '--json'); let x = null; try { x = JSON.parse(r.out.trim().split('\n')[0]) } catch {}
+  const fresh = async () => { const l = (await installed(env, claude)).list; return l && l.filter((p) => p.kind === 'yours' && !before.list.some((b) => b.id === p.id && b.kind === 'yours')) }
+  let l = await fresh(); for (const p of l || [{ id }]) await run('disable', p.id, '--scope', 'user'); l = await fresh()
+  if (r.ok && x?.outcome === 'ok' && l?.some((p) => p.id === id) && l.every((p) => !p.on)) return { ok: true, id, also: l.filter((p) => p.id !== id).map((p) => p.name) }
+  for (const p of l || [{ id }]) await run('uninstall', p.id, '--scope', 'user'); l = await fresh()
+  return { ok: false, why: (x?.shownCommand ? own : r.ok ? 'It couldn\'t be switched off after installing.' : 'It couldn\'t be installed. ' + firstLine(x?.message || r.err || r.out)) + (l?.length === 0 ? '' : ' Check under Plugins whether ' + (l || [{ name: id.split('@')[0] }]).map((p) => p.name).join(', ') + ' is still there, and remove it.') }
 }
 /** Does one thing to one installed plugin, then looks whether it really happened. */
 export async function change(word, id, env = process.env, claude = ['claude']) {
@@ -87,4 +134,4 @@ export async function change(word, id, env = process.env, claude = ['claude']) {
   return { ok: false, why: 'Unknown word.' }
 }
 if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })())
-  Promise.resolve().then(() => (process.argv[2] === 'list' ? list() : change(process.argv[2], JSON.parse(process.argv[3] || '{}').id))).catch((e) => ({ ok: false, why: e.message })).then((r) => console.log(JSON.stringify(r)))
+  Promise.resolve().then(() => { const w = process.argv[2], o = JSON.parse(process.argv[3] || '{}'); return w === 'list' ? list() : w === 'search' ? search(o.q) : w === 'add' ? add(o.id) : change(w, o.id) }).catch((e) => ({ ok: false, why: e.message })).then((r) => console.log(JSON.stringify(r)))

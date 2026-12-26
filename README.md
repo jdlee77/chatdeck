@@ -134,7 +134,7 @@ None of these deletes anything, and search still finds everything.
 claude plugin install mattpocock-skills@claude-plugins-official
 ```
 
-To see what you have, click **Skills** at the bottom of the sidebar: turn a plugin on or off, update it or remove it.
+To see what you have, click **Skills** at the bottom of the sidebar: turn a plugin on or off, update it or remove it. You can add these skills there too, or search Anthropic's official list for others. A new plugin starts switched off, so you can see what's inside before you turn it on.
 
 ## Micro tools
 
