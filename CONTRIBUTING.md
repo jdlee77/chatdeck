@@ -14,6 +14,7 @@ For anything bigger than a small fix, open an issue first so we can agree on the
    - `herdr-app check ~/.config/herdr-app/mods/chatdeck` passes (and for `chatdeck-toast` if you changed it).
    - Switch to the layout and try what you changed.
    - If you changed Coordination, try it both with and without Jev (`CHATDECK_JEV=off`).
+   - On Windows, don't run `scripts/test-*.mjs`: they refuse, because their stand-in for Herdr doesn't work there and they could reach your own terminals. Use macOS, Linux or WSL.
 4. Don't commit the `gpui-kit.d.ts` files that `herdr-app check` generates, anything from `chatdeck-data`, or paths with your own home folder in them. The automated check rejects these.
 5. Open a pull request saying what changed and how you tested it. Screenshots help for anything visible.
 

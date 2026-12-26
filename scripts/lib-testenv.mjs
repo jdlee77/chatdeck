@@ -2,6 +2,7 @@
 // reads HERDR_APP_HOME). A test never acts on the real team folder through an inherited environment: CHATDECK_*, HC_* and HERDR_ variables
 // from the member's session are dropped, HERDR_APP_HOME points at a fresh temp folder unless the caller already set a non-real one
 // (install-dev's scratch home), and ActivityWatch stays on test mode (aw.mjs refuses the real port 5600).
+import './lib-nowindows.mjs' // first: on Windows nothing after this runs
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join, resolve } from 'node:path'
