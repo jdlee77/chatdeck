@@ -3,7 +3,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState, TextView } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checking } from "herdr";
-import { BIN, DATA, S, setS, btn, mono, readJson } from "./common.js";
+import { BIN, DATA, S, setS, btn, waiting, mono, readJson } from "./common.js";
 import { copyBtn } from "./copy.js";
 import { duration, profileLine } from "../bin/profiles.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
@@ -59,6 +59,7 @@ export class Night extends View {
     this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this); listInputs(this);
     if (this.p.repos) this.repos = this.p.repos;
     cx?.spawn(async (cx) => { if (this.p.card || this.p.cards) await openCards(this, cx); else if (this.p.list) await openList(this, this.p.list, cx); else await this.look(cx); });
+    cx?.timer?.every?.(1000, (cx) => { if (this.mode === "list" && this.list?.writing.length) cx.notify(); }); // how long it has been writing
     cx?.timer?.every?.(5000, (cx) => { if (["card", "list"].includes(this.mode) && !this.busy) cx.spawn(async (cx) => { await tickLists(this, cx); }); });
     cx?.timer?.every?.(5000, (cx) => { if (this.mode === "running" && !this.busy) cx.spawn(async (cx) => { await this.look(cx); }); });
   }
@@ -130,7 +131,7 @@ export class Night extends View {
     const text = (x, c) => div().text_size(13).line_height(1.5).text_color(c ?? t.muted).child(x);
     const body = v_flex().id("ni-body-" + [this.mode, Boolean(this.edit), this.night?.name, this.night?.state, Boolean(this.pick)].join("-")).flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(12), foot = [];
     let title = "Night Shift", sub = null;
-    if (this.mode === "wait") body.child(text("Looking…"));
+    if (this.mode === "wait") body.child(waiting(t, "Looking…"));
     else if (this.mode === "none") { body.child(text("Couldn't read the Night Shift's records. Check under Set up Chatdeck that Node.js is installed.")); foot.push(btn(t, "ni-close", "Close", close)); }
     else if (this.mode === "form") this.drawForm(t, body, foot, text, close);
     else if (this.mode === "profiles") { title = this.edit ? (this.edit.id ? "Change profile" : "New profile") : "Profiles"; drawProfiles(this, t, body, foot, text); }
@@ -139,11 +140,11 @@ export class Night extends View {
     else if (this.mode === "running") {
       const r = this.st?.running; title = "Night Shift is running";
       sub = r ? r.project + (r.end ? " · ends at " + new Date(r.end).toTimeString().slice(0, 5) + ", " + left(r.end - Date.now()) + " left" : "") : "Opening…";
-      if (!r || r.phase === "starting") body.child(text("Checking the guard and running the project's tests. This takes a minute or two."));
-      else if (r.phase === "closing") body.child(text("Clocking out: running the tests once more and writing the briefing."));
+      if (!r || r.phase === "starting") body.child(waiting(t, "Checking the guard and running the project's tests. This takes a minute or two."));
+      else if (r.phase === "closing") body.child(waiting(t, "Clocking out: running the tests once more and writing the briefing."));
       const word = { working: "being worked on", reported: "in review", stuck: "in review", done: "done", parked: "parked" };
       for (const k of r?.tasks ?? []) body.child(h_flex().gap(10).items_start().child(div().w(110).flex_none().text_size(12.5).text_color(k.state === "done" ? t.done : k.state === "parked" ? t.dim : t.working).child(word[k.state] ?? k.state)).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.foreground).child(k.title)));
-      if (r?.phase === "work" && !r.tasks.length) body.child(text("The Lead is planning the night."));
+      if (r?.phase === "work" && !r.tasks.length) body.child(waiting(t, "The Lead is planning the night."));
       for (const w of r?.warnings ?? []) body.child(text(w, /tell your (weekly|5-hour) usage/.test(w) ? t.blocked : t.dim));
       body.child(text("You can close this, and Chatdeck. Leave the computer on, plugged in and awake. The Morning Briefing opens here when the shift ends."));
       if (r?.dir && r.phase !== "closing") foot.push(btn(t, "ni-stop", this.stopping ? "Stopping…" : "Stop", (_e, cx) => { if (this.stopping) return; this.stopping = true; cx.notify(); cx.spawn(async (cx) => { const x = await ask("stop"); if (!x?.ok) { this.stopping = false; this.msg = { bad: true, text: x?.why ?? "That didn't work." }; } cx.notify(); }); }));
@@ -157,7 +158,7 @@ export class Night extends View {
       .child(v_flex().flex_none().px(18).pt(16).pb(12).gap(4).border_b(1).border_color(t.border)
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child(title)).when(Boolean(sub), (e) => e.child(div().text_size(12).text_color(t.dim).child(sub))))
       .child(body)
-      .when(Boolean(say), (e) => e.child(div().id("ni-say").flex_none().max_h(130).overflow_y_scroll().px(18).py(10).border_t(1).border_color(t.border).text_size(13).line_height(1.45).text_color(this.busy ? t.muted : t.blocked).child(say)))
+      .when(Boolean(say), (e) => e.child(div().id("ni-say").flex_none().max_h(130).overflow_y_scroll().px(18).py(10).border_t(1).border_color(t.border).text_size(13).line_height(1.45).text_color(t.blocked).child(this.busy ? waiting(t, say) : say)))
       .child(foots);
   }
   drawForm(t, body, foot, text, close) {
@@ -170,7 +171,7 @@ export class Night extends View {
     if (this.folder && !list.some((s) => same(s.folder, this.folder))) list.push({ folder: this.folder }); // a list's project whose space is another folder of it
     if (!list.length) body.child(text("Add a project first: click + beside Spaces and choose its folder."));
     else body.child(label("Project", h_flex().flex_wrap().gap(6).children(list.map((s, i) => chip("ni-p" + i, s.name || s.folder.replace(/\\/g, "/").split("/").pop(), same(s.folder, this.folder), (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.form(cx, s.folder); }); })))));
-    if (list.length && !p) body.child(text("Looking at the project…"));
+    if (list.length && !p) body.child(waiting(t, "Looking at the project…"));
     else if (p?.bad) body.child(text(p.bad, t.blocked));
     else if (p) {
       const prof = this.profiles?.find((x) => x.id === this.profile), pick = h_flex().id("ni-profile").gap(8).items_center().h(32).px(9).rounded(7).border(1).border_color(t.border).bg(t.background).cursor_pointer().on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); })

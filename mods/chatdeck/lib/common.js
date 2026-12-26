@@ -599,6 +599,11 @@ export async function answerDialog(addr, o) {
 }
 
 // ---------- small widgets ----------
+// Something is going on: three dots that take turns, and what it is. Drawn by Herdr itself and only while on screen (3 small redraws a second; spin and loop redraw 30 times).
+export function waiting(t, text, c) {
+  const dots = div().flex_none().w(40).text_size(10).text_color(c ?? t.accent);
+  return h_flex().gap(8).items_center().child(typeof dots.frames === "function" ? dots.frames(["●○○", "○●○", "○○●"], 350) : dots.child("●●●")).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.muted).child(text));
+}
 export function btn(t, id, label, onClick, kind = "plain") {
   const primary = kind === "primary", amber = kind === "amber";
   return div().id(id).flex_none().h(28).px(11).rounded(7).flex().items_center().justify_center().text_size(12.5).cursor_pointer()

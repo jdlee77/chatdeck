@@ -3,10 +3,10 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { openOverlay, closeOverlay, terminals, notify, window as win, checking } from "herdr";
-import { S, setS, patchS, btn, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
+import { S, setS, patchS, btn, waiting, statusOf, sendingOf, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
 import { ask, openNight } from "./night.js";
 
-const clock = (ms) => new Date(ms).toTimeString().slice(0, 5), some = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+const clock = (ms) => new Date(ms).toTimeString().slice(0, 5), took = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; }, some = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 export const SAVE = "Please save the work in this project as a commit on the main branch, so a later shift can start from it. Look at what changed first, and leave out passwords, temporary files and anything half done, and tell me what you left out. Don't push anything.";
 
 // The conversations that can write a list: yours, and the leads of your teams. A lead answers for its members.
@@ -79,7 +79,7 @@ function write(v, cx) {
 }
 
 export function drawCard(v, t, body, foot, text, close) {
-  const k = v.seen; if (!k) { body.child(text("Looking…")); return; }
+  const k = v.seen; if (!k) { body.child(waiting(t, "Looking…")); return; }
   const full = Boolean(k.five && k.five.p >= 99);
   if (k.weekFull) body.child(text("Your weekly limit is nearly used up (" + k.week.p + "%), so the reset won't help. There's no list to prepare."));
   else {
@@ -107,14 +107,16 @@ export function drawCard(v, t, body, foot, text, close) {
 export const cardSub = (v) => { const f = v.seen?.five; return v.seen ? (f ? "You've used " + f.p + "% of your 5-hour limit. It resets at " + clock(f.resets) + "." : "Your 5-hour usage isn't known right now.") : null; };
 
 export function drawList(v, t, body, foot, text) {
-  const l = v.list; if (!l) { body.child(text("Looking…")); return; }
+  const l = v.list; if (!l) { body.child(waiting(t, "Looking…")); return; }
   const small = (x, c) => div().text_size(12).line_height(1.45).text_color(c ?? t.dim).child(x), link = (id, name, go) => div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name);
   if (v.repos.length > 1) body.child(h_flex().flex_wrap().gap(6).children(v.repos.map((r, i) => div().id("nl-p" + i).h(27).px(11).rounded_full().border(1).border_color(r.repo === v.at ? t.accent : t.border).text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click((_e, cx) => { cx.spawn(async (cx) => { await openList(v, r.repo, cx); }); }).child(r.name))));
   for (const w of l.writing) {
-    const q = S("queue", {})[w.addr] ?? [], held = q.some((x) => x.text.startsWith("This is from Chatdeck.")), late = held ? q[0].failed : Date.now() - w.at > 180000, live = convos().some((c) => c.address === w.addr);
-    body.child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(late ? t.blocked : t.working).child(w.name + (late ? " hasn't answered yet. It may be waiting for you." : held ? " is busy. It's asked as soon as it's done." : " is writing its tasks…"))).when(live, (e) => e.child(link("nl-go-" + w.addr, "Open it", () => { closeWin(v); openConvo(w.addr); }))));
+    const q = S("queue", {})[w.addr] ?? [], held = q.some((x) => x.text.startsWith("This is from Chatdeck.")), st = statusOf(w.addr), age = Date.now() - w.at, live = convos().some((c) => c.address === w.addr);
+    const [on, say] = !st && age > 60000 ? [false, " isn't open any more."] : held && q[0].failed ? [false, " didn't get the message."] : st === "blocked" ? [false, " is waiting for your answer."] : held && st === "working" ? [true, " is busy. It's asked as soon as it's done."]
+      : held || sendingOf(w.addr) ? [true, " is getting the message…"] : !["idle", "done"].includes(st) || age < 60000 ? [true, " is writing its tasks… " + took(age)] : [false, " stopped without writing tasks."];
+    body.child(h_flex().gap(10).items_center().child(on ? waiting(t, w.name + say).flex_1().min_w(0) : div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.blocked).child(w.name + say)).when(live, (e) => e.child(link("nl-go-" + w.addr, "Open it", () => { closeWin(v); openConvo(w.addr); }))));
   }
-  if (l.writing.length) body.child(small("It may ask you to allow one command. You can close this; a message tells you when the list is ready."));
+  if (l.writing.length) body.child(small("This can take a few minutes. It may ask you to allow one command. You can close this; a message tells you when the list is ready."));
   const kept = v.order.filter((x) => !v.gone.has(x)), tasks = v.order.map((id) => l.tasks.find((x) => x.id === id)).filter(Boolean);
   if (!tasks.length && !l.writing.length) body.child(text("There are no tasks on this list."));
   else if (tasks.length) body.child(text(l.approved ? "You approved this list. It runs when you start a shift with it." : "Take out what you don't want and put the most important first. Nothing runs before you approve it."));
