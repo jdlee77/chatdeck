@@ -398,11 +398,11 @@ export class Rail extends View {
 
     // Night Shift (specs/night-shift.md): the time left while one runs, else the nights that wait for a review.
     const ns = S("night", null);
-    const nightRow = h_flex().id("night-row").flex_none().h(40).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+    const nightRow = h_flex().id("night-row").tooltip("A team that works on a project while you're away. Click to start one, or to see how it went.").flex_none().h(40).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
       .on_click(() => openNight())
       .child(svg(ICON("moon")).size(15).text_color(t.accent))
       .child(div().flex_1().text_size(13.5).font_semibold().text_color(t.foreground).child("Night Shift"))
-      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : t.blocked).child(ns.text)))
+      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : ns.calm ? t.dim : t.blocked).child(ns.text)))
       .when(Boolean(ns?.on), (e) => e.child(iconBtn(t, "night-view", ICON("show"), "Night View", () => openNightView(), 24)));
 
     // Same look as the Coordination row: icon, title, then its actions.

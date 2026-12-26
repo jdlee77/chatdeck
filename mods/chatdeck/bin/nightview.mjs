@@ -36,16 +36,21 @@ export function seats(evs, workers) {
   }
   return all
 }
-export function look(s, evs, steps = {}, week = null) {
+/** The two meters: how full each limit is, how much it went up since the shift began, and where the shift stops (percent of the whole limit; null: no limit). */
+export function meters(s, u, week = null) {
+  const cap = s.cap || {}, one = (x, c, whole) => (Number.isFinite(x?.p) ? { p: Math.round(x.p), up: Number.isFinite(x.used) ? Math.round(x.used) : null, stop: c == null || !Number.isFinite(x.used) ? null : Math.min(100, Math.round(whole ? c : x.p - x.used + c)) } : null)
+  return { five: one(u?.five, cap.five, s.after === true), week: one(u, cap.week) || one({ p: week }) }
+}
+export function look(s, evs, steps = {}, week = null, usage = null) {
   const st = standing(evs), by = (x) => st.tasks.filter((t) => t.state === x), over = Boolean(st.ended), models = s.models || {}
   const done = by('done'), parked = by('parked'), open = st.open
   return {
-    dir: s.dir, end: s.end, phase: over ? 'over' : st.phase === 'closing' ? 'closing' : st.checks.start ? 'work' : 'starting', done: done.length, working: open.length, parked: parked.length, week: Number.isFinite(week) ? Math.round(week) : null,
+    dir: s.dir, end: s.end, phase: over ? 'over' : st.phase === 'closing' ? 'closing' : st.checks.start ? 'work' : 'starting', done: done.length, working: open.length, parked: parked.length, week: Number.isFinite(week) ? Math.round(week) : null, meters: meters(s, usage, week),
     why: over ? st.ended.why : null, lead: { model: models.lead || 'opus', busy: !over && Boolean(steps.lead), step: over ? null : steps.lead || null },
     workers: seats(evs, s.workers).map((x, i) => { const t = over ? null : open.find((y) => y.id === x.task); return { name: 'worker ' + (i + 1), model: models.worker || 'sonnet', state: !t ? 'free' : t.state === 'working' ? 'working' : 'review', title: t?.title || null, step: t?.state === 'working' ? steps[t.id] || 'Starting' : t ? 'Waiting for the lead' : null, passes: x.passes, last: x.last } }),
     ticker: [...open.map((t) => ({ kind: 'now', title: t.title })), ...done.slice(-6).reverse().map((t) => ({ kind: 'done', title: t.title })), ...parked.slice(-4).reverse().map((t) => ({ kind: 'parked', title: t.title }))],
   }
 }
 export function viewOf(dir, env = process.env) {
-  const s = dir && readJson(join(dir, 'shift.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, readJson(join(dir, 'usage.json'))?.p ?? weekUsed(env)) : null
+  const s = dir && readJson(join(dir, 'shift.json')), u = dir && readJson(join(dir, 'usage.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, u?.p ?? weekUsed(env), u) : null
 }

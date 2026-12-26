@@ -53,13 +53,13 @@ export class NightView extends View {
     if (this.size) { const [dx, dy] = drift(now); root.child(div().absolute().left(dx).top(dy).w(this.size.W).h(this.size.H).child(this.picture(v, now, this.size.W, this.size.H))); }
     root.child(div().absolute().top(0).left(0).size_full().bg(shade(level)));
     const over = v && (v.phase === "over" || v.phase === "none");
-    if (this.shown || over) root.child(h_flex().id("nv-controls").absolute().top(14).right(18).gap(16).items_center()
+    if (this.shown || over) root.child(h_flex().id("nv-controls").absolute().top(8).right(10).px(8).py(6).rounded(8).bg(C.bg).gap(16).items_center()
       .when(this.shown, (e) => e.child(this.slider()))
       .when(v?.phase === "over", (e) => e.child(this.button("nv-brief", "Open briefing", () => { const dir = v.dir; this.leave(); openNight({ dir }); })))
       .child(this.button("nv-close", "Close", () => this.leave())));
     return root;
   }
-  button(id, name, go) { return div().id(id).flex_none().h(30).px(13).rounded(7).border(1).border_color(C.border).bg(C.box).text_size(13).text_color(C.muted).flex().items_center().cursor_pointer().hover((h) => h.text_color(C.text)).on_click(go).child(name); }
+  button(id, name, go) { return div().id(id).tooltip(id === "nv-brief" ? "Opens the Morning Briefing of this shift." : "Leaves Night View. The shift goes on.").flex_none().h(30).px(13).rounded(7).border(1).border_color(C.border).bg(C.box).text_size(13).text_color(C.muted).flex().items_center().cursor_pointer().hover((h) => h.text_color(C.text)).on_click(go).child(name); }
   slider() {
     const d = this.dim;
     return h_flex().id("nv-dim").gap(10).items_center().child(div().text_size(12.5).text_color(C.dim).child("Brightness")).child(div().w(150).child(Slider.new(d).child(SliderTrack.new(d).flex().items_center().h(24).w_full()
@@ -72,7 +72,7 @@ export class NightView extends View {
     if (v?.lead) {
       if (v.phase !== "over") stats.child(stat(left(v.end - now), "left"));
       stats.child(stat(v.done, "done", C.done)).when(v.phase !== "over", (e) => e.child(stat(v.working, "being worked on", C.work))).child(stat(v.parked, "parked for you"));
-      if (v.week != null) stats.child(stat(v.week + "%", "of your week used"));
+      for (const [id, name] of [["five", "5-hour limit"], ["week", "Weekly limit"]]) stats.child(this.meter(id, name, v.meters?.[id], v.phase === "over", k));
     }
     all.child(stats);
     if (v?.lead) all.child(this.map(v, now, W, h, k)); else all.child(v_flex().h(h).items_center().justify_center().child(div().text_size(16 * k).text_color(C.muted).child(!v ? "Looking…" : v.phase === "starting" ? "Checking the guard and running the project's tests…" : v.outcome?.why ? "The shift didn't start: " + v.outcome.why : "No Night Shift is running.")));
@@ -80,6 +80,16 @@ export class NightView extends View {
     return all.child(h_flex().id("nv-ticker").flex_none().h(FOOT).px(28).gap(12).items_center().justify_center()
       .when(Boolean(say), (e) => e.child(div().text_size(17 * k).text_color(C.text).child(say ?? "")))
       .when(Boolean(it), (e) => e.child(div().flex_none().text_size(15 * k).text_color(it?.kind === "done" ? C.done : it?.kind === "now" ? C.work : C.dim).child(WORD[it?.kind] ?? "")).child(div().min_w(0).truncate().text_size(15 * k).text_color(C.muted).child(it?.title ?? ""))));
+  }
+  // How full a limit is, with a mark where this shift stops.
+  meter(id, name, m, over, k) {
+    const w = 190 * k, near = m && m.stop != null && m.stop - m.p <= 5, color = near || (m && m.p >= 90) ? C.work : C.accent, at = (p) => Math.round(w * Math.max(0, Math.min(100, p)) / 100);
+    const note = !m ? "not known yet" : [m.up != null ? "up " + m.up + "% " + (over ? "in this shift" : "since the start") : null, m.stop != null && !over ? "stops at " + m.stop + "%" : null].filter(Boolean).join(", ");
+    return v_flex().id("nv-" + id).flex_none().w(w).gap(6 * k).pt(5 * k)
+      .child(h_flex().items_center().child(div().flex_1().text_size(12.5 * k).text_color(C.dim).child(name)).child(div().font_family(mono).text_size(14 * k).text_color(C.text).child(m ? m.p + "%" : "–")))
+      .child(div().relative().w(w).h(6 * k).rounded(3 * k).bg(C.border).when(Boolean(m), (e) => e.child(div().absolute().left(0).top(0).h(6 * k).w(at(m.p)).rounded(3 * k).bg(color)))
+        .when(m?.stop != null && !over, (e) => e.child(div().absolute().left(Math.max(0, at(m.stop) - 1)).top(-3 * k).w(2).h(12 * k).bg(C.text))))
+      .when(Boolean(note), (e) => e.child(div().truncate().text_size(11 * k).text_color(C.dim).child(note)));
   }
   map(v, now, W, H, k) {
     const p = places(v.workers.length, W, H, k), el = div().relative().w(W).h(H), nodes = [];

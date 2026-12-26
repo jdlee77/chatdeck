@@ -2,7 +2,7 @@
 
 When the person is close to their usage limit during the day, Chatdeck offers to write down what could be done next. After the limit
 resets, a small team works through it, behind the same guard as a Night Shift, and the person chooses what to keep. Profiles hold the
-choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phases 1 and 2 are built (section 5).
+choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phases 1 to 3 are built (section 5).
 
 Words: Reset Shift, Reset List and Profile are in `CONTEXT.md`. Everything not said here is as in `specs/night-shift.md`.
 
@@ -36,7 +36,8 @@ Words: Reset Shift, Reset List and Profile are in `CONTEXT.md`. Everything not s
 - **It is a Night Shift** with the Reset List as its tasks: separate copy, guard, Morning Briefing, Keep or Discard.
 - **Tonight** opens the usual start form, filled in, with the list as its tasks.
 - **After the reset** it starts by itself:
-  - 5 minutes before, a notice with Start now, Wait an hour and Cancel. No answer means it starts.
+  - The notice comes when the limit resets, and the shift starts 5 minutes later. It has Start now, Wait an hour and Cancel. No answer means
+    it starts.
   - It starts even if the person is working. Their own use counts too: the cap is on the whole new 5-hour limit, whoever used it.
   - It waits in a terminal of its own, so Herdr's window can be closed.
   - If the computer was asleep, it starts on waking, up to 2 hours after the reset. After that, or after a restart, the list is kept and
@@ -85,7 +86,6 @@ It is offered to Chatdeck's owner only after the person has used it for a while.
 
 **Built (phase 2):** the list, asking for it and its approval are in `bin/resetlist.mjs`, what the card shows in `bin/resetcard.mjs`, the card and the list page in `lib/nightlists.js`. How it turned out:
 
-- The card has Tonight and Not now. After the reset comes with phase 3, and so does the profile menu in each row, because until then the start form is where a profile is chosen.
 - A shift with a list does no fallback work and leaves `BACKLOG.md` alone. An approval is good for one shift.
 - A task done in a night that waits for review stays on the list, marked, and can't be approved again.
 - When the 5-hour limit is used up, the card says so and offers no list: the conversations couldn't write one.
@@ -94,3 +94,13 @@ It is offered to Chatdeck's owner only after the person has used it for a while.
 ## 6. Not in this version
 
 Starting without approval, running several projects at once, following a weekly reset, and carrying on into another 5-hour period.
+
+**Built (phase 3):** what waits is in `bin/resetplan.mjs`, the program that waits and starts it in `bin/resetshift.mjs`, the waiting page and the notice in `lib/nightreset.js`, the hover notes in `lib/nighttips.js`. How it turned out:
+
+- "Start now" can't start a shift in the old, nearly used-up period, because the notice comes at the reset and not before it.
+- After the reset opens the start form's choices once (profile, commands, notes, what to leave alone), so nothing runs that wasn't approved for the project.
+- One shift waits at a time. If another shift is running at its time, it starts when that one is done, up to 2 hours later.
+- Wait an hour can be pressed until the start would come more than 3 hours after the reset. The shift always ends 5 minutes before the next one.
+- What runs is the list as it is approved when the shift starts. A list that changed meanwhile and wasn't approved again doesn't run.
+- If more of the new 5-hour limit is already used than the profile allows, the shift doesn't start and says so.
+- On the card, a project whose list is already approved goes straight to its start instead of asking for more tasks.

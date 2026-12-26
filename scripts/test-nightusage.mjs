@@ -24,6 +24,7 @@ await t('no reading from Claude Code: the shift runs and warns, in the window an
   assert.match(early.join(' '), /15% limit wasn't watched/); assert.match(readFileSync(x.docs.briefing, 'utf8'), /15% limit wasn't watched/); assert.ok(!existsSync(join(x.dir, 'usage.json')))
 })
 await t('an agent tells it later: the warning goes away', async () => { const x = await go('lateweek'); assert.doesNotMatch(readFileSync(x.docs.briefing, 'utf8'), /wasn't watched/); assert.ok(existsSync(join(x.dir, 'usage.json'))) })
+await t('both limits are kept for Night View\'s meters', async () => { const x = await go('five', { five: 20 }), m = viewOf(x.dir).meters; assert.ok(m.five.up >= 20 && m.five.stop - m.five.p <= 0, JSON.stringify(m)); assert.ok(m.week) })
 await t('a profile\'s own limits: a smaller share of the week, and a share of the 5-hour limit', async () => {
   let x = await go('week', { week: 5 }); assert.match(x.why, /^usage went up by 5% of your weekly limit/)
   x = await go('five', { five: 20 }); assert.match(x.why, /^usage went up by 20% of your 5-hour limit/); x = await go('five'); assert.doesNotMatch(x.why, /usage/)

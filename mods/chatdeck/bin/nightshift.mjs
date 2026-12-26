@@ -176,7 +176,7 @@ export function recover(env = process.env) {
 }
 
 // ---- the shift ----
-/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), list (the approved Reset List: { id, tasks, text }), model, workerModel, keep, env, claude, say, now } */
+/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), list (the approved Reset List: { id, tasks, text }), after (it starts after a reset of the 5-hour limit: `five` is then a part of that whole new limit, whoever used it, and the shift ends with it), model, workerModel, keep, env, claude, say, now } */
 export async function shift(o) {
   const env = o.env || process.env, say = o.say || console.log, claude = o.claude || ['claude'], stop = (m) => { throw new CannotStart(m) }
   const old = recover(env); if (old) say('The last shift was cut short. Its briefing: ' + old.briefing + '\n')
@@ -208,7 +208,7 @@ export async function shift(o) {
     say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, MAX_HOURS * 60) + ' minutes, with ' + n(set.workers, 'worker') + '.')
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
-    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
+    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, after: o.after === true, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (o.profile ? ' Profile: ' + o.profile + '.' : '') + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
@@ -236,6 +236,7 @@ export async function shift(o) {
     const ONLY = 'Only the end time and Stop end the shift.', unwatched = 'Claude Code didn\'t tell your weekly usage, so the ' + cap.week + '% limit wasn\'t watched. ' + ONLY, unwatched5 = 'Claude Code didn\'t tell your 5-hour usage, so the ' + cap.five + '% limit wasn\'t watched.'
     if (!canary.week) { s.warnings.push(unwatched); writeJson(file, s); say('  ' + unwatched) } // taken back when an agent tells it later
     if (cap.five != null && !canary.five) { s.warnings.push(unwatched5); writeJson(file, s); say('  ' + unwatched5) }
+    if (o.after && cap.five != null && canary.five?.p >= cap.five) stop('You already used ' + Math.round(canary.five.p) + '% of the new 5-hour limit, and this profile stops at ' + cap.five + '%.')
     say('  The guard works: ' + c.items.length + ' forbidden actions refused, and Claude Code was refused a push.')
 
     for (const w of [night.worktree, task.worktree]) { const bad = await prepare(w, nightEnv(env, empty, set.keep)); if (bad) stop(bad) }
@@ -251,11 +252,14 @@ export async function shift(o) {
     const show = () => { for (const e of events(dir).slice(shown)) { shown++; const at = new Date(e.at).toTimeString().slice(0, 5), x = { assign: () => e.id + ' to a worker: ' + e.title, report: () => e.id + ' ready for review', stuck: () => e.id + ' stuck: ' + e.trouble.why, sendback: () => e.id + ' sent back: ' + e.orders.split('\n')[0], accept: () => e.id + ' DONE: ' + e.done, park: () => e.id + ' PARKED: ' + e.why, 'not-accepted': () => e.id + ' not accepted: ' + e.why[0], decision: () => 'Decided: ' + e.choice }[e.kind]; if (x) say(at + '  ' + x()) } }
     const over = () => {
       if (use.now()?.used >= cap.week) return 'usage went up by ' + cap.week + '% of your weekly limit'
-      if (cap.five != null && use5.now()?.used >= cap.five) return 'usage went up by ' + cap.five + '% of your 5-hour limit'
+      const five = use5.now()
+      if (o.after && cap.five != null && five?.p >= cap.five) return cap.five + '% of your 5-hour limit was used'
+      if (o.after && five && ((five.resets && five.resets * 1000 - Date.now() < 5 * 60000) || five.resets > firstReset + 3600)) return 'your 5-hour limit was about to reset again'
+      if (!o.after && cap.five != null && five?.used >= cap.five) return 'usage went up by ' + cap.five + '% of your 5-hour limit'
       return asked || existsSync(stopFile) ? 'you stopped it' : Date.now() >= s.workUntil ? 'the time was up' : null
     }
-    let told = ''
-    const seen = (x) => { use.hear(x.week); use5.hear(x.five); const u = use.now(); for (const [k, w] of [[u, unwatched], [use5.now(), unwatched5]]) if (k && s.warnings.includes(w)) { s.warnings = s.warnings.filter((y) => y !== w); writeJson(file, s) } const now = JSON.stringify(u); if (u && now !== told) { told = now; try { writeJson(join(dir, 'usage.json'), { at: new Date().toISOString(), ...u }) } catch {} } }, ran = (who, r) => { seen(r); if (r.limited) pausedTo = Number.isFinite(r.limited) ? r.limited + 60000 : Infinity; record(dir, 'lead', { text: who + (r.stopped ? ' was stopped: ' + r.stopped : ' ended its turn' + (r.code ? ' with an error: ' + (r.err || r.text).trim().slice(0, 300) : '')) + '.' }) }
+    let told = '', firstReset = canary.five?.resets ?? Infinity
+    const seen = (x) => { use.hear(x.week); use5.hear(x.five); if (firstReset === Infinity && x.five?.resets) firstReset = x.five.resets; const u = use.now(); for (const [k, w] of [[u, unwatched], [use5.now(), unwatched5]]) if (k && s.warnings.includes(w)) { s.warnings = s.warnings.filter((y) => y !== w); writeJson(file, s) } const f = use5.now(), now = JSON.stringify([u, f]); if ((u || f) && now !== told) { told = now; try { writeJson(join(dir, 'usage.json'), { at: new Date().toISOString(), ...u, ...(f ? { five: f } : {}) }) } catch {} } }, ran = (who, r) => { seen(r); if (r.limited) pausedTo = Number.isFinite(r.limited) ? r.limited + 60000 : Infinity; record(dir, 'lead', { text: who + (r.stopped ? ' was stopped: ' + r.stopped : ' ended its turn' + (r.code ? ' with an error: ' + (r.err || r.text).trim().slice(0, 300) : '')) + '.' }) }
     let halt = null // set once: every agent that is running stops
 
     const steps = stepKeeper(dir) // for Night View
@@ -291,7 +295,7 @@ export async function shift(o) {
       show(); const st = now2(), t0 = Date.now()
       why = over() || (broke.length ? 'something went wrong (' + broke[0].message.slice(0, 200) + ')' : null) || (idle >= 3 ? 'the Lead stopped getting anywhere' + (trouble ? ' (' + trouble + ')' : '') : null)
       if (!why && !st.open.length && !leading) why = st.stuck ? 'too many tasks in a row were parked' : st.finished ? 'there was no work left' : t0 >= s.lastBegin ? 'there was no time for another task' : null
-      if (!why && pausedTo > t0 && pausedTo >= s.lastBegin) why = 'your usage limit was reached'
+      if (!why && pausedTo > t0 && (o.after || pausedTo >= s.lastBegin)) why = 'your usage limit was reached'
       if (why) break
       if (pausedTo > t0) { if (!toldPause) { toldPause = true; say('Usage limit reached. Carrying on at ' + new Date(pausedTo).toTimeString().slice(0, 5) + '.') } await wait(500); continue }
       toldPause = false
@@ -341,7 +345,7 @@ async function cli([cmd, ...a]) {
   if (cmd === 'start') {
     const o = a[0] === '--request' ? readJson(a[1]) : options(a); if (!o) throw new CannotStart('There is no request in ' + a[1])
     const tell = (x) => { mkdirSync(nightHome(), { recursive: true }); writeJson(outcomeFile(), { project: basename(resolve(o.project || '.')), at: Date.now(), ...x }) }
-    let begun = null; try { const r = await shift({ ...o, begun: (dir) => { begun = dir; tell({ state: 'running', dir }) } }); tell({ state: 'done', dir: r.dir }) } catch (e) { const run = readJson(runningFile()); if (!run) tell(begun && existsSync(begun) && standing(events(begun)).ended ? { state: 'done', dir: begun } : { state: e instanceof CannotStart ? 'refused' : 'failed', why: e.message }); throw e }
+    let begun = null; try { const r = await shift({ ...o, begun: (dir) => { begun = dir; tell({ state: 'running', dir }) } }); tell({ state: 'done', dir: r.dir }) } catch (e) { const run = readJson(runningFile()); if (!run) tell(begun && existsSync(begun) && standing(events(begun)).ended ? { state: 'done', dir: begun } : { state: e instanceof CannotStart ? 'refused' : 'failed', why: (o.after ? 'The shift after the reset didn\'t start. ' : '') + e.message, ...(o.after ? { list: o.project } : {}) }); throw e }
     return
   }
   const old = recover(); if (old) console.log('The last shift was cut short. Its briefing: ' + old.briefing)

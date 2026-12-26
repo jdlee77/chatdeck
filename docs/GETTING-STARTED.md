@@ -155,11 +155,13 @@ A **profile** is a named set of choices: how many workers, the longest time, how
 At 80% of your 5-hour limit, a small card asks whether to prepare tasks for later. You can also press **Reset Lists** in the Night Shift window at any time.
 
 1. Check which projects are ticked. If files aren't saved yet, press **Save first**: a shift only sees saved (committed) work.
-2. Press **Tonight**. The project's conversations write at most 5 small tasks. They may ask you to allow one command.
+2. Press **After the reset** (the shift starts by itself) or **Tonight** (you start it). The project's conversations write at most 5 small tasks. They may ask you to allow one command.
 3. When the list is there, take out what you don't want, put the most important first and answer the questions. Press **Approve**.
-4. Press **Set up the shift**, and then **Start** when you leave. The team works through that list and nothing else.
+4. **After the reset:** check the profile and the commands, then press **Start after the reset**. **Tonight:** press **Set up the shift**, and then **Start** when you leave. Either way the team works through that list and nothing else.
 
-Nothing runs before you approve and press Start. What wasn't finished stays on the list. When you keep a night, its finished tasks come off. To change when the card appears, open **Profiles**, change **After reset**, and set **Speak up at**. Empty means never.
+**What happens with After the reset:** when your 5-hour limit resets, a notice shows a 5-minute countdown with **Start now**, **Wait an hour** and **Cancel**. If you don't answer, the shift starts. You can close Chatdeck, but leave the computer on and awake. If it was asleep, the shift starts when it wakes, up to 2 hours late. After a restart it doesn't start; Chatdeck tells you, and your list is kept. The sidebar shows the start time beside **Night Shift**; click it to delay or cancel.
+
+Nothing runs before you approve the list and press one of those start buttons. What wasn't finished stays on the list. When you keep a night, its finished tasks come off. To change when the card appears, open **Profiles**, change **After reset**, and set **Speak up at**. Empty means never.
 
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 

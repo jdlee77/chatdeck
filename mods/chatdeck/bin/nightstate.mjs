@@ -124,7 +124,7 @@ export function fiveOf(info = {}) {
   const w = info.unifiedWindows?.five_hour; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
   return info.rateLimitType === 'five_hour' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
 }
-/** Counts how much of the weekly limit (or, the same way, the 5-hour one) went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, used }, or null before the first reading. */
+/** Counts how much of the weekly limit (or, the same way, the 5-hour one) went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, resets, used }, or null before the first reading. */
 export function weekWatch() {
   let from = null, last = null, base = 0, before = 0
   return {
@@ -134,6 +134,6 @@ export function weekWatch() {
       const gap = (r.resets ?? last.resets) - last.resets // seconds; the same week can differ by a few
       if (gap > 3600) { before += last.p - base; base = 0; last = { ...r } } else if (gap >= -3600 && r.p > last.p) last.p = r.p
     },
-    now: () => (last ? { from, p: last.p, used: Math.round((before + last.p - base) * 10) / 10 } : null),
+    now: () => (last ? { from, p: last.p, resets: last.resets ?? null, used: Math.round((before + last.p - base) * 10) / 10 } : null),
   }
 }

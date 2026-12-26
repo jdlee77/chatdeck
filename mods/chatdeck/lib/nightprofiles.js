@@ -2,10 +2,9 @@
 // bin/profiles.mjs. It is reached from the start form, which keeps what was typed there.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
-import { btn } from "./common.js";
+import { btn } from "./nighttips.js";
 import { ask } from "./night.js";
 import { duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
-
 export function profileInputs(v) {
   const inp = (placeholder) => InputState.new({ placeholder });
   v.pf = { name: inp("Name"), minutes: inp("3 h"), week: inp("15"), five: inp("no limit"), speakUp: inp("never"), notes: TextareaState.new({ placeholder: "For every shift with this profile, e.g. only tests and documentation" }) };

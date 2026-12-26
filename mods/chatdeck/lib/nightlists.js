@@ -3,8 +3,10 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { openOverlay, closeOverlay, terminals, notify, window as win, checking } from "herdr";
-import { S, setS, patchS, btn, waiting, statusOf, sendingOf, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
+import { S, setS, patchS, waiting, statusOf, sendingOf, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
+import { btn, tipped, tipOf } from "./nighttips.js";
 import { ask, openNight } from "./night.js";
+import { profileLine } from "../bin/profiles.mjs";
 
 const clock = (ms) => new Date(ms).toTimeString().slice(0, 5), took = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; }, some = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 export const SAVE = "Please save the work in this project as a commit on the main branch, so a later shift can start from it. Look at what changed first, and leave out passwords, temporary files and anything half done, and tell me what you left out. Don't push anything.";
@@ -46,12 +48,12 @@ export async function pollReset() {
 }
 
 // ---- in the window (v: the Night view) ----
-export function listInputs(v) { v.mkInput = (p) => InputState.new({ placeholder: p }); v.seen = null; v.picked = new Map(); v.repos = []; v.list = null; v.order = []; v.gone = new Set(); v.answers = {}; v.saving = new Set(); v.unfolded = new Set(); }
+export function listInputs(v) { v.mkInput = (p) => InputState.new({ placeholder: p }); v.seen = null; v.picked = new Map(); v.repos = []; v.list = null; v.order = []; v.gone = new Set(); v.answers = {}; v.saving = new Set(); v.unfolded = new Set(); v.afterReset = Boolean(v.p?.after); }
 export async function openCards(v, cx) { v.mode = "card"; v.msg = null; v.menu = false; v.seen = v.p.look ?? null; v.p.look = null; cx.notify(); if (!v.seen) await refreshCards(v, cx); }
 async function refreshCards(v, cx) { const r = await lookNow(false); if (r) v.seen = r; else if (!v.seen) v.seen = { rows: [], five: null, week: null }; cx.notify(); }
 export async function openList(v, repo, cx) {
   if (v.list?.repo !== repo) { v.list = null; v.order = []; v.gone = new Set(); v.answers = {}; v.unfolded = new Set(); v.dirty = false; }
-  v.mode = "list"; v.msg = null; v.at = repo; cx.notify(); await refreshList(v, cx);
+  v.mode = "list"; v.msg = v.p.why ? { bad: true, text: v.p.why } : null; v.p.why = null; v.at = repo; cx.notify(); await refreshList(v, cx);
 }
 // What was moved, removed or typed here stays when a conversation adds something meanwhile.
 function take(v, l) {
@@ -62,10 +64,15 @@ async function refreshList(v, cx) { const repo = v.at, r = await ask("reset-list
 // Every 5 seconds while the window is open.
 export async function tickLists(v, cx) { if (v.mode === "list") setS("resetShown", { repo: v.at, at: Date.now() }); if (v.mode === "list" && (!v.list || v.list.writing.length)) await refreshList(v, cx); else if (v.mode === "card" && !v.p.card) await refreshCards(v, cx); }
 
-const ready = (r) => r.who.length > 0 && !r.branch && r.tasks < 5;
+const ready = (r) => !r.branch && (r.approved || (r.who.length > 0 && r.tasks < 5));
 export const ticked = (v, r) => ready(r) && (v.picked.get(r.repo) ?? r.inView);
-function write(v, cx) {
+function write(v, cx, after) {
+  v.afterReset = after;
   const rows = v.seen.rows.filter((r) => ticked(v, r));
+  if (rows.length === 1 && rows[0].approved) { // already approved: on to its start, instead of asking for more, which would undo that
+    if (v.p.card) { openNight({ list: rows[0].repo, after }); closeOverlay(v.p.overlay); } else cx.spawn(async (cx) => { await v.form(cx, rows[0].repo, after); });
+    return;
+  }
   v.act("Asking…", cx, async (cx) => {
     const done = [];
     for (const r of rows) {
@@ -74,10 +81,18 @@ function write(v, cx) {
     }
     if (!done.length) return;
     v.repos = rows.filter((r) => done.includes(r.repo)).map((r) => ({ repo: r.repo, name: r.name }));
-    if (v.p.card) { openNight({ list: done[0], repos: v.repos }); closeOverlay(v.p.overlay); } else await openList(v, done[0], cx);
+    if (v.p.card) { openNight({ list: done[0], repos: v.repos, after }); closeOverlay(v.p.overlay); } else await openList(v, done[0], cx);
   });
 }
 
+// How a shift on this project after a reset runs. It also decides when Chatdeck speaks up.
+function profileRow(v, t, r, i, all) {
+  const now = all.find((p) => p.id === r.profile); if (!now) return div();
+  const open = v.menu === "row" + i;
+  return v_flex().gap(4).child(h_flex().id("nl-prof" + i).tooltip(tipOf("nl-prof")).gap(5).items_center().cursor_pointer().on_click((_e, cx) => { v.menu = open ? false : "row" + i; cx.notify(); }).child(div().text_size(12).text_color(t.dim).child("After the reset with the profile")).child(div().text_size(12).text_color(t.foreground).child(now.name + (open ? " ▴" : " ▾"))))
+    .when(open, (e) => e.child(v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden().children(all.map((p) => v_flex().id("nl-prof" + i + "-" + p.id).px(9).py(5).gap(1).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { v.menu = false; cx.notify(); cx.spawn(async (cx) => { const x = await ask("reset-profile", { repo: r.repo, profile: p.id }); if (x?.ok) r.profile = p.id; else v.msg = { bad: true, text: x?.why ?? "That didn't work." }; cx.notify(); }); })
+      .child(div().text_size(12.5).text_color(p.id === r.profile ? t.accent : t.foreground).child(p.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(p)))))));
+}
 export function drawCard(v, t, body, foot, text, close) {
   const k = v.seen; if (!k) { body.child(waiting(t, "Looking…")); return; }
   const full = Boolean(k.five && k.five.p >= 99);
@@ -87,7 +102,7 @@ export function drawCard(v, t, body, foot, text, close) {
     if (!k.rows.length) body.child(text("No Claude conversation is open in a git project."));
   }
   for (const [i, r] of (k.weekFull ? [] : k.rows).entries()) {
-    const on = ticked(v, r), can = ready(r) && !full, link = (id, name, go) => div().id(id).flex_none().text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name);
+    const on = ticked(v, r), can = ready(r) && (!full || r.approved), link = (id, name, go) => tipped(div().id(id).flex_none().text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name), id);
     const links = h_flex().flex_wrap().gap(14);
     if (r.tasks) links.child(link("nl-open" + i, r.approved ? "Open its approved list" : "Open its list", (_e, cx) => { if (v.p.card) { openNight({ list: r.repo }); closeOverlay(v.p.overlay); } else cx.spawn(async (cx) => { v.repos = [{ repo: r.repo, name: r.name }]; await openList(v, r.repo, cx); }); }));
     if (r.files && !r.branch && r.last && !full) links.child(v.saving.has(r.repo) ? div().text_size(12.5).text_color(t.dim).child("Asked to save it") : link("nl-save" + i, "Save first", (_e, cx) => { v.saving.add(r.repo); tell(r.last, SAVE); cx.notify(); }));
@@ -99,16 +114,16 @@ export function drawCard(v, t, body, foot, text, close) {
       .when(r.tasks > 0, (e) => e.child(note(some(r.tasks, "task") + " on its list" + (r.tasks >= 5 ? ", so it's full." : "."))))
       .when(Boolean(r.branch), (e) => e.child(note("The work is on the branch " + r.branch + ". A shift starts from " + r.main + " and wouldn't have it.", t.blocked)))
       .when(r.files > 0 && !r.branch, (e) => e.child(note(some(r.files, "file") + (r.files === 1 ? " isn't" : " aren't") + " saved yet. A shift wouldn't have " + (r.files === 1 ? "it." : "them."), t.blocked)))
-      .child(links));
+      .child(profileRow(v, t, r, i, k.profiles ?? [])).child(links));
   }
   foot.push(null, btn(t, "nl-no", v.p.card ? "Not now" : "Back", (_e, cx) => { if (v.p.card) close(); else cx.spawn(async (cx) => { await v.form(cx); }); }));
-  if (!k.weekFull && !full && k.rows.some((r) => ticked(v, r))) foot.push(btn(t, "nl-tonight", "Tonight", (_e, cx) => write(v, cx), "primary"));
+  if (!k.weekFull && k.rows.some((r) => ticked(v, r)) && (!full || k.rows.every((r) => !ticked(v, r) || r.approved))) foot.push(btn(t, "nl-tonight", "Tonight", (_e, cx) => write(v, cx, false)), ...(k.five ? [btn(t, "nl-after", "After the reset", (_e, cx) => write(v, cx, true), "primary")] : []));
 }
 export const cardSub = (v) => { const f = v.seen?.five; return v.seen ? (f ? "You've used " + f.p + "% of your 5-hour limit. It resets at " + clock(f.resets) + "." : "Your 5-hour usage isn't known right now.") : null; };
 
 export function drawList(v, t, body, foot, text) {
   const l = v.list; if (!l) { body.child(waiting(t, "Looking…")); return; }
-  const small = (x, c) => div().text_size(12).line_height(1.45).text_color(c ?? t.dim).child(x), link = (id, name, go) => div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name);
+  const small = (x, c) => div().text_size(12).line_height(1.45).text_color(c ?? t.dim).child(x), link = (id, name, go) => tipped(div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name), id);
   if (v.repos.length > 1) body.child(h_flex().flex_wrap().gap(6).children(v.repos.map((r, i) => div().id("nl-p" + i).h(27).px(11).rounded_full().border(1).border_color(r.repo === v.at ? t.accent : t.border).text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click((_e, cx) => { cx.spawn(async (cx) => { await openList(v, r.repo, cx); }); }).child(r.name))));
   for (const w of l.writing) {
     const q = S("queue", {})[w.addr] ?? [], held = q.some((x) => x.text.startsWith("This is from Chatdeck.")), st = statusOf(w.addr), age = Date.now() - w.at, live = convos().some((c) => c.address === w.addr);
@@ -119,7 +134,7 @@ export function drawList(v, t, body, foot, text) {
   if (l.writing.length) body.child(small("This can take a few minutes. It may ask you to allow one command. You can close this; a message tells you when the list is ready."));
   const kept = v.order.filter((x) => !v.gone.has(x)), tasks = v.order.map((id) => l.tasks.find((x) => x.id === id)).filter(Boolean);
   if (!tasks.length && !l.writing.length) body.child(text("There are no tasks on this list."));
-  else if (tasks.length) body.child(text(l.approved ? "You approved this list. It runs when you start a shift with it." : "Take out what you don't want and put the most important first. Nothing runs before you approve it."));
+  else if (tasks.length) body.child(text(l.approved ? "You approved this list. " + (l.plan ? "It starts by itself at " + clock(l.plan) + "." : "It runs when you start a shift with it, now or after the reset.") : "Take out what you don't want and put the most important first. Nothing runs before you approve it."));
   const move = (id, by, cx) => { const a = v.order, i = a.indexOf(id), j = i + by; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; v.dirty = true; cx.notify(); };
   tasks.forEach((k, i) => {
     const out = v.gone.has(k.id), row = h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child("From " + k.from)).child(link("nl-more-" + k.id, v.unfolded.has(k.id) ? "Less" : "Details", (_e, cx) => { if (v.unfolded.has(k.id)) v.unfolded.delete(k.id); else v.unfolded.add(k.id); cx.notify(); }));
@@ -137,7 +152,11 @@ export function drawList(v, t, body, foot, text) {
   foot.push(btn(t, "nl-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await openCards(v, cx); }); }));
   if (ok) foot.push(btn(t, "nl-change", "Change it", (_e, cx) => { v.dirty = true; cx.notify(); }));
   foot.push(null);
-  if (ok) foot.push(btn(t, "nl-start", "Set up the shift", (_e, cx) => { cx.spawn(async (cx) => { await v.form(cx, l.repo); }); }, "primary"));
+  if (ok && l.plan) foot.push(btn(t, "nl-plan", "Starts at " + clock(l.plan), (_e, cx) => { v.mode = "plan"; cx.notify(); cx.spawn(async (cx) => { await v.look(cx); }); }, "primary"));
+  else if (ok) {
+    const go = (after) => (_e, cx) => { cx.spawn(async (cx) => { await v.form(cx, l.repo, after); }); }, late = v.afterReset && l.five;
+    foot.push(btn(t, "nl-start", "Set up the shift", go(false), late ? "plain" : "primary")); if (l.five) foot.push(btn(t, "nl-after", "After the reset", go(true), late ? "primary" : "plain"));
+  }
   else if (tasks.length && (run || v.gone.size)) foot.push(btn(t, "nl-approve", run ? "Approve " + some(run, "task") : kept.length ? "Save" : "Clear the list", (_e, cx) => v.act("Saving…", cx, async () => {
     const r = await ask("reset-approve", { repo: l.repo, key: l.key, order: kept, answers: Object.fromEntries(l.questions.map((q) => [q.id, v.answers[q.id].value()])) });
     if (r?.ok) { v.dirty = false; v.gone = new Set(); v.order = []; } else v.msg = { bad: true, text: r?.why ?? "That didn't work." };

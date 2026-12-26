@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { stubUi } from './lib-stubui.mjs'
-import { stepWords, stepKeeper, seats, look } from '../mods/chatdeck/bin/nightview.mjs'
+import { stepWords, stepKeeper, seats, look, meters } from '../mods/chatdeck/bin/nightview.mjs'
 import { readJson } from '../mods/chatdeck/bin/nightstate.mjs'
 import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
@@ -35,6 +35,10 @@ await t('the picture from the records', () => {
   const v = look(S, e, { lead: 'Testing finished work', T2: 'Editing a file' }, 41.6); assert.deepEqual([v.phase, v.done, v.working, v.parked, v.week], ['work', 0, 2, 1, 42]); assert.deepEqual(v.workers.map((w) => [w.state, w.step]), [['review', 'Waiting for the lead'], ['working', 'Editing a file']]); assert.deepEqual(v.ticker.map((x) => x.kind), ['now', 'now', 'parked'])
   const o = look(S, [...e, ev('end', undefined, { why: 'you stopped it' })], { lead: 'x' }); assert.equal(o.phase, 'over'); assert.equal(o.lead.busy, false); assert.equal(o.workers[0].title, null); assert.equal(look(S, []).phase, 'starting')
 })
+await t('the meters: how full, how much more since the start, and where the shift stops', () => {
+  const s = { cap: { week: 15, five: 25 } }; assert.deepEqual(meters(s, { p: 48, used: 8, five: { p: 30.4, used: 10.2 } }), { five: { p: 30, up: 10, stop: 45 }, week: { p: 48, up: 8, stop: 55 } }); assert.deepEqual(meters({ ...s, after: true }, { five: { p: 30, used: 10 } }, 41), { five: { p: 30, up: 10, stop: 25 }, week: { p: 41, up: null, stop: null } })
+  assert.equal(meters({ cap: { week: 15, five: null } }, { p: 1, used: 0, five: { p: 90, used: 0 } }).five.stop, null); assert.equal(meters(s, { five: { p: 95, used: 0 } }).five.stop, 100); assert.deepEqual(meters({}, null), { five: null, week: null })
+})
 await t('a whole shift, asked for the way the window does', async () => {
   const p = makeSample(join(root, 'bill')); let live = null
   assert.equal((await desk('view')).phase, 'none')
@@ -56,10 +60,10 @@ await t('one to four workers fit, clear of each other and of the Lead, on small 
 await t('the ticker goes round', () => { assert.equal(tick([], 0), null); assert.deepEqual([0, 6000, 12000].map((x) => tick(['a', 'b'], x)), ['a', 'b', 'a']) })
 const sent = []; ui.host.set({ shared: { 'chatdeck.nightViewAt': 0 }, setShared() {}, settings: {}, appHome: () => '/a', openOverlay: (o) => { sent.push(o.props); return 'o' }, closeOverlay: () => { sent.push('closed') } })
 globalThis.window = { paint_path: () => 'path' }
-const v0 = look(S, [ev('checks', undefined, { when: 'start', results: [] }), ev('assign', 'T1'), ev('report', 'T1', { report: {} }), ev('accept', 'T1', { done: 'x' }), ev('assign', 'T2')], { T2: 'Running the tests' }, 12)
+const v0 = look(S, [ev('checks', undefined, { when: 'start', results: [] }), ev('assign', 'T1'), ev('report', 'T1', { report: {} }), ev('accept', 'T1', { done: 'x' }), ev('assign', 'T2')], { T2: 'Running the tests' }, 12, { p: 12, used: 2, five: { p: 40, used: 5 } })
 const see = (v, o = {}) => { const tree = Object.assign(Object.create(NightView.prototype), { p: { overlay: 'o' }, v, size: { W: 1280, H: 820 }, shown: false, moved: 0, dim: { value: () => 70 } }, o).render(), x = ui.texts(tree); return { tree, text: x.out.join('\n'), on: (id) => Boolean(ui.find(tree, id)) } }
 await t('what is on screen, and that only the mouse brings up the controls', () => {
-  const a = see(v0); assert.match(a.text, /worker 1[\s\S]*Task T2[\s\S]*Running the tests/); assert.match(a.text, /12%/); assert.ok(!a.on('nv-controls')); const b = see(v0, { shown: true }); assert.ok(b.on('nv-dim') && b.on('nv-close') && !b.on('nv-brief')); assert.ok(!/\bStop\b/.test(b.text))
+  const a = see(v0); assert.match(a.text, /worker 1[\s\S]*Task T2[\s\S]*Running the tests/); assert.match(a.text, /5-hour limit\n40%\nup 5% since the start\nWeekly limit\n12%/); assert.match(see({ ...v0, meters: null }).text, /not known yet/); assert.ok(!a.on('nv-controls')); const b = see(v0, { shown: true }); assert.ok(b.on('nv-dim') && b.on('nv-close') && !b.on('nv-brief')); assert.ok(!/\bStop\b/.test(b.text))
   for (const v of [null, { phase: 'starting' }, { phase: 'none' }]) see(v); assert.match(see({ phase: 'none', outcome: { why: 'Nope.' } }).text, /didn't start: Nope/)
 })
 await t('the end: said quietly, with Open briefing', () => {

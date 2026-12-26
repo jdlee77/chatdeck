@@ -39,7 +39,7 @@ export function look(o, profiles, env = process.env, now = Date.now()) {
   const weekFull = Boolean(week && week.p >= 95), at = (id, list) => list.find((p) => p.id === id) || list.find((p) => p.id === 'after-reset') || list[0]
   const out = [...rows.values()].map((r) => {
     const set = readJson(join(projectHome(r.repo, env), 'settings.json'), {}), worked = r.who.filter((w) => w.worked), last = [...r.who].sort((a, b) => b.at - a.at), u = unsaved(r.tops.size ? r.tops : [r.repo]), l = lookList(r.repo, env, now)
-    return { repo: r.repo, name: basename(r.repo), worked: worked.length > 0, inView: r.who.some((w) => w.addr === o.view), who: (worked.length ? worked : last.slice(0, 1)).map(({ addr, name }) => ({ addr, name })), last: last[0]?.addr || null, noAsk: set.noAsk === true, speakUp: at(set.profiles?.reset, profiles).speakUp, ...u, tasks: l.tasks.length, approved: l.approved, writing: l.writing.length }
+    return { repo: r.repo, name: basename(r.repo), worked: worked.length > 0, inView: r.who.some((w) => w.addr === o.view), who: (worked.length ? worked : last.slice(0, 1)).map(({ addr, name }) => ({ addr, name })), last: last[0]?.addr || null, noAsk: set.noAsk === true, speakUp: at(set.profiles?.reset, profiles).speakUp, profile: at(set.profiles?.reset, profiles).id, ...u, tasks: l.tasks.length, approved: l.approved, writing: l.writing.length }
   }).sort((a, b) => b.inView - a.inView || b.worked - a.worked || a.name.localeCompare(b.name))
   if (!o.auto) return { five, week, weekFull, rows: out }
   const mine = out.filter((r) => r.worked && !r.noAsk), f = join(nightHome(env), 'reset.json'), told = readJson(f)?.told || 0
