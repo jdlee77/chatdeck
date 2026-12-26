@@ -77,3 +77,17 @@ _Avoid_: Briefing, summary
 **Decision log**:
 The running record of choices agents made by themselves, with the reasons and how to reverse each one.
 _Avoid_: Shift log
+
+### Skills
+
+**Skill**:
+Instructions an agent can follow for one kind of work.
+_Avoid_: Plugin, command
+
+**Plugin**:
+A package that is installed as a whole. It holds skills, and sometimes programs that start by themselves or connections to services.
+_Avoid_: Skill, extension, mod (a part of Herdr)
+
+**Official list**:
+Anthropic's list of plugins, the only one Chatdeck offers plugins from.
+_Avoid_: Marketplace, store
