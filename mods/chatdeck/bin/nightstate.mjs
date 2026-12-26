@@ -21,6 +21,8 @@ export const refusals = (dir) => lines(join(dir, 'refused.jsonl'))
 export const PARKS_BEFORE_FALLBACK = 3
 export const MAX_SENT_BACK = 2
 /** Where the shift stands, from its events. latest: the checks on the night branch as it is now, so a test that was fixed tonight can't be broken again. A task is working, reported, stuck (both wait for the Lead), done or parked. */
+/** Which task of the list a task's "source" names. */
+export const listId = (source, ids) => (String(source ?? '').match(/\bR\d+\b/g) || []).find((x) => ids.includes(x)) || null
 export function standing(evs) {
   const s = { tasks: [], open: [], row: 0, fallback: false, stuck: false, finished: null, phase: 'work', decisions: [], checks: {}, latest: [], closing: null, ended: null }
   for (const e of evs) {

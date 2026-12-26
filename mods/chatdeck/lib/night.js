@@ -6,6 +6,7 @@ import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checkin
 import { BIN, DATA, S, setS, btn, mono, readJson } from "./common.js";
 import { copyBtn } from "./copy.js";
 import { duration, profileLine } from "../bin/profiles.mjs";
+import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
 import { openProfiles, drawProfiles, profileInputs } from "./nightprofiles.js";
 
 export const ask = async (word, o, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/nightdesk.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
@@ -55,8 +56,10 @@ export class Night extends View {
     this.mode = "wait"; this.st = null; this.msg = this.p.why ? { bad: true, text: this.p.why } : null; this.busy = null; this.copied = null;
     const inp = (placeholder) => InputState.new({ placeholder });
     this.until = inp("7:00"); this.more = inp("Another command, e.g. npm run lint"); this.off = inp("Folders or files to leave alone, separated by commas");
-    this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this);
-    cx?.spawn(async (cx) => { await this.look(cx); });
+    this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this); listInputs(this);
+    if (this.p.repos) this.repos = this.p.repos;
+    cx?.spawn(async (cx) => { if (this.p.card || this.p.cards) await openCards(this, cx); else if (this.p.list) await openList(this, this.p.list, cx); else await this.look(cx); });
+    cx?.timer?.every?.(5000, (cx) => { if (["card", "list"].includes(this.mode) && !this.busy) cx.spawn(async (cx) => { await tickLists(this, cx); }); });
     cx?.timer?.every?.(5000, (cx) => { if (this.mode === "running" && !this.busy) cx.spawn(async (cx) => { await this.look(cx); }); });
   }
   async look(cx) {
@@ -81,7 +84,7 @@ export class Night extends View {
     const pr = await ask("project", { folder: this.folder }); if (pr && pr.folder !== this.folder) return; // another one was chosen meanwhile
     this.pr = pr ?? { bad: "Couldn't look at this project." };
     const s = pr?.settings ?? {};
-    this.profiles = pr?.profiles ?? []; this.profile = pr?.profile ?? null; this.menu = false;
+    this.profiles = pr?.profiles ?? []; this.profile = pr?.profile ?? null; this.menu = false; this.useList = Boolean(pr?.list?.approved);
     this.commands = [...new Set([...(s.commands ?? []), ...(pr?.suggested ?? [])])].map((line) => ({ line, fresh: Boolean(pr?.fresh?.includes(line)), on: !s.commands || s.commands.includes(line) || Boolean(pr?.fresh?.includes(line)) }));
     this.until.set_value(s.until ?? "7:00"); this.notes.set_value(""); this.off.set_value((s.offLimits ?? []).join(", "));
     cx.notify();
@@ -97,7 +100,7 @@ export class Night extends View {
     const extra = this.more.value().trim();
     const commands = [...this.commands.filter((c) => c.on).map((c) => c.line), ...(extra ? [extra] : [])];
     this.act("Starting…", cx, async (cx) => {
-      const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(",") });
+      const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(","), list: Boolean(this.useList) });
       if (!r?.ok) { this.msg = { bad: true, text: r?.why ?? "That didn't work." }; return; }
       const h = await hc(["run", "--bg", "--name", "night-shift", "--cwd", r.repo, "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", BIN() + "/nightshift.mjs", "start", "--request", r.file]).catch(() => null);
       if (!h || (h.code ?? 0) !== 0) { this.msg = { bad: true, text: "Herdr couldn't open a terminal for the shift." }; return; }
@@ -131,6 +134,8 @@ export class Night extends View {
     else if (this.mode === "none") { body.child(text("Couldn't read the Night Shift's records. Check under Set up Chatdeck that Node.js is installed.")); foot.push(btn(t, "ni-close", "Close", close)); }
     else if (this.mode === "form") this.drawForm(t, body, foot, text, close);
     else if (this.mode === "profiles") { title = this.edit ? (this.edit.id ? "Change profile" : "New profile") : "Profiles"; drawProfiles(this, t, body, foot, text); }
+    else if (this.mode === "card") { title = this.p.card ? "Before your limit" : "Reset Lists"; sub = cardSub(this); drawCard(this, t, body, foot, text, close); }
+    else if (this.mode === "list") { title = "Reset List"; sub = this.list?.name ?? null; drawList(this, t, body, foot, text); }
     else if (this.mode === "running") {
       const r = this.st?.running; title = "Night Shift is running";
       sub = r ? r.project + (r.end ? " · ends at " + new Date(r.end).toTimeString().slice(0, 5) + ", " + left(r.end - Date.now()) + " left" : "") : "Opening…";
@@ -162,6 +167,7 @@ export class Night extends View {
     const tick = (id, on, name, go, face) => h_flex().id(id).gap(9).items_center().h(24).cursor_pointer().on_click(go).child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐")).child(div().flex_1().min_w(0).text_size(13).when(Boolean(face), (e) => e.font_family(mono).text_size(12)).text_color(t.foreground).child(name));
     const list = spaces().filter((s) => s.folder && !s.machine), p = this.pr;
     body.child(text("A team works on one project while you're away, on a separate copy. Your project doesn't change until you say so."));
+    if (this.folder && !list.some((s) => same(s.folder, this.folder))) list.push({ folder: this.folder }); // a list's project whose space is another folder of it
     if (!list.length) body.child(text("Add a project first: click + beside Spaces and choose its folder."));
     else body.child(label("Project", h_flex().flex_wrap().gap(6).children(list.map((s, i) => chip("ni-p" + i, s.name || s.folder.replace(/\\/g, "/").split("/").pop(), same(s.folder, this.folder), (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.form(cx, s.folder); }); })))));
     if (list.length && !p) body.child(text("Looking at the project…"));
@@ -173,6 +179,7 @@ export class Night extends View {
         .child(div().text_size(13).text_color(x.id === this.profile ? t.accent : t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(x)))));
       body.child(label("Profile", v_flex().gap(4).child(pick).when(Boolean(this.menu), (e) => e.child(menu)), prof && !this.menu ? profileLine(prof) : null));
       body.child(label("Ends at", div().w(110).child(box(Input.new(this.until))), prof ? "It never runs longer than " + duration(prof.minutes) + " with this profile." : null));
+      if (p.list?.approved) body.child(tick("ni-list", this.useList, "Work through its Reset List, " + p.list.tasks + (p.list.tasks === 1 ? " task" : " tasks") + ", and nothing else", (_e, cx) => { this.useList = !this.useList; cx.notify(); }));
       body.child(label("Notes for this shift (optional)", box(Textarea.new(this.notes).h(54))));
       body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
       body.child(label("Leave alone (optional)", box(Input.new(this.off))));
@@ -180,7 +187,7 @@ export class Night extends View {
       if (p.dirty) body.child(text("Your project has changes that aren't committed. The night won't include them.", t.blocked));
     }
     if (this.st?.nights?.length) foot.push(btn(t, "ni-last", "Last briefing", (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.brief(this.st.nights[0].dir, cx); }); }));
-    if (p && !p.bad) foot.push(btn(t, "ni-profiles", "Profiles", (_e, cx) => openProfiles(this, cx)));
+    if (p && !p.bad) foot.push(btn(t, "ni-profiles", "Profiles", (_e, cx) => openProfiles(this, cx)), btn(t, "ni-lists", "Reset Lists", (_e, cx) => { cx.spawn(async (cx) => { await openCards(this, cx); }); }));
     foot.push(null, btn(t, "ni-close", "Cancel", close));
     if (p && !p.bad) foot.push(btn(t, "ni-start", "Start", (_e, cx) => this.start(cx), "primary"));
   }

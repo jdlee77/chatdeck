@@ -150,6 +150,17 @@ Try a copy of a project first, for an hour or so.
 
 A **profile** is a named set of choices: how many workers, the longest time, how much of your weekly and 5-hour limits it may use, whether it may read the internet, and notes for every shift. **Overnight** is for a whole night, **After reset** for a few hours, **Light** for one hour with one worker. Press **Profiles** in the Night Shift window to change, copy or add one. Choices you made for a project before there were profiles are kept as a profile with the project's name.
 
+### When you're close to your usage limit
+
+At 80% of your 5-hour limit, a small card asks whether to prepare tasks for later. You can also press **Reset Lists** in the Night Shift window at any time.
+
+1. Check which projects are ticked. If files aren't saved yet, press **Save first**: a shift only sees saved (committed) work.
+2. Press **Tonight**. The project's conversations write at most 5 small tasks. They may ask you to allow one command.
+3. When the list is there, take out what you don't want, put the most important first and answer the questions. Press **Approve**.
+4. Press **Set up the shift**, and then **Start** when you leave. The team works through that list and nothing else.
+
+Nothing runs before you approve and press Start. What wasn't finished stays on the list. When you keep a night, its finished tasks come off. To change when the card appears, open **Profiles**, change **After reset**, and set **Speak up at**. Empty means never.
+
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 
 ### In the morning
@@ -230,6 +241,7 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Coordination:** teams of agents, where a lead hands out the work. You don't need it to start.
 - **Night Shift:** a team that works on one project while you're away. Nothing it does reaches your project until you choose to keep it.
 - **Profile:** a named set of choices for how a shift runs. It fits any project.
+- **Reset List:** small tasks written down before you run out of usage, for a shift to do later.
 - **Morning Briefing:** what a Night Shift tells you when it ends.
 - **Night View:** the dark screen that shows a Night Shift at work.
 - **Skill:** instructions that Claude uses when a task fits.

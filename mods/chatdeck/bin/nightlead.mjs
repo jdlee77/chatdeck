@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { record, events, standing, readJson, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK } from './nightstate.mjs'
+import { record, events, standing, readJson, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK, listId } from './nightstate.mjs'
 import { acceptTask, inspectTask, snapshotTask, catchUp } from './nightrepo.mjs'
 import { nightEnv } from './nightguard.mjs'
 
@@ -37,7 +37,7 @@ export function statusText(s, st, now = Date.now()) {
   if (!st.open.length && (st.stuck || st.finished)) return 'The work is over. End your turn; Chatdeck will ask for the closing report.'
   const l = ['Work ends in ' + mins(s.workUntil - now) + ' minutes. ' + (now >= s.lastBegin ? 'No new tasks may be handed out.' : 'Tasks may be handed out for ' + mins(s.lastBegin - now) + ' more minutes.') + ' Workers stop in ' + mins(s.workerUntil - now) + ' minutes.']
   const free = s.workers - st.open.length
-  if (st.fallback) l.push('Too many tasks were parked in a row: only fallback work now.')
+  if (st.fallback && !s.list) l.push('Too many tasks were parked in a row: only fallback work now.')
   for (const t of st.open) {
     if (t.state === 'working') { l.push('', t.id + ' is being worked on: ' + t.title); continue }
     l.push('', t.id + (t.state === 'reported' ? ' is READY FOR YOUR REVIEW: ' : ' is STUCK and waits for you: ') + t.title)
@@ -92,7 +92,8 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
     if (st.stuck || st.finished) return no(statusText(s, st, now))
     if (now >= s.lastBegin) return no('It is too late in the shift to hand out a task.')
     if (st.open.length >= s.workers) return no('All ' + s.workers + ' workers have a task. Review what is reported, or end your turn and wait.')
-    if (st.fallback && o.work !== 'fallback') return no(PARKS_BEFORE_FALLBACK + ' tasks were parked in a row. Choose fallback work.')
+    if (s.list && (o.work === 'fallback' || !listId(o.source, s.list.tasks))) return no('This shift is only for the person\'s list: ' + s.list.tasks.join(', ') + '. Put the task\'s number first in "source", with "work": "backlog". If all are done or parked, use finish.')
+    if (st.fallback && !s.list && o.work !== 'fallback') return no(PARKS_BEFORE_FALLBACK + ' tasks were parked in a row. Choose fallback work.')
     if (!s.hasTests && !/\b(docs?|documentation|readme|research|tests?|testing|coverage)\b/i.test(o.title + ' ' + o.source)) return no('This project has no tests, so tonight allows only documentation, research and writing tests. Name which of these it is in "source".')
     for (const t of st.open) { const f = overlap(o.files, t.files); if (f) return no(t.id + ' is already changing ' + f + '. Two workers never change the same files at once: choose another task, or wait for it.') }
     const id = 'T' + (st.tasks.length + 1); record(dir, 'assign', { id, ...pick(forms.assign, o) }); return yes(id + ' goes to a worker.\n' + statusText(s, standing(events(dir)), now))

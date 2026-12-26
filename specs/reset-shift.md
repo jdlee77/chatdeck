@@ -2,7 +2,7 @@
 
 When the person is close to their usage limit during the day, Chatdeck offers to write down what could be done next. After the limit
 resets, a small team works through it, behind the same guard as a Night Shift, and the person chooses what to keep. Profiles hold the
-choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phase 1 is built (section 5).
+choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phases 1 and 2 are built (section 5).
 
 Words: Reset Shift, Reset List and Profile are in `CONTEXT.md`. Everything not said here is as in `specs/night-shift.md`.
 
@@ -81,7 +81,15 @@ Each phase is shown working to the person before the next begins.
 
 It is offered to Chatdeck's owner only after the person has used it for a while.
 
-**Built (phase 1):** the rules are in `bin/profiles.mjs`, keeping them in `bin/nightdesk.mjs` (`chatdeck-data/night-shift/profiles.json`), the page in `lib/nightprofiles.js`. A shift gets its limits in its request. When Chatdeck speaks up is kept in each profile (80%) but isn't on the page yet: nothing uses it before phase 2.
+**Built (phase 1):** the rules are in `bin/profiles.mjs`, keeping them in `bin/nightdesk.mjs` (`chatdeck-data/night-shift/profiles.json`), the page in `lib/nightprofiles.js`. A shift gets its limits in its request.
+
+**Built (phase 2):** the list, asking for it and its approval are in `bin/resetlist.mjs`, what the card shows in `bin/resetcard.mjs`, the card and the list page in `lib/nightlists.js`. How it turned out:
+
+- The card has Tonight and Not now. After the reset comes with phase 3, and so does the profile menu in each row, because until then the start form is where a profile is chosen.
+- A shift with a list does no fallback work and leaves `BACKLOG.md` alone. An approval is good for one shift.
+- A task done in a night that waits for review stays on the list, marked, and can't be approved again.
+- When the 5-hour limit is used up, the card says so and offers no list: the conversations couldn't write one.
+- No project has used a profile for a reset yet, so After reset decides for all of them when Chatdeck speaks up.
 
 ## 6. Not in this version
 

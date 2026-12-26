@@ -8,16 +8,16 @@ import { duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, 
 
 export function profileInputs(v) {
   const inp = (placeholder) => InputState.new({ placeholder });
-  v.pf = { name: inp("Name"), minutes: inp("3 h"), week: inp("15"), five: inp("no limit"), notes: TextareaState.new({ placeholder: "For every shift with this profile, e.g. only tests and documentation" }) };
+  v.pf = { name: inp("Name"), minutes: inp("3 h"), week: inp("15"), five: inp("no limit"), speakUp: inp("never"), notes: TextareaState.new({ placeholder: "For every shift with this profile, e.g. only tests and documentation" }) };
 }
 export function openProfiles(v, cx) { v.mode = "profiles"; v.edit = null; v.drop = null; v.msg = null; v.menu = false; cx.notify(); }
 function open(v, p, cx) {
   v.edit = { ...p }; v.drop = null; v.msg = null;
-  v.pf.name.set_value(p.name); v.pf.minutes.set_value(duration(p.minutes)); v.pf.week.set_value(String(p.week)); v.pf.five.set_value(p.five == null ? "" : String(p.five)); v.pf.notes.set_value(p.notes ?? "");
+  v.pf.name.set_value(p.name); v.pf.minutes.set_value(duration(p.minutes)); v.pf.week.set_value(String(p.week)); v.pf.five.set_value(p.five == null ? "" : String(p.five)); v.pf.speakUp.set_value(p.speakUp == null ? "" : String(p.speakUp)); v.pf.notes.set_value(p.notes ?? "");
   cx.notify();
 }
 /** What is on the page, as a profile. */
-export const typed = (v) => ({ ...v.edit, name: v.pf.name.value().trim(), minutes: minutesOf(v.pf.minutes.value()), week: percentOf(v.pf.week.value()), five: percentOf(v.pf.five.value()), notes: v.pf.notes.value().trim() });
+export const typed = (v) => ({ ...v.edit, name: v.pf.name.value().trim(), minutes: minutesOf(v.pf.minutes.value()), week: percentOf(v.pf.week.value()), five: percentOf(v.pf.five.value()), speakUp: percentOf(v.pf.speakUp.value()), notes: v.pf.notes.value().trim() });
 const took = (v, r) => { v.profiles = r.profiles; if (!r.profiles.some((p) => p.id === v.profile)) v.profile = (r.profiles.find((p) => p.id === "overnight") ?? r.profiles[0]).id; };
 
 export function drawProfiles(v, t, body, foot, text) {
@@ -48,6 +48,7 @@ function drawOne(v, t, body, foot) {
   body.child(label("Longest time", box(Input.new(v.pf.minutes), 130), "10 minutes to 8 hours, like 3 h or 45 min."));
   body.child(label("Share of your weekly limit (%)", box(Input.new(v.pf.week), 130), "1 to 50. The shift stops when usage has gone up by this much, your own use included."));
   body.child(label("Share of a 5-hour limit (%)", box(Input.new(v.pf.five), 130), "10 to 100, counted the same way. Empty means no limit: then it waits at a full 5-hour limit and carries on after the reset."));
+  body.child(label("Speak up at (%)", box(Input.new(v.pf.speakUp), 130), "50 to 90. When your 5-hour limit is used this far, Chatdeck offers to prepare a Reset List. Empty means never. For now the After reset profile decides this for every project."));
   const on = v.edit.internet;
   body.child(h_flex().id("np-net").flex_none().gap(9).items_center().h(24).cursor_pointer().on_click((_e, cx) => { v.edit.internet = !on; cx.notify(); }).child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐")).child(div().flex_1().min_w(0).text_size(13).text_color(t.foreground).child("It may search and read the internet")));
   body.child(label("Standing notes (optional)", box(Textarea.new(v.pf.notes).h(54))));

@@ -8,6 +8,7 @@ import { openCopy } from "./copy.js";
 import { openSetup, offerSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
 import { openNight, openNightView, pollNight } from "./night.js";
+import { pollReset } from "./nightlists.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
 import { awPoll, awTick, awTitle } from "./aw.js";
 import { S, setS, currentConvo, viewOf, setView, applyView, toggleRail, railFolded, setRailFolded, canSplit, findNode, iconBtn, ICON, digestFloats } from "./common.js";
@@ -27,6 +28,7 @@ function watch(view, cx) {
   // Night Shift (lib/night.js): the time left in the sidebar, and the Morning Briefing when a shift has ended.
   cx.spawn(async () => { try { await pollNight(true); } catch {} });
   cx.timer.every(5000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollNight(); } catch {} }); });
+  cx.timer.every(5000, (cx) => { cx.spawn(async () => { try { await pollReset(); } catch {} }); }); // also while the window is minimized: that is when a message helps
   // The micro tools (lib/tools.js): read their status files every couple of seconds and publish what changed.
   cx.spawn(async () => { try { await pollTools(); } catch {} });
   cx.timer.every(2000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollTools(); } catch {} }); });
@@ -69,6 +71,7 @@ function watch(view, cx) {
       else if (c.startsWith("open-")) openConvo(c.slice(5));
       else if (c === "setup") openSetup();
       else if (c === "night") openNight();
+      else if (c === "reset-lists") openNight({ cards: true });
       else if (c === "night-view") openNightView();
       else if (c === "skills") openSkills();
       else if (c === "coord") openCoord();

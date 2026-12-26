@@ -12,6 +12,8 @@ import { suggestCommands, recover, WAITING_MAX, runningFile, outcomeFile } from 
 import { FIRST_PROFILES, profileTrouble, cleanProfile, freeName } from './profiles.mjs'
 import { statusText } from './nightlead.mjs'
 import { viewOf } from './nightview.mjs'
+import { askFor, lookList, approve, approvedList, readList, projectOf } from './resetlist.mjs'
+import { look, mayAsk } from './resetcard.mjs'
 import { openShift, allShifts, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 
 const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--show-toplevel']).out.trim()) } catch { return null } }
@@ -60,8 +62,8 @@ export function project(folder, env = process.env) {
   const repo = repoOf(folder); if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
   try { mainBranch(repo) } catch { return { folder, repo, bad: 'This project has no main branch with work on it yet.' } }
   const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, week = weekUsed(env)
-  const profile = profileFor(repo, set, env)
-  return { folder, repo, name: basename(repo), settings: set, profile, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
+  const profile = profileFor(repo, set, env), l = readList(repo, env)
+  return { folder, repo, name: basename(repo), settings: set, list: { tasks: (l.approved?.tasks || l.tasks).length, approved: Boolean(l.approved) }, profile, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
     bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : week != null && week >= 95 ? 'Your weekly usage limit is nearly used up (' + Math.round(week) + '%).' : null }
 }
 /** Minutes until an end time such as "7:00", "07.30" or "7 am"; null when it can't be read. */
@@ -78,6 +80,7 @@ export function request(o, env = process.env) {
   if (readJson(runningFile(env))) return { ok: false, why: 'A Night Shift is already running.' }
   const minutes = minutesTo(o.until); if (minutes == null) return { ok: false, why: 'Write the end time like 7:00.' }
   if (minutes < 10) return { ok: false, why: 'That is less than 10 minutes from now.' }
+  const tasks = o.list ? approvedList(p.repo, env) : null; if (o.list && !tasks) return { ok: false, why: 'The Reset List isn\'t approved. Look at it first.' }
   const list = (v) => (Array.isArray(v) ? v : []).map((x) => String(x).trim()).filter(Boolean), commands = list(o.commands)
   for (const c of commands) { const b = badApproval(c); if (b) return { ok: false, why: '"' + c + '" can\'t be used: ' + b + '.' } }
   const prof = p.profiles.find((x) => x.id === o.profile); if (!prof) return { ok: false, why: 'That profile isn\'t there any more. Choose another one.' }
@@ -85,7 +88,7 @@ export function request(o, env = process.env) {
   const set = { ...p.settings, commands, offered: [...new Set([...(p.settings.offered || FIRST), ...p.suggested])], workers: prof.workers, offLimits: list(o.offLimits), internet: prof.internet, until: String(o.until).trim(), profiles: { ...p.settings.profiles, night: prof.id } }
   delete set.notes // standing notes are in the profile; what is typed in the form is for this night
   const notes = [prof.notes, String(o.notes || '').trim()].filter(Boolean).join('\n\n'), runs = Math.min(minutes, prof.minutes)
-  writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes: runs, notes, workers: prof.workers, internet: prof.internet, week: prof.week, five: prof.five, profile: prof.name }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
+  writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes: runs, notes, workers: prof.workers, internet: prof.internet, week: prof.week, five: prof.five, profile: prof.name, ...(tasks ? { list: tasks } : {}) }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
   return { ok: true, file, repo: p.repo, minutes: runs }
 }
 /** How things stand now. */
@@ -108,6 +111,14 @@ export async function desk(word, o = {}, env = process.env) {
   if (word === 'profiles') return { ok: true, profiles: profiles(env) }
   if (word === 'profile-save') return saveProfile(o.profile, env)
   if (word === 'profile-delete') return deleteProfile(o.id, env)
+  if (word === 'reset-look') return look(o, profiles(env), env)
+  if (word.startsWith('reset-')) { // the project has to be one: a list is kept per project
+    const repo = projectOf(o.repo)?.repo; if (!repo) return { ok: false, why: 'That isn\'t a git project.' }
+    if (word === 'reset-list') return { ok: true, list: lookList(repo, env) }
+    if (word === 'reset-ask') return { ok: true, send: askFor(repo, o.who || [], env) }
+    if (word === 'reset-approve') { const r = approve(repo, o, env); return { ...r, list: lookList(repo, env) } }
+    if (word === 'reset-may') return mayAsk(repo, o.yes === true, env)
+  }
   if (word === 'project') return project(o.folder, env)
   if (word === 'request') return request(o, env)
   if (word === 'night') return night(o.dir, env)

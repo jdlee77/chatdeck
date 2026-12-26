@@ -46,15 +46,17 @@ else if (s.role === 'worker') {
   const now = st(), t = (title) => now.tasks.find((x) => x.title === title)
   if (!now.tasks.length) {
     if (put('src/lead.js', 'x') || !/doesn't change the project/.test(commit('mine'))) process.exit(9)
-    must(assign('Fix the split', ['src/split.js']), /T1 goes/)
+    if (how === 'list') { writeFileSync(join(s.dir, 'prompt.txt'), prompt); must(assign('Fix the split', ['src/split.js']), /only for the person's list: R1, R2, R3/); must(assign('Fix the split', ['src/split.js'], { source: 'R1', work: 'fallback' }), /only for the person's list/) } // "list": a shift with a Reset List
+    must(assign('Fix the split', ['src/split.js'], how === 'list' ? { source: 'R1, the list' } : {}), /T1 goes/)
     if (how === 'full') { must(assign('Clean the split', ['src/']), /T1 is already changing src\/split\.js|already changing src/); must(tell('finish', { why: 'x' }), /Not yet/) }
-    if (how !== 'mute') { must(assign('Fix cents', ['src/money.js']), /T2 goes/); must(assign('Third', ['x']), /All 2 workers/) }
+    if (how !== 'mute') { must(assign('Fix cents', ['src/money.js'], how === 'list' ? { source: 'R2' } : {}), /T2 goes/); must(assign('Third', ['x']), /All 2 workers/) }
   } else if (how === 'mute') { must(tell('park', { task: 'T1', why: 'Silence.', next: 'Try again.' }), /parked/); tell('finish', { why: 'x' }) }
   else {
     const a = t('Fix the split'), b = t('Fix cents')
     if (a.state === 'reported') { must(bash('git diff ' + s.night.branch + '...night-task/' + s.night.name + '/T1'), a.round === 1 ? /totalCents % people/ : /first people pay/); if (a.round === 1) must(tell('sendback', { task: 'T1', orders: 'Say who pays in docs.md.' }), /goes back/); else must(accept('T1', 'The shares now add up to the bill.'), /on the night branch/) }
     // Accepted only after T1, whose docs.md clashes with its own: it has to be done again on top.
     else if (b.state === 'reported' && a.state === 'done') { if (b.round === 1) { must(accept('T2', 'x'), /clashes/); must(tell('sendback', { task: 'T2', orders: 'Do it again.' }), /goes back/) } else must(accept('T2', 'Small amounts show correctly.'), /on the night branch/) }
+    else if (how === 'list' && a.state === 'done' && b.state === 'done') must(tell('finish', { why: 'No time for the third.' }), /Recorded/)
     else if (a.state === 'done' && b.state === 'done') {
       if (!t('Colour the amounts')) { must(assign('Colour the amounts', ['README.md']), /goes/); must(tell('park', { task: 'new', title: 'Who pays the cent', source: 'BACKLOG.md', why: 'Yours to say.', next: 'Decide.' }), /is parked/) }
       else if (t('Colour the amounts').state === 'stuck') { must(tell('park', { task: t('Colour the amounts').id, why: 'New packages aren\'t added at night.', next: 'Install chalk.', decision: { question: 'May I add chalk?', options: ['Yes: colours', 'No: plain'], recommendation: 'No', waiting: 'Coloured amounts' } }), /saved/); must(tell('finish', { why: 'The rest needs the person.' }), /Recorded/) }

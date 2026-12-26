@@ -16,6 +16,7 @@ import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshot
 import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed, weekOf, fiveOf, weekWatch } from './nightstate.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
 import { LIMITS } from './profiles.mjs'
+import { approvedList, spend } from './resetlist.mjs'
 import { FORMS, WORKER_FORMS, statusText } from './nightlead.mjs'
 
 export const MAX_HOURS = 8, WAITING_MAX = 3, WORKERS_MAX = 4
@@ -102,15 +103,15 @@ THE LOOP
 2. Keep every worker busy: assign the best tasks there are, in backlog order. Only tasks that don't change the same files can run at once. A worker sees nothing but your plan, so write down what it needs, including the project's conventions. One clear task each, small enough to review.
 3. When nothing waits for you, end your turn. Chatdeck wakes you when a worker reports or gets stuck. Never wait or poll.
 4. Review as a careful senior engineer: read the whole diff. Does it do what was asked, and only that? Is it correct at the edges? Do the tests prove it? Would the person be surprised? Then accept it, send it back with exact orders, or park it. Chatdeck has already run the project's checks on a reported change, and runs them again on the merged result when you accept.
-5. When the backlog is done or parked, hand out fallback work. When nothing useful is left, finish. Don't make busywork.
+${s.list ? '5. When every task on the list is done or parked, finish. Nothing else is worked on: the person approved this list and only this list.' : '5. When the backlog is done or parked, hand out fallback work. When nothing useful is left, finish. Don\'t make busywork.'}
 
 DECIDING. Small, easily undone choices: make them, and log each one that matters with decision. A worker's own choices are logged when you accept. Anything that changes what the product does in a way the person hasn't asked for, or needs their judgement, is theirs: park it with a decision. Tasks the guard forbids are parked too, so the person hears about them.
 If a task fails twice for the same reason, park it.
 
-THE BACKLOG${tasks.from ? ' (' + tasks.from + ')' : ''}
+${s.list ? 'THE LIST, approved by the person, in their order. It is the whole backlog. In "source", name the task\'s number, such as "' + s.list.tasks[0] + '"' : 'THE BACKLOG' + (tasks.from ? ' (' + tasks.from + ')' : '')}
 ${tasks.text.trim() || 'There is none.'}
 
-FALLBACK WORK, when the backlog is done or blocked, in this order: failing or flaky tests; missing tests on important code; small bugs and TODOs; documentation; lint and type errors; research written to a file in docs.
+${s.list ? 'There is no fallback work in this shift.' : 'FALLBACK WORK, when the backlog is done or blocked, in this order: failing or flaky tests; missing tests on important code; small bugs and TODOs; documentation; lint and type errors; research written to a file in docs.'}
 
 ${checksText(s, start)}
 Begin with status.`
@@ -175,7 +176,7 @@ export function recover(env = process.env) {
 }
 
 // ---- the shift ----
-/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), model, workerModel, keep, env, claude, say, now } */
+/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), list (the approved Reset List: { id, tasks, text }), model, workerModel, keep, env, claude, say, now } */
 export async function shift(o) {
   const env = o.env || process.env, say = o.say || console.log, claude = o.claude || ['claude'], stop = (m) => { throw new CannotStart(m) }
   const old = recover(env); if (old) say('The last shift was cut short. Its briefing: ' + old.briefing + '\n')
@@ -192,6 +193,7 @@ export async function shift(o) {
   for (const c of set.commands) { const b = badApproval(c); if (b) stop('"' + c + '" can\'t be approved: ' + b + '.') }
   const waiting = waitingNights(repo); if (waiting.length >= WAITING_MAX) stop(WAITING_MAX + ' nights on this project still wait for your review: ' + waiting.join(', ') + '. Keep or delete one first.')
   const nearlyUp = (p) => { if (p >= 95) stop('Your weekly usage limit is nearly used up (' + Math.round(p) + '%).') }; nearlyUp(weekUsed(env))
+  if (o.list && approvedList(repo, env)?.text !== o.list.text) stop('The Reset List isn\'t approved, or it changed since. Look at it again.')
   writeJson(join(home, 'settings.json'), set)
 
   const warnings = []
@@ -206,7 +208,7 @@ export async function shift(o) {
     say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, MAX_HOURS * 60) + ' minutes, with ' + n(set.workers, 'worker') + '.')
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
-    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, profile: o.profile || null, warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
+    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (o.profile ? ' Profile: ' + o.profile + '.' : '') + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
@@ -240,7 +242,8 @@ export async function shift(o) {
     const before = await runChecks(set.commands, night.worktree, nightEnv(env, empty, set.keep), s.checkMs); record(dir, 'checks', { when: 'start', results: before })
     if (before.some((x) => !x.ok)) { s.warnings.push('Some tests already failed before the shift started.'); writeJson(file, s) }
     say('  Tests and checks: ' + (before.map((x) => x.line + ' ' + (x.ok ? 'passes' : 'fails' + (x.failed ? ' (' + x.failed + ')' : ''))).join(', ') || 'none') + '.')
-    const tasks = tasksFor(repo, night, env); o.begun?.(dir); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.' + (use.now() ? ' Weekly usage: ' + Math.round(use.now().p) + '%, and it stops after ' + cap.week + '% more.' : '') + '\n')
+    const tasks = o.list ? { from: 'the Reset List', text: o.list.text } : tasksFor(repo, night, env); if (o.list) spend(repo, env)
+    o.begun?.(dir); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.' + (use.now() ? ' Weekly usage: ' + Math.round(use.now().p) + '%, and it stops after ' + cap.week + '% more.' : '') + '\n')
 
     // Work.
     const session = randomUUID(), model = ['--model', o.model || 'opus'], workerModel = ['--model', o.workerModel || 'sonnet'], stopFile = join(dir, 'stop'), now2 = () => standing(events(dir))

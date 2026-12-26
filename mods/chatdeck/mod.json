@@ -46,6 +46,11 @@
       "words": "overnight unattended briefing morning"
     },
     {
+      "title": "Reset Lists",
+      "command": "chatdeck.reset-lists",
+      "words": "usage limit tasks later tonight night shift"
+    },
+    {
       "title": "Night View",
       "command": "chatdeck.night-view",
       "words": "night shift agents at work dim watch"
