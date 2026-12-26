@@ -4,6 +4,9 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **Copy code from every window.** Each code block in a reply has a Copy button, and so do whole replies and opened tool steps (the command, the file written, the output). A Copy button beside Chat / Split / Terminal, and above a member's chat in Coordination, lists the recent code blocks, the last reply, the whole conversation and the terminal's text, so it works from a terminal too. Text the chat shows cut ("…") is copied in full.
+- Fixed: the tools row was read once and then never refreshed (`onScreen` was not imported in `lib/top.js`).
+
 ## 0.1.24 (2026-12-19)
 
 Everything installed since 0.1.23: the team board, questions, the watchdog and the Dashboard work listed below. Company branding is removed from Artifact pages and the skill set; Artifact publishing now needs only the "left out:" line.

@@ -5,6 +5,7 @@ A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations re
 - **Sidebar:** your spaces and conversations, including ended ones, which you can resume, rename, archive or delete from the right-click menu.
 - **Views:** Chat, Split (chat beside the terminal) or Terminal.
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
+- **Copy:** a button on every code block, reply and tool step, and one for the terminal's text.
 - **Status bar:** model, context and usage limits.
 - **Coordination:** teams of agents (a lead plus workers), with a "While you were away" digest. Members work from a shared task board, the lead collects questions only you can answer, and a watchdog keeps the team moving through idle stretches and usage limits.
 
@@ -89,6 +90,14 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Then follow steps 4–6 above.
+
+## Copying code and text
+
+- **In the chat:** each code block has its own **Copy**, and **Copy reply** under a reply copies all of it. An opened step has **Copy command** (or **Copy file**, **Copy new text**) and **Copy output**.
+- **From anywhere:** **Copy** beside Chat / Split / Terminal lists the recent code blocks, the last reply, the whole conversation and the terminal's text. It is in the command palette too, and above a member's chat in Coordination.
+- **Part of a terminal:** hold Shift and drag.
+
+Long text the chat cuts short is copied in full.
 
 ## Micro tools
 
