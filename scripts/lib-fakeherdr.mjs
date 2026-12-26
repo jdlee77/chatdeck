@@ -42,9 +42,11 @@ export function useFakeHc(dir) {
   const add = { PATH: fakeBin + ':' + process.env.PATH, FAKE_HERDR_STATE: join(dir, 'herdr-state.json'), FAKE_HERDR_LOG: join(dir, 'hc-calls.log') }
   Object.assign(process.env, add); return add
 }
-export function makeWorld({ team = 'chatdeck', members = [] } = {}) {
+/** Where a test puts a project the read-only rule must protect: on Linux not in /tmp, where that rule allows writing on purpose. */
+export const OUTSIDE_TEMP = process.platform === 'linux' ? '/var/tmp' : tmpdir()
+export function makeWorld({ team = 'chatdeck', members = [], under = tmpdir() } = {}) {
   for (const k of Object.keys(process.env)) if (/^(CHATDECK|HC|HERDR)_/.test(k)) delete process.env[k]
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'resume-')))
+  const home = realpathSync(mkdtempSync(join(under, 'resume-')))
   const app = join(home, '.config', 'herdr-app')
   if (resolve(app) === REAL_APP) throw new Error('refusing to run against the real Chatdeck folder')
   // Modules imported after this (dynamically) read HOME from the environment: they must see the temp folder, never the real one.

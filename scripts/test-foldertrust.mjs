@@ -72,7 +72,8 @@ await t('T141 a worktree must be real: .git a file whose gitdir is <repo>/.git/w
   const rel = join(base, 'r7', '.claude', 'worktrees', 'f'); mkdirSync(rel, { recursive: true }); mkdirSync(join(base, 'r7', '.git', 'worktrees', 'f'), { recursive: true }); writeFileSync(join(rel, '.git'), 'gitdir: ../../../.git/worktrees/f\n'); assert.equal(F.isMemberWorktree(realpathSync(rel)), true, 'a relative gitdir resolves too')
 })
 await t('T141 scratch roots are Claude\'s own area and the process temp folder, not all of /tmp or /var/folders', () => {
-  const roots = F.scratchRoots(); assert.ok(roots.includes(tmpdir())); assert.ok(!roots.includes('/tmp') && !roots.includes('/private/tmp') && !roots.includes('/var/folders')); if (process.getuid) assert.ok(roots.includes('/private/tmp/claude-' + process.getuid()))
+  const roots = F.scratchRoots(); assert.ok(roots.includes(tmpdir())); const others = roots.filter((r) => r !== tmpdir()); assert.ok(!others.includes('/tmp') && !others.includes('/private/tmp') && !others.includes('/var/folders')); // on Linux the process temp folder is /tmp itself
+  if (process.getuid) assert.ok(roots.includes('/private/tmp/claude-' + process.getuid()))
   write(); const o = { ...opts }; delete o.tmpRoots; const vt = mkdtempSync('/var/tmp/ft-out-'), outside = mk(join(vt, 'clone')); origins[outside] = 'https://github.com/tdl338/x.git'
   assert.equal(F.madeByChatdeck(outside, { owners: ['tdl338'], originOf: o.originOf }), null, 'a clone outside the scratch areas'); rm2(vt, { recursive: true, force: true })
 })

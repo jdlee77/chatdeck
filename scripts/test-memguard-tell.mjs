@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+if (process.platform !== 'darwin') { console.log('memguard-tell: skipped, memguard.py needs macOS'); process.exit(0) }
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let n = 0
 const SID = '11111111-2222-3333-4444-555555555555'

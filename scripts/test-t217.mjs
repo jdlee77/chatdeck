@@ -8,10 +8,10 @@ import { readFileSync, writeFileSync, mkdirSync, symlinkSync, existsSync, mkdtem
 import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { makeWorld, makeRepo, BIN } from './lib-fakeherdr.mjs'
+import { makeWorld, makeRepo, BIN, OUTSIDE_TEMP } from './lib-fakeherdr.mjs'
 let passed = 0
 const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
-const w = makeWorld()
+const w = makeWorld({ under: OUTSIDE_TEMP }); process.on('exit', () => rmSync(w.home, { recursive: true, force: true }))
 if (!existsSync(join(w.app, 'mods', 'chatdeck', 'bin', 'team.mjs'))) { mkdirSync(join(w.app, 'mods'), { recursive: true }); symlinkSync(join(BIN, '..'), join(w.app, 'mods', 'chatdeck')) }
 const G = await import(join(BIN, 'taskgate.mjs'))
 const R = await import(join(BIN, 'gaterules.mjs'))
