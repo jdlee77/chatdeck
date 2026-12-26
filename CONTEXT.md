@@ -42,6 +42,14 @@ _Avoid_: Purge, prune, auto-archive
 A stretch of unattended work on one project by a team, with a set start and end, whose results wait for the person to review.
 _Avoid_: Overnight run, batch, autopilot
 
+**Reset Shift**:
+A short Night Shift that starts when the person's usage limit resets and works through a Reset List, at any time of day.
+_Avoid_: Day shift, catch-up run, auto-resume
+
+**Reset List**:
+Tasks written down before the usage limit is reached and approved by the person, for a Reset Shift to work through.
+_Avoid_: Backlog (the project's own standing list), queue, to-do list
+
 **Night Shift Lead**:
 The lead of the team during a Night Shift. It alone may park a task.
 _Avoid_: Manager, supervisor
