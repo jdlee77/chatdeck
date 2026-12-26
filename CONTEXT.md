@@ -90,6 +90,20 @@ _Avoid_: Briefing, summary
 The running record of choices agents made by themselves, with the reasons and how to reverse each one.
 _Avoid_: Shift log
 
+### Reports
+
+**Report**:
+The page with what Claude used and what came of it, by week and by project. It covers all of Chatdeck, not one shift.
+_Avoid_: Dashboard (a page of its own), briefing, stats
+
+**Weekly Budget**:
+The share of the weekly usage limit the person wants a project to stay within. It warns; it never stops work.
+_Avoid_: Cap or limit (what a Profile sets, which does stop a shift), cost, spend
+
+**Kept task**:
+A Night Shift task whose work the person took into the project and hasn't taken out again.
+_Avoid_: Done (finished, but not yet chosen), accepted
+
 ### Skills
 
 **Skill**:

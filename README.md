@@ -6,6 +6,7 @@ A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations re
 - **Views:** Chat, Split (chat beside the terminal) or Terminal.
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
 - **Night Shift:** a team works on one project while you're away and leaves you a briefing. You choose what to keep.
+- **Reports:** what Claude used per week and project, whether Night Shift was worth it, and a budget per project.
 - **Copy:** a button on every code block, reply and tool step, and one for the terminal's text.
 - **Status bar:** model, context and usage limits.
 - **Coordination:** teams of agents (a lead plus workers), with a "While you were away" digest. Members work from a shared task board, the lead collects questions only you can answer, and a watchdog keeps the team moving through idle stretches and usage limits.

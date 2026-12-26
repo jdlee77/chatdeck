@@ -9,6 +9,7 @@ import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./h
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
+import { openReport } from "./report.js";
 import { openNight, openNightView } from "./night.js";
 
 const ROW = 44;
@@ -43,6 +44,8 @@ export class Rail extends View {
   }
 
   checkUpdate(cx) {
+    // Reports: Claude Code deletes old conversation files, so the counts are kept once a day (report.mjs decides whether it's time).
+    exec("node", [BIN() + "/report.mjs", "collect"], { timeout: 900000 })?.catch?.(() => {});
     cx.spawn(async (cx) => {
       try { this.upd = JSON.parse((await exec("node", [BIN() + "/update.mjs", "check"])).stdout || "null"); } catch { this.upd = null; }
       cx.notify();
@@ -363,6 +366,11 @@ export class Rail extends View {
         .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
         .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
+      .child(h_flex().id("report-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .tooltip("What Claude used by week and project, and what came of it.")
+        .on_click(() => openReport())
+        .child(svg(ICON("report")).size(15).flex_none().text_color(t.muted))
+        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Reports")))
       .child(h_flex().id("skills-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click(() => openSkills())
         .child(svg(ICON("skills")).size(15).flex_none().text_color(t.muted))

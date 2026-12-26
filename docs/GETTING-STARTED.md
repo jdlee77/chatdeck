@@ -130,6 +130,16 @@ Click **Skills** at the bottom of the sidebar:
 
 A change counts from your next new conversation. While a Night Shift runs, you can look but not change anything.
 
+## See what it costs and what it brings
+
+Click **Reports** at the bottom of the sidebar. The first time, counting can take a minute or two.
+
+1. **Look at a week.** Click a bar to see that week, or **All weeks**. The dollar value is what the same use would cost without a subscription; you don't pay it.
+2. **Was Night Shift worth it?** You see what each task you kept really cost, with the work that came to nothing counted in. Click a shift to open its briefing.
+3. **Set a budget.** For each project, choose how much of your weekly limit it may use. The page warns you when it goes over. It doesn't stop anything.
+
+A project's share is an estimate: use in the Claude app or on another computer can't be told apart.
+
 ## Let a team work while you're away
 
 **Night Shift** gives one project to a small team for a few hours: a lead who plans and checks, and one to four workers. They work on a separate copy. Nothing reaches your project until you choose to keep it.
