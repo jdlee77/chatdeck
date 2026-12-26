@@ -11,6 +11,13 @@ details | enable | disable | update | uninstall`, with `--json` where there is o
 - **Installed (first):** each plugin with on/off, Update and Remove, and one plain line on its cost ("Adds a little to every
   conversation"; the number of tokens on hover). Below it, single skills already in the skills folder, Chatdeck's own four
   included: shown only, without buttons.
+- **Twice:** a plugin can also come from the person's Claude account. Claude Code uses one copy, theirs first. The other is shown as "Not
+  used". Switching off or removing the first one brings the account's copy in, and the window says so.
+- **By where it comes from:** the person's own: everything. From their Claude account: on/off only. Set by an organization, or for one
+  project only: shown, no buttons.
+- **What's inside** is about the installed version. `claude plugin details <id>` describes the newest one on the list, so the installed folder is read too
+  (`--plugin-dir`); if the versions differ, the higher number of programs and connections is shown.
+- **Update** says so when the new version starts more by itself, or connects to more, than the old one.
 - **Suggested:** Matt Pocock's skills, `frontend-design`, `skill-creator`. Read before they are suggested; one that is installed leaves this list.
 - **Search:** the official list only (`claude-plugins-official`). A result shows the name, the description, where it comes from, and
   how many people installed it when the list says so (311 of 7,672 did on 2026-12-26). Other places: PowerShell, as today.
@@ -40,7 +47,7 @@ plugin's hooks do run. Checked 2026-12-26 with a harmless test plugin: under the
 ## Phases
 
 1. **Plugins off at night** (built), with a test that a plugin's program doesn't run. Before the full rehearsal night.
-2. **Installed:** the row and window with on/off, Update and Remove.
+2. **Installed** (built): the row and window with on/off, Update and Remove.
 3. **Suggested and Search:** install switched off, look inside, Turn on or Remove.
 
 ## Not in this version

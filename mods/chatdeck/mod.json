@@ -51,6 +51,11 @@
       "words": "night shift agents at work dim watch"
     },
     {
+      "title": "Skills",
+      "command": "chatdeck.skills",
+      "words": "plugins skills add-ons install remove"
+    },
+    {
       "title": "Dashboard",
       "command": "chatdeck.dashboard",
       "words": "overview teams health map rollup"

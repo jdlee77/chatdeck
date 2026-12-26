@@ -8,6 +8,7 @@ import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, con
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
 import { openNight, openNightView } from "./night.js";
 
 const ROW = 44;
@@ -362,6 +363,10 @@ export class Rail extends View {
         .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
         .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
+      .child(h_flex().id("skills-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .on_click(() => openSkills())
+        .child(svg(ICON("skills")).size(15).flex_none().text_color(t.muted))
+        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Skills")))
       .child(h_flex().id("settings").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click(() => run("app.settings"))
         .child(svg(ICON("settings")).size(15).flex_none().text_color(t.muted))

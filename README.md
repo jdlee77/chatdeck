@@ -134,6 +134,8 @@ None of these deletes anything, and search still finds everything.
 claude plugin install mattpocock-skills@claude-plugins-official
 ```
 
+To see what you have, click **Skills** at the bottom of the sidebar: turn a plugin on or off, update it or remove it.
+
 ## Micro tools
 
 A row under the title shows small tools that watch something, one chip each; a chip opens its card, and **Go to hub** opens a page of

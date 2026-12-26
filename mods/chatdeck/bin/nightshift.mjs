@@ -36,7 +36,7 @@ export function times(now, minutes) {
 }
 
 // ---- Claude Code ----
-const quoted = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
+export const quoted = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
 /** The plugins that are installed, for a night to switch off; null when Claude Code can't say. */
 function plugins(claude, cwd, env) { const r = spawnSync(quoted(claude[0]), [...claude.slice(1), 'plugin', 'list', '--json'].map(quoted), { cwd, env, shell: WIN, input: '', encoding: 'utf8', timeout: 60000, windowsHide: true, maxBuffer: 1 << 26 }); return r.status === 0 ? pluginIds(r.stdout) : null }
 /** One run of Claude Code without a window. The words go in through stdin. { code, text, limited: ms|null } */
