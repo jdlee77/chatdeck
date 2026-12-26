@@ -50,6 +50,10 @@ _Avoid_: Day shift, catch-up run, auto-resume
 Tasks written down before the usage limit is reached and approved by the person, for a Reset Shift to work through.
 _Avoid_: Backlog (the project's own standing list), queue, to-do list
 
+**Profile**:
+A named set of choices for how a shift runs, such as how much of the usage limit it may use, that fits any project.
+_Avoid_: Preset, template, project settings (what belongs to one project only)
+
 **Night Shift Lead**:
 The lead of the team during a Night Shift. It alone may park a task.
 _Avoid_: Manager, supervisor
