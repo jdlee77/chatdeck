@@ -1,4 +1,4 @@
-// The click-through setup (part "setup"): asks which system you're on (the words of every later step follow that, bin/systems.mjs), checks what's
+// The click-through setup (part "setup"): detects which system you're on and lets you correct it (the words of every later step follow that, bin/systems.mjs), checks what's
 // installed, connects the keys and the status bar, says how to keep the computer awake for Night Shift, starts a first conversation.
 // The changes are made by bin/setup.mjs, one per button. It opens by itself once, when something is missing; a row at the bottom of the
 // sidebar stays until the steps are done or you press Finish ("setupLeft"). It is in the palette too.
@@ -41,7 +41,7 @@ export async function offerSetup() {
 export class Setup extends View {
   init(_p, cx) {
     this.p = props() ?? {};
-    this.at = 0; this.os = null; this.st = undefined; this.busy = true; this.msg = null;
+    this.at = 0; this.os = null; this.pick = false; this.st = undefined; this.busy = true; this.msg = null;
     if (!checking()) setS("setupSeen", true);
     cx?.spawn(async (cx) => { await this.check(); cx.notify(); });
   }
@@ -57,9 +57,9 @@ export class Setup extends View {
       cx.notify();
     });
   }
-  // The computer Chatdeck runs on, and the system chosen in the first step, which decides the words.
+  // The computer Chatdeck runs on, and the system the words are for: that one, unless another was picked in the first step (for this opening only).
   here() { return systemOf(this.st?.system ?? win()?.platform); }
-  system() { const o = this.os ?? S("setupOs", null); return SYSTEMS[o] ? o : this.here(); }
+  system() { return SYSTEMS[this.os] ? this.os : this.here(); }
   go(n, cx) { this.at = Math.max(0, Math.min(STEPS.length - 1, n)); this.msg = null; cx.notify(); }
   begin(cx) {
     cx.spawn(async (cx) => {
@@ -87,13 +87,19 @@ export class Setup extends View {
     const body = v_flex().id("su-body").flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(10);
     let title = "", action = null;
     if (step === "os") {
-      title = "Which system are you on?";
-      body.child(text("The next steps show what fits it."));
-      for (const [id, x] of Object.entries(SYSTEMS)) { const on = id === os; body.child(h_flex().id("su-os-" + id).px(12).py(10).gap(10).items_center().rounded(8).border(1).border_color(on ? t.accent : t.border).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { this.os = id; setS("setupOs", id); cx.notify(); })
-        .child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "●" : "○"))
-        .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(x.about)))
-        .when(id === this.here(), (e) => e.child(div().flex_none().text_size(12).text_color(t.dim).child("This computer")))); }
-      if (!here) body.child(text("Chatdeck is running on " + SYSTEMS[this.here()].name + ". You'll see the instructions for " + sys.name + ", but the buttons change this computer."));
+      const card = (id, mark, note, click) => { const x = SYSTEMS[id]; return h_flex().id("su-os-" + id).px(12).py(10).gap(10).items_center().rounded(8).border(1).border_color(id === os ? t.accent : t.border)
+        .when(Boolean(click), (e) => e.cursor_pointer().hover((h) => h.bg(t.hover)).on_click(click))
+        .child(div().w(16).flex_none().text_size(13).text_color(id === os ? t.accent : t.dim).child(mark))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(note))); };
+      if (this.pick) {
+        title = "Choose your system";
+        for (const id of Object.keys(SYSTEMS)) body.child(card(id, id === os ? "●" : "○", id === this.here() ? "Detected on this computer" : SYSTEMS[id].about, (_e, cx) => { this.os = id; this.pick = false; cx.notify(); }));
+      } else {
+        title = "Setting up for " + sys.name;
+        body.child(card(os, "✓", here ? "Detected on this computer" : "Your choice")).child(text("The next steps are written for " + sys.name + ". Is that right?"));
+        if (!here) body.child(text("Chatdeck itself is running on " + SYSTEMS[this.here()].name + ", so the buttons in the next steps change this computer."));
+        body.child(h_flex().child(btn(t, "su-os-change", "Choose another system", (_e, cx) => { this.pick = true; cx.notify(); })));
+      }
     } else if (step === "check") {
       title = "Check what's installed";
       if (this.busy) body.child(text("Checking…"));
@@ -120,7 +126,8 @@ export class Setup extends View {
       const rows = here ? powerRows(s?.power) : [], can = here && (!sys.open.gnome || s?.gnome);
       for (const [ok, name, note] of rows) body.child(row(ok, name, note));
       for (const x of sys.awake) body.child(text(x));
-      body.child(text("On a laptop, keep the lid open and the charger in. Turn the screen off by waiting, not with the power button: that can put the computer to sleep."));
+      body.child(text("On a laptop, keep the lid open and the charger in. Turn the screen off by waiting, not with the power button: that can put the computer to sleep."))
+        .child(text("In a virtual machine, set this on the computer that runs it as well. If that one sleeps, the shift stops too."));
       if (rows.length && !this.busy) body.child(h_flex().child(btn(t, "su-power-again", "Check again", (_e, cx) => { this.busy = true; cx.notify(); cx.spawn(async (cx) => { await this.check(); cx.notify(); }); })));
       if (can && (!rows.length || rows.some((r) => !r[0]))) action = btn(t, "su-power", sys.open.label, () => { exec(...sys.open.run).catch(() => {}); }, "primary");
       body.child(text("You only need this if you use Night Shift."));
@@ -146,7 +153,7 @@ export class Setup extends View {
         .when(this.at > 0, (e) => e.child(btn(t, "su-back", "Back", (_e, cx) => this.go(this.at - 1, cx))))
         .child(div().flex_1())
         .child(btn(t, "su-close", last ? "Finish" : "Close", () => { if (last) setS("setupLeft", false); closeOverlay(this.p.overlay); }))
-        .when(!last, (e) => e.child(btn(t, "su-next", action ? "Skip" : "Next", (_e, cx) => this.go(this.at + 1, cx), forward ? "primary" : "plain")))
+        .when(!last, (e) => e.child(btn(t, "su-next", action ? "Skip" : step === "os" && !this.pick ? "Yes, continue" : "Next", (_e, cx) => this.go(this.at + 1, cx), forward ? "primary" : "plain")))
         .when(Boolean(action) && !this.busy, (e) => e.child(action)));
   }
 }

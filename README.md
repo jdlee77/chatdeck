@@ -55,7 +55,7 @@ git clone https://github.com/jdlee77/chatdeck ~/chatdeck
 sh ~/chatdeck/install.sh
 ```
 
-Then switch to the layout with **ctrl-shift-l** (Mac: **cmd-shift-l**). A setup opens, asks which system you're on, and does the rest. The installers never overwrite existing files.
+Then switch to the layout with **ctrl-shift-l** (Mac: **cmd-shift-l**). A setup opens, detects your system, and walks you through the rest. The installers never overwrite existing files.
 
 <details>
 <summary>By hand instead</summary>
@@ -142,7 +142,7 @@ Do this once before your first Night Shift. When the monitor is off the team kee
 | Mac | **System Settings > Lock Screen** | **Battery > Options** (MacBook) or **Energy**: prevent automatic sleeping when the display is off |
 | Linux (GNOME) | **Settings > Power**: Screen Blank | The same page: Automatic Suspend off for Plugged In |
 
-On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Set up Chatdeck** (in the command palette, type "set up") shows the same for your system, reads what it is set to now, and opens the settings.
+In a virtual machine, keep the computer that runs it awake as well. On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Set up Chatdeck** (in the command palette, type "set up") shows the same for your system, reads what it is set to now, and opens the settings.
 
 ## Copying code and text
 

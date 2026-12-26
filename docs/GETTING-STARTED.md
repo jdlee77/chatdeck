@@ -211,9 +211,9 @@ In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashbo
 
 ## Follow the setup
 
-From here on, everything happens in Chatdeck. The setup opens by itself, and its first question decides which instructions you see:
+From here on, everything happens in Chatdeck. The setup opens by itself, and it already knows which system you're on:
 
-1. **Which system are you on?** Yours is already chosen. Press **Next**.
+1. **Confirm your system.** Chatdeck detects it, and the later steps show only its instructions. Press **Yes, continue**. If it's wrong, press **Choose another system**.
 2. **Check what's installed.** For anything missing, it shows the command for your system with a **Copy** button.
 3. **Connect Chatdeck.** One button adds the keys and connects the status bar, and keeps a copy of each file it changes. If you already have a status line in Claude Code, yours stays unless you choose **Replace it**.
 4. **Keep the computer awake.** Only for Night Shift. It shows what your computer is set to now, where it can read that, and opens the right settings. It changes nothing itself.
@@ -303,6 +303,8 @@ These are two different things. When the **monitor** is off, the team keeps work
 3. Turn **Automatic Suspend** off for **Plugged In**.
 
 **Check it:** open the command palette, type "set up", and go to step 4. **Sleep** and **Screen** should each have a ✓. On Linux it can only read this in GNOME.
+
+**In a virtual machine,** follow the steps for the system inside it, and also keep the computer that runs it awake: if that one sleeps, the shift stops too.
 
 **On a laptop,** keep the charger in and the lid open: closing the lid normally puts it to sleep. On Windows you can change that under **Control Panel > Power Options > Choose what closing the lid does**: set **Plugged in** to **Do nothing**.
 

@@ -61,9 +61,12 @@ await t('the button each step shows', () => {
   assert.equal(shows(2, { ...ready, keys: open }), 'su-connect'); assert.equal(shows(2, { ...ready, bar: 'none' }), 'su-connect'); assert.equal(shows(2, ready), ''); assert.equal(shows(2, { ...ready, keys: { error: 'x' } }), ''); assert.equal(shows(2, { ...ready, bar: 'other', command: 'c' }), 'su-replace'); assert.equal(shows(2, { ...ready, keys: open, bar: 'other', command: 'c' }), 'su-connect,su-replace')
   assert.equal(shows(4, ready), 'su-start'); assert.equal(shows(2, null, { busy: true }), '')
 })
-await t('the first question: this computer is chosen already, and the answer decides the words that follow', () => {
-  host(); let x = at(0, ready); assert.match(ui.texts(x.tree).out.join('\n'), /Which system are you on\?[\s\S]*●\nWindows[\s\S]*This computer[\s\S]*○\nMac[\s\S]*○\nLinux/)
-  ui.calls(ui.find(x.tree, 'su-os-darwin'), 'on_click')[0][0]({}, cx); assert.equal(shared['chatdeck.setupOs'], 'darwin'); assert.match(ui.texts(x.v.render()).out.join('\n'), /running on Windows[\s\S]*instructions for Mac/)
+await t('the system is detected, can be corrected, and decides the words that follow', () => {
+  const say = (v) => ui.texts(v.render()).out.join('\n'), press = (v, id) => ui.calls(ui.find(v.render(), id), 'on_click')[0][0]({}, cx)
+  for (const [platform, name] of [['windows', 'Windows'], ['macos', 'Mac'], ['linux', 'Linux']]) { host({ window: () => ({ platform }) }); assert.match(say(at(0, undefined, { busy: true }).v), new RegExp('Setting up for ' + name + '[\\s\\S]*Detected on this computer[\\s\\S]*Yes, continue')) }
+  host(); shared['chatdeck.setupOs'] = 'linux'; const { v } = at(0, ready); assert.match(say(v), /Setting up for Windows/); assert.ok(!/Mac|Linux/.test(say(v))) // what an older version remembered doesn't count
+  press(v, 'su-os-change'); assert.match(say(v), /Choose your system[\s\S]*●\nWindows\nDetected[\s\S]*○\nMac[\s\S]*○\nLinux/); press(v, 'su-os-darwin'); assert.match(say(v), /Setting up for Mac[\s\S]*Your choice[\s\S]*running on Windows/)
+  press(v, 'su-os-change'); press(v, 'su-os-win32'); assert.match(say(v), /Setting up for Windows[\s\S]*Detected/)
   const none = { ...ready, claude: null, git: null, bar: 'none' }, all = (os, st = none) => [1, 2, 3, 4].map((n) => words(n, st, { os })).join('\n')
   const w = all('win32'), m = all('darwin', { ...none, system: 'darwin' }), l = all('linux', { ...none, system: 'linux', pm: 'dnf' })
   assert.match(w, /install\.ps1[\s\S]*winget install Git\.Git[\s\S]*Ctrl\+Alt\+1[\s\S]*Power & battery[\s\S]*Ctrl\+Shift\+P/); assert.match(m, /install\.sh \| bash[\s\S]*xcode-select[\s\S]*Control\+Option\+1[\s\S]*Lock Screen[\s\S]*Cmd\+Shift\+P/); assert.match(l, /sudo dnf install git[\s\S]*Automatic Suspend/)
