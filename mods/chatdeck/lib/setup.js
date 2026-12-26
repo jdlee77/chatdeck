@@ -1,4 +1,5 @@
-// The click-through setup (part "setup"): checks what's installed, adds the keys, connects the status bar, starts a first conversation.
+// The click-through setup (part "setup"): checks what's installed, adds the keys, connects the status bar, says how to keep the computer awake for
+// Night Shift, starts a first conversation.
 // The changes are made by bin/setup.mjs, one per button. It opens by itself once, when something is missing; a row at the bottom of the
 // sidebar stays until the steps are done or you press Finish ("setupLeft"). It is in the palette too.
 import { View, div } from "gpui-kit";
@@ -11,13 +12,18 @@ export const openSetup = () => { if (openId != null) closeOverlay(openId); openI
 const ask = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/setup.mjs", ...args], { timeout: 60000 })).stdout); } catch { return null; } };
 
 // What still needs doing, from setup.mjs status (null: node didn't run).
-export const STEPS = ["check", "keys", "bar", "start"];
+export const STEPS = ["check", "keys", "bar", "awake", "start"];
 export const need = {
   check: (s) => !s || !s.claude,
   keys: (s) => Boolean(s && (s.keys?.error || s.keys?.missing?.length)),
   bar: (s) => Boolean(s && s.bar !== "on"),
+  awake: () => false, // only for Night Shift, so it is never "still open"
   start: () => false,
 };
+const after = (sec) => { const m = Math.round(sec / 60); return m < 1 ? "after " + sec + " seconds" : m < 120 ? "after " + m + (m === 1 ? " minute" : " minutes") : "after " + Math.round(m / 60) + " hours"; };
+/** What Windows is set to while plugged in, as rows [good, name, words]. Only what it told. */
+export const powerRows = (p) => [["sleep", "Sleep"], ["hibernate", "Hibernate"]].filter(([k]) => p?.[k] != null && (k === "sleep" || p[k] > 0)).map(([k, name]) => [p[k] === 0, name, p[k] === 0 ? "Never, while plugged in." : (k === "sleep" ? "Goes to sleep " : "Hibernates ") + after(p[k]) + ", and a shift stops with it. Set it to Never."])
+  .concat(p?.screen == null ? [] : [[p.screen > 0, "Screen", p.screen > 0 ? "Turns off " + after(p.screen) + "." : "Never turns off. Set it to 5 or 10 minutes."]]);
 // Once per computer, and only when a step is open. Seen is written first, so closing it is an answer.
 export async function offerSetup() {
   if (checking() || S("setupSeen", false)) return;
@@ -94,6 +100,18 @@ export class Setup extends View {
       else if (s?.bar === "error") body.child(row(false, "settings.json", "Claude Code's settings file " + s.error + "."));
       else if (s?.bar === "other") { body.child(text("You already have a status line in Claude Code. Connecting replaces it:")).child(code(s.command)); action = btn(t, "su-replace", "Replace it", (_e, cx) => this.act(["bar", "--replace"], cx)); }
       else action = btn(t, "su-bar", "Connect", (_e, cx) => this.act(["bar"], cx), "primary");
+    } else if (step === "awake") {
+      title = "Keep the computer awake for Night Shift";
+      body.child(text("A Night Shift stops when the computer sleeps. The screen may turn off: the shift goes on, and nothing burns into the screen."));
+      const rows = powerRows(s?.power), mac = s?.system === "darwin", win = s?.system === "win32";
+      for (const [ok, name, note] of rows) body.child(row(ok, name, note));
+      if (win) {
+        body.child(text("In Windows, open Settings > System > Power & battery (or Power), then the screen and sleep times. For plugged in, set the screen to 5 or 10 minutes, and sleep and hibernate to Never."))
+          .child(text("On a laptop, keep the lid open and the charger in. Turn the screen off by waiting, not with the power button: that can put the computer to sleep."));
+        if (!this.busy) body.child(h_flex().child(btn(t, "su-power-again", "Check again", (_e, cx) => { this.busy = true; cx.notify(); cx.spawn(async (cx) => { await this.check(); cx.notify(); }); })));
+        if (!rows.length || rows.some((r) => !r[0])) action = btn(t, "su-power", "Open Windows settings", () => { exec("explorer", ["ms-settings:powersleep"]).catch(() => {}); }, "primary");
+      } else body.child(text(mac ? "On a Mac, open System Settings. Under Lock Screen, let the display turn off after 5 or 10 minutes. Under Energy (or Battery > Options), turn on preventing automatic sleep when the display is off. Keep a laptop open and plugged in." : "In your system's power settings, let the screen turn off after 5 or 10 minutes and turn automatic suspend off while plugged in. Keep a laptop open."));
+      body.child(text("You only need this if you use Night Shift."));
     } else {
       title = "Start your first conversation";
       const open = STEPS.filter((k) => need[k](s));

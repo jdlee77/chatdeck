@@ -99,7 +99,7 @@ Then switch to the layout with **ctrl-shift-l** and follow the setup.
 
 Click **Night Shift** in the sidebar, choose a project and an end time, and press **Start**. A lead and its workers go through the project's `BACKLOG.md` (or its to-do notes and open problems) on a separate copy. They can't send anything to GitHub, install packages, deploy or touch passwords; anything that needs you is parked as a question.
 
-Leave the computer on, plugged in and awake. You can close Chatdeck; the shift goes on. **Stop** in the same place ends it early and still writes the briefing.
+Leave the computer on, plugged in and awake ([how to set Windows](#keep-the-computer-awake-let-the-monitor-turn-off)). You can close Chatdeck; the shift goes on. **Stop** in the same place ends it early and still writes the briefing.
 
 When it ends, the **Morning Briefing** opens with your choices:
 
@@ -116,6 +116,21 @@ After keeping, the briefing shows one command that takes the whole night out aga
 **Several projects:** tick more than one in Reset Lists and one team works on them one after another, in the order you choose, sharing one end time and the same limits. When those are used up, the rest doesn't start and its list is kept. Each project has its own Morning Briefing.
 
 **Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. After 2 minutes without the mouse (or 1, 5 or 10) it goes black, so nothing burns into the screen; move the mouse to look again. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
+
+### Keep the computer awake, let the monitor turn off
+
+Do this once before your first Night Shift. **Set up Chatdeck** shows the same step and reads what Windows is set to now (press **Ctrl+Shift+P** and type "set up").
+
+1. Open **Settings > System > Power & battery** (just **Power** on many desktop computers).
+2. Open **Screen, sleep, & hibernate timeouts** (or **Screen and sleep**) and choose these:
+
+| Windows setting, plugged in | Set it to | Why |
+| --- | --- | --- |
+| Turn my screen off after | 5 or 10 minutes | The monitor turns off, so nothing burns in. The shift goes on. |
+| Make my device sleep after | Never | A sleeping computer stops the shift. |
+| Make my device hibernate after, if it's there | Never | The same. |
+
+On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. The names differ a little between Windows versions.
 
 ## Copying code and text
 

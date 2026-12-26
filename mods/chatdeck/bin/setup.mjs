@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Setting Chatdeck up from inside it (lib/setup.js draws the steps). Each change is one file, made only when its button is pressed,
 // after a copy of that file goes to chatdeck-data/backups/setup-<time>. A file that can't be read as JSON is never changed.
-//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar }
+//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar, system, power }
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
 //   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
@@ -70,9 +70,15 @@ export function paths(env = process.env) {
 const version = (name) => { const r = spawnSync(name, ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32', windowsHide: true }); return r.status === 0 ? (/\d+(\.\d+)+/.exec(r.stdout || '') || [true])[0] : null }
 const onPath = (name) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], { stdio: 'ignore', windowsHide: true }).status === 0
 
+// Windows' own times while plugged in, in seconds (0: never, null: not told). powercfg's words are in the computer's language, so only the numbers are
+// read: the last two are plugged in and on battery. Nothing is changed.
+export const pluggedIn = (out) => { const n = [...String(out ?? '').matchAll(/:\s*0x([0-9a-f]+)\s*$/gim)].map((m) => parseInt(m[1], 16)); return n.length >= 2 ? n[n.length - 2] : null }
+const askPower = (group, name) => { const r = spawnSync('powercfg', ['/query', 'SCHEME_CURRENT', group, name], { encoding: 'utf8', timeout: 5000, windowsHide: true }); return r.status === 0 ? r.stdout : null }
+export const power = (platform = process.platform, query = askPower) => (platform !== 'win32' ? null : { sleep: pluggedIn(query('SUB_SLEEP', 'STANDBYIDLE')), hibernate: pluggedIn(query('SUB_SLEEP', 'HIBERNATEIDLE')), screen: pluggedIn(query('SUB_VIDEO', 'VIDEOIDLE')) })
+
 export function status(p = paths()) {
   const k = readJson(p.keys), s = readJson(p.settings)
-  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
+  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), system: process.platform, power: power(), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
 }
 export function addKeys(p = paths()) {
   const k = readJson(p.keys)

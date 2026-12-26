@@ -77,14 +77,15 @@ It lists what it added and never overwrites anything. If it asks about Matt Poco
 
 ### 3. Open Chatdeck and follow the setup
 
-In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. A setup opens by itself and takes you through four steps:
+In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashboard**, **Coordination** and **Spaces**. A setup opens by itself and takes you through five steps:
 
 1. **Check what's installed.** Anything missing is named, with where to get it.
 2. **Add the keys.** Press **Add keys**.
 3. **Connect the status bar.** Press **Connect**. If you already have a status line in Claude Code, it shows you and asks before replacing it.
-4. **Start your first conversation.** Pick a project folder.
+4. **Keep the computer awake.** Only for Night Shift. On Windows it reads your sleep and screen times, and **Open Windows settings** takes you to the right page. It changes nothing itself.
+5. **Start your first conversation.** Pick a project folder.
 
-Each button changes one settings file and keeps a copy of the old one. You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, press **Ctrl+Shift+P** and type "set up".
+**Add keys** and **Connect** each change one settings file and keep a copy of the old one. You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, press **Ctrl+Shift+P** and type "set up".
 
 ## Set up on macOS or Linux
 
@@ -152,11 +153,35 @@ A project's share is an estimate: use in the Claude app or on another computer c
 
 Try a copy of a project first, for an hour or so.
 
+### Keep the computer awake, but let the monitor turn off
+
+These are two different things. When the **monitor** is off, the team keeps working. When the **computer** sleeps, the shift stops. Set this once:
+
+1. Press the Windows key, type **power**, and open **Power & sleep settings**. Or open **Settings > System > Power & battery** (just **Power** on many desktop computers).
+2. Open **Screen, sleep, & hibernate timeouts**. Some versions call it **Screen and sleep**.
+3. Choose these:
+
+| Windows setting, plugged in | Set it to | Why |
+| --- | --- | --- |
+| Turn my screen off after | 5 or 10 minutes | The monitor turns off, so nothing burns in. The shift goes on. |
+| Make my device sleep after | Never | A sleeping computer stops the shift. |
+| Make my device hibernate after, if it's there | Never | The same. |
+
+4. Check it: press **Ctrl+Shift+P**, type "set up", and go to step 4. **Sleep** and **Screen** should each have a ✓.
+
+**On a laptop,** keep the charger in and the lid open: closing the lid normally puts it to sleep. If you want to close it, open **Control Panel > Power Options > Choose what closing the lid does** and set **Plugged in** to **Do nothing**.
+
+**Turn the monitor off by waiting,** or with the monitor's own button. The computer's power button, and **Sleep** in the Start menu, put the whole computer to sleep.
+
+**Night View** works with this: it goes black after 2 minutes, then Windows turns the monitor off. Move the mouse to see how the shift is going.
+
+On a Mac, let the display turn off under **System Settings > Lock Screen**, and turn on preventing automatic sleep when the display is off, under **Energy** (or **Battery > Options**).
+
 ### Start it
 
 1. Click **Night Shift** in the sidebar. Choose the project, a **profile** and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
 2. Press **Start**, and stay until the first tasks appear. The shift stops after using the share of your weekly allowance its profile allows (15% to begin with). If it can't read your usage, the window says so, and only the end time and **Stop** end it.
-3. Leave the computer plugged in, awake, and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
+3. Leave the computer plugged in, awake ([the settings](#keep-the-computer-awake-but-let-the-monitor-turn-off)), and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
 
 A **profile** is a named set of choices: how many workers, the longest time, how much of your weekly and 5-hour limits it may use, whether it may read the internet, and notes for every shift. **Overnight** is for a whole night, **After reset** for a few hours, **Light** for one hour with one worker. Press **Profiles** in the Night Shift window to change, copy or add one. Choices you made for a project before there were profiles are kept as a profile with the project's name.
 
@@ -183,7 +208,7 @@ Nothing runs before you approve the list and press one of those start buttons. W
 
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 
-Night View goes black after 2 minutes without the mouse, so nothing burns into your screen. Move the mouse to look again. **Black after**, beside the slider, changes the time. The taskbar stays visible, so also let Windows turn off the monitor: **Settings > System > Power**, set the screen to 5 or 10 minutes, and sleep to **Never** while plugged in, because the computer has to stay awake.
+Night View goes black after 2 minutes without the mouse, so nothing burns into your screen. Move the mouse to look again. **Black after**, beside the slider, changes the time. The taskbar and the mouse pointer can stay visible, so also [let Windows turn off the monitor](#keep-the-computer-awake-but-let-the-monitor-turn-off).
 
 ### In the morning
 
@@ -237,6 +262,7 @@ cp ~/chatdeck/bin/team ~/.local/bin/
 | The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: press Ctrl+Shift+P, choose **Set up Chatdeck**, then start a new conversation. |
 | "No messages yet", but the agent is running | Look at **Terminal** view: it is probably waiting for an answer there. |
 | Dragging in the terminal doesn't select text | Hold **Shift** while you drag. The selection is copied when you let go. |
+| A Night Shift stopped in the middle of the night | The computer probably slept or restarted. See [Keep the computer awake](#keep-the-computer-awake-but-let-the-monitor-turn-off). |
 | There's no eye beside Night Shift | It's only there while a shift runs. |
 | A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
 | Ctrl+Shift+K and the other keys do nothing | The keys weren't added: press Ctrl+Shift+P and choose **Set up Chatdeck**. |
