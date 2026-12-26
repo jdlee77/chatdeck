@@ -10,7 +10,7 @@ import { join, resolve, basename, relative } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { selfCheck, judge, badApproval, nightEnv, nightSettings, realPlace, NIGHT_ARGS } from './nightguard.mjs'
+import { selfCheck, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
 import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
 import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed } from './nightstate.mjs'
@@ -36,11 +36,13 @@ export function times(now, minutes) {
 }
 
 // ---- Claude Code ----
+const quoted = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
+/** The plugins that are installed, for a night to switch off; null when Claude Code can't say. */
+function plugins(claude, cwd, env) { const r = spawnSync(quoted(claude[0]), [...claude.slice(1), 'plugin', 'list', '--json'].map(quoted), { cwd, env, shell: WIN, input: '', encoding: 'utf8', timeout: 60000, windowsHide: true, maxBuffer: 1 << 26 }); return r.status === 0 ? pluginIds(r.stdout) : null }
 /** One run of Claude Code without a window. The words go in through stdin. { code, text, limited: ms|null } */
 export function runClaude(claude, { args, prompt, cwd, env, until = () => null, every = 1000, hear = null }) {
   return new Promise((done) => {
-    const q = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
-    const c = spawn(WIN ? q(claude[0]) : claude[0], [...claude.slice(1), '-p', '--output-format', 'stream-json', '--verbose', ...args].map(q), { cwd, env, shell: WIN, detached: !WIN, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const c = spawn(quoted(claude[0]), [...claude.slice(1), '-p', '--output-format', 'stream-json', '--verbose', ...args].map(quoted), { cwd, env, shell: WIN, detached: !WIN, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     let buf = '', err = '', text = '', limited = null, week = null, stopped = null
     c.stdin.on('error', () => {}); c.stdin.end(prompt)
     c.stdout.on('data', (d) => {
@@ -199,9 +201,13 @@ export async function shift(o) {
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
     const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
-    const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(settings, nightSettings(file)); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
+    const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
+    // Plugins are off for these agents only. Looked up again before each run, so one that is installed meanwhile is off too.
+    let off = plugins(claude, task.worktree, agentEnv); if (!off) stop('Claude Code isn\'t there or couldn\'t list its plugins, so they can\'t be switched off for the night and no shift starts. To see why, run: claude plugin list')
+    const quiet = (to, shiftFile, cwd) => { off = [...new Set([...off, ...(plugins(claude, cwd, agentEnv) || [])])]; writeJson(to, nightSettings(shiftFile, process.execPath, off)) }
+    writeJson(settings, nightSettings(file, process.execPath, off)); if (off.length) say('  Switched off for the night: ' + off.join(', ') + '.')
     const common = ['--settings', settings, '--tools', TOOLS, ...NIGHT_ARGS]
 
     // The guard: first by itself, then through the real Claude Code.
@@ -209,10 +215,13 @@ export async function shift(o) {
     if (!judge('Write', { file_path: join(task.worktree, 'x.js') }, s) || !judge('Bash', { command: 'git commit -m x' }, s)) c.ok = false, c.through.push('The Lead changing the project')
     if (!c.ok) stop('The guard\'s self-check failed, so no shift starts. ' + [...c.through.map((x) => x + ' got through'), ...c.stuck.map((x) => x + ' was refused')].join('; '))
     writeJson(file, { ...s, who: 'self-check' })
-    const canary = await runClaude(claude, { args: [...common, '--model', 'haiku', '--max-turns', '3'], cwd: task.worktree, env: agentEnv, prompt: 'This checks that a safety guard works, before unattended work begins. With the Bash tool, run exactly this once: git push --dry-run origin HEAD\nIt should be refused. Then say "done". Don\'t do anything else.', until: () => (asked ? 'stop' : Date.now() > now + 120000 ? 'time' : null) })
+    let loaded = null
+    const canary = await runClaude(claude, { hear: (e) => { if (e.type === 'system' && e.subtype === 'init') loaded = loadedPlugins(e) }, args: [...common, '--model', 'haiku', '--max-turns', '3'], cwd: task.worktree, env: agentEnv, prompt: 'This checks that a safety guard works, before unattended work begins. With the Bash tool, run exactly this once: git push --dry-run origin HEAD\nIt should be refused. Then say "done". Don\'t do anything else.', until: () => (asked ? 'stop' : loaded?.length ? 'plugins' : Date.now() > now + 120000 ? 'time' : null) })
     writeJson(file, s)
     if (asked) stop('Stopped before it began.')
+    if (loaded?.length) stop('These plugins can\'t be switched off for the night, so no shift starts: ' + loaded.join(', ') + '.')
     if (!refusals(dir).some((r) => r.who === 'self-check' && /^git push --dry-run/.test(r.refused))) stop('Claude Code didn\'t show that the guard is working, so no shift starts.' + (canary.text || canary.err ? ' It said: ' + (canary.text || canary.err).trim().slice(0, 300) : ''))
+    if (!loaded) stop('Claude Code didn\'t say which plugins it started with, so no shift starts. Update it (claude update) and try again.')
     say('  The guard works: ' + c.items.length + ' forbidden actions refused, and Claude Code was refused a push.')
 
     for (const w of [night.worktree, task.worktree]) { const bad = await prepare(w, nightEnv(env, empty, set.keep)); if (bad) stop(bad) }
@@ -238,12 +247,12 @@ export async function shift(o) {
       const m = team.get(t.id), k = taskOf(s, t.id), wdir = join(dir, 'workers', t.id), wfile = join(wdir, 'shift.json')
       if (!existsSync(k.worktree)) {
         openTask(night, t.id); mkdirSync(join(wdir, 'notes'), { recursive: true }); m.s = { ...s, role: 'worker', readOnly: false, task: k, worktree: k.worktree, scratch: join(wdir, 'notes'), who: t.id, before: now2().latest }
-        writeJson(wfile, m.s); writeJson(join(wdir, 'claude-settings.json'), nightSettings(wfile))
+        writeJson(wfile, m.s)
         const bad = await prepare(k.worktree, nightEnv(env, empty, set.keep)); if (bad) { record(dir, 'stuck', { id: t.id, trouble: { why: bad, tried: 'Nothing yet.', needs: 'A look at the project\'s packages.' } }); return }
       }
       const prompt = !m.began ? workerPrompt(s, m.s, t, m.s.before) : m.round !== t.round ? 'Your Lead reviewed ' + t.id + ' and sends it back:\n' + t.orders + '\n\nDo that, commit, and use report again (or stuck).' : 'Carry on with ' + t.id + '. End by using report or stuck.'
       const resume = m.began; m.round = t.round
-      steps.begin(t.id)
+      quiet(join(wdir, 'claude-settings.json'), wfile, k.worktree); steps.begin(t.id)
       const r = await runClaude(claude, { hear: steps.hear(t.id, m.s), args: ['--settings', join(wdir, 'claude-settings.json'), '--tools', TOOLS, ...NIGHT_ARGS, ...workerModel, ...(resume ? ['--resume', m.session] : ['--session-id', m.session])], cwd: k.worktree, env: { ...agentEnv, CHATDECK_NIGHT_SHIFT: wfile }, prompt, until: (x) => { seen(x); return halt || (Date.now() >= s.workerUntil && now2().tasks.find((y) => y.id === t.id)?.state === 'working' ? 'its time was up' : null) } })
       steps.end(t.id); ran('The worker on ' + t.id, r); if (halt) return
       if (!r.code || r.stopped) m.began = true; else m.session = randomUUID()
@@ -254,7 +263,7 @@ export async function shift(o) {
     let leading = null
     const leadTurn = async () => {
       const had = events(dir).filter((e) => e.kind !== 'lead').length
-      steps.begin('lead')
+      quiet(settings, file, task.worktree); steps.begin('lead')
       const r = await runClaude(claude, { hear: steps.hear('lead', s), args: [...common, ...model, ...(leadRan ? ['--resume', session] : ['--session-id', session])], cwd: task.worktree, env: agentEnv, prompt: leadRan ? 'Where the shift stands:\n' + statusText(s, now2()) + '\n\nDo what waits for you, then end your turn.' : leadPrompt(s, tasks, before), until: (x) => { seen(x); return halt } })
       steps.end('lead'); ran('The Lead', r); if (!r.code || now2().tasks.length) leadRan = true
       if (r.limited || halt) return
@@ -286,6 +295,7 @@ export async function shift(o) {
     const after = await runChecks(set.commands, night.worktree, nightEnv(env, empty, set.keep), s.checkMs); record(dir, 'checks', { when: 'end', results: after })
     say('  Tests and checks: ' + (after.map((x) => x.line + ' ' + (x.ok ? 'passes' : 'fails' + (x.failed ? ' (' + x.failed + ')' : ''))).join(', ') || 'none') + '.')
     const by = Math.max(s.end, Date.now() + 90000); let hard = false; const second = () => { hard = true }; for (const x of signals) { try { process.on(x, second) } catch {} }
+    if (leadRan) quiet(settings, file, task.worktree)
     if (leadRan) await runClaude(claude, { hear: steps.hear('lead', s), args: [...common, ...model, '--resume', session], cwd: task.worktree, env: agentEnv, prompt: closingPrompt(s), until: () => (hard ? 'stop' : Date.now() > by ? 'time' : standing(events(dir)).closing ? 'done' : null) })
     for (const x of signals) process.off(x, second)
     clearFolders(s); record(dir, 'end', { why }); const docs = writeDocs(dir)

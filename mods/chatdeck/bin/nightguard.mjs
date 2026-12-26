@@ -292,10 +292,16 @@ export function selfCheck(ctx) {
 
 // ---- the hook ----
 /** Claude Code settings for a night agent. If the hook fails or is slow the call is blocked; the agent also runs with --permission-mode dontAsk, which refuses whatever the hook didn't approve. */
-export function nightSettings(shiftFile, node = process.execPath) {
+export function nightSettings(shiftFile, node = process.execPath, plugins = []) {
   const me = fileURLToPath(import.meta.url)
-  return { disableAllHooks: false, hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: node, args: [me, 'hook', shiftFile], timeout: 20, onFailure: 'block' }] }] } }
+  return { disableAllHooks: false, enabledPlugins: Object.fromEntries(plugins.map((id) => [id, false])), hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: node, args: [me, 'hook', shiftFile], timeout: 20, onFailure: 'block' }] }] } }
 }
+/** Plugins the person added. The ones Claude Code itself is made of (…@builtin) stay as they are. */
+export const added = (ids) => (ids || []).filter((x) => typeof x === 'string' && !x.endsWith('@builtin'))
+/** What `claude plugin list --json` says is installed, as ids, or null when that can't be read. */
+export function pluginIds(text) { try { const l = JSON.parse(text); return Array.isArray(l) && l.every((x) => typeof x?.id === 'string') ? added(l.map((x) => x.id)) : null } catch { return null } }
+/** The plugins an agent really started with, from Claude Code's first line, or null when it doesn't say. */
+export const loadedPlugins = (e) => (Array.isArray(e?.plugins) ? added(e.plugins.map((x) => x.source || x.name || '?')) : null)
 export const NIGHT_ARGS = ['--permission-mode', 'dontAsk', '--strict-mcp-config']
 
 const shiftOver = (s) => { if (s.endHard && Date.now() > s.endHard) return true; if (!s.controller) return false; try { process.kill(s.controller, 0); return false } catch (e) { return e.code !== 'EPERM' } }

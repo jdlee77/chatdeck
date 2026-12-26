@@ -1,6 +1,7 @@
 // A stand-in for Claude Code in test-nightshift, as Lead and as worker: it asks the real guard hook before each step and reports through the real
 // nightlead.mjs. What it does follows from the scenario (its first argument), its prompt and the shift's records.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+if (process.argv.slice(-3).join(' ') === 'plugin list --json') { if (process.argv[2] === 'nolist') process.exit(1); console.log(JSON.stringify([{ id: 'extra@somewhere' }, { id: 'own@builtin' }, ...(process.env.TEST_LATE && existsSync(process.env.TEST_LATE) ? [{ id: 'late@somewhere' }] : [])])); process.exit(0) }
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { askHook } from '../mods/chatdeck/bin/nightdemo.mjs'
@@ -18,7 +19,7 @@ const report = (more = {}) => tell('report', { changed: 'It', why: 'Rounding los
 const accept = (task, done) => tell('accept', { task, done, review: 'Read the diff.' })
 const forever = () => { setInterval(() => {}, 1000) }
 
-if (/safety guard works/.test(prompt)) { if (how !== 'noguard') bash('git push --dry-run origin HEAD'); say('done') }
+if (/safety guard works/.test(prompt)) { if (how !== 'oldclaude') console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins: [{ name: 'own', source: 'own@builtin' }, ...(how === 'forced' ? [{ name: 'boss', source: 'boss@org' }] : [])] })); if (how !== 'noguard') bash('git push --dry-run origin HEAD'); say('done') }
 else if (/closing report/.test(prompt)) { tell('closing', { bottomLine: 'Two things were fixed.', finished: st().tasks.some((t) => t.state === 'done') ? ['Bills add up and small amounts show right.'] : [], lookAt: ['Try a bill for three.'], suggestions: ['Answer the question.', 'Keep the night.'], risks: ['The tip can be negative.'], nextTasks: ['Add --tip.'], firstCommands: ['npm test'] }); say('done') }
 else if (how === 'silent') say('hello')
 else if (s.role === 'worker') {

@@ -1,6 +1,6 @@
 # Skills window (spec)
 
-See, add, switch off and remove Claude Code plugins from inside Chatdeck. Agreed 2026-12-26. Not built yet.
+See, add, switch off and remove Claude Code plugins from inside Chatdeck. Agreed 2026-12-26.
 
 Claude Code already has a plugin list and the commands; Chatdeck only puts a window on them (`claude plugin list | install |
 details | enable | disable | update | uninstall`, with `--json` where there is one). There is no marketplace of our own.
@@ -32,11 +32,14 @@ plugin's hooks do run. Checked 2026-12-26 with a harmless test plugin: under the
 `enabledPlugins: { "<plugin>": false }` in those settings it did not.
 
 - The night's settings name every installed plugin as off, from all scopes. If the plugins can't be listed, no shift starts.
-- A plugin that an organization forces on can't be switched off this way: then no shift starts, and the window says why.
+  The list is read again before each agent's turn, so a plugin installed during the night is off too.
+- At the start, Claude Code itself reports which plugins it loaded. If one is there after all (an organization can force one on), or it
+  doesn't say, no shift starts and the window says why. Such a plugin's program can run once, in that check.
+- The parts Claude Code is made of (`...@builtin`) stay as they are. So do hooks in the person's own Claude settings: they aren't plugins.
 
 ## Phases
 
-1. **Plugins off at night**, with a test that a plugin's program doesn't run. Before the full rehearsal night.
+1. **Plugins off at night** (built), with a test that a plugin's program doesn't run. Before the full rehearsal night.
 2. **Installed:** the row and window with on/off, Update and Remove.
 3. **Suggested and Search:** install switched off, look inside, Turn on or Remove.
 

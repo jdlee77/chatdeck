@@ -22,6 +22,16 @@ await t('three parked in a row: fallback; three more: over', () => { const e = [
 const p = makeSample(join(root, 'bill'))
 await t('it asks which commands may run, and refuses bad ones', async () => { assert.deepEqual(suggestCommands(p), ['npm test']); await assert.rejects(go(p, 'x', { allow: [] }), /--allow "npm test"/); await assert.rejects(go(p, 'x', { allow: ['npm publish'] }), CannotStart); await assert.rejects(go(root, 'x'), /git project/) })
 await t('no proof that the guard works: no shift, and nothing left behind', async () => { await assert.rejects(go(p, 'noguard'), /guard is working/); assert.equal(g(p, 'branch', '--list'), '* main'); assert.equal(g(p, 'tag'), ''); assert.equal(g(p, 'worktree', 'list').split('\n').length, 1) })
+await t('plugins that can\'t be listed, checked or switched off: no shift, and nothing left behind', async () => {
+  for (const [how, re] of [['nolist', /couldn't list its plugins/], ['forced', /can't be switched off for the night, so no shift starts: boss@org\.$/], ['oldclaude', /didn't say which plugins/]]) await assert.rejects(go(p, how), re)
+  assert.equal(g(p, 'branch', '--list'), '* main'); assert.equal(g(p, 'worktree', 'list').split('\n').length, 1); assert.ok(!existsSync(join(nightHome(), 'running.json')))
+})
+await t('plugins are off in the settings of every agent, also one that is installed during the shift', async () => {
+  const d = makeSample(join(root, 'plug')), late = process.env.TEST_LATE = join(root, 'late'); let first
+  const x = await go(d, 'full', { begun: (dir) => { first = JSON.parse(readFileSync(join(dir, 'claude-settings.json'), 'utf8')).enabledPlugins; writeFileSync(late, '') } }); delete process.env.TEST_LATE
+  assert.deepEqual(first, { 'extra@somewhere': false }) // Claude Code's own parts are left alone
+  for (const f of ['claude-settings.json', 'workers/T1/claude-settings.json', 'workers/T2/claude-settings.json']) assert.deepEqual(JSON.parse(readFileSync(join(x.dir, f), 'utf8')).enabledPlugins, { 'extra@somewhere': false, 'late@somewhere': false }, f)
+})
 let r
 await t('a whole shift', async () => {
   const main = g(p, 'rev-parse', 'main'); r = await go(p, 'full', { notes: 'focus on money' }); const s = standing(events(r.dir))
