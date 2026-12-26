@@ -8,7 +8,10 @@ import { ask, left, openNight } from "./night.js";
 
 // Its own colours: it is dark whatever the theme is.
 const C = { bg: "#0b0d10", box: "#15181c", border: "#2a2f36", line: "#4a5058", text: "#e8e9eb", muted: "#a9adb3", dim: "#7d838b", accent: "#3b82f6", work: "#e3b341", done: "#6ea8fe", lead: "#4c3f91" };
-export const MIN = 25, LOW = 8000, CONTROLS = 4000;
+export const MIN = 25, LOW = 8000, CONTROLS = 4000, SLEEPS = [1, 2, 5, 10], SLEEP = 2;
+/** Minutes without the mouse until everything is black, so nothing can burn into the screen. There is no "never". */
+export const sleepAfter = (v) => (SLEEPS.includes(v) ? v : SLEEP);
+export const asleep = (moved, minutes, now) => now - moved >= sleepAfter(minutes) * 60000;
 /** How dark the sheet over the picture is, for a slider at v (MIN to 100). It never hides everything. */
 export const shade = (v) => { const a = Math.round((1 - Math.max(MIN, Math.min(100, Number(v) || 100)) / 100) * 255); return "#000000" + a.toString(16).padStart(2, "0"); };
 /** The picture moves a few pixels every two minutes, so nothing stays in one place all night. */
@@ -28,13 +31,13 @@ const STATE = { working: "working", review: "with the lead", free: "waiting" };
 
 export class NightView extends View {
   init(_p, cx) {
-    this.p = props() ?? {}; this.v = null; this.size = null; this.moved = Date.now(); this.shown = true;
+    this.p = props() ?? {}; this.v = null; this.size = null; this.moved = Date.now(); this.shown = true; this.black = false; this.at = null;
     this.dim = SliderState.new({ min: MIN, max: 100, step: 1, value: Math.max(MIN, S("nightDim", 70)) });
     this.dim.on("change", (_v, cx) => { this.moved = Date.now(); cx.notify(); });
     this.dim.on("release", (v) => { setS("nightDim", Array.isArray(v) ? v[0] : v); });
     cx?.spawn(async (cx) => { await this.look(cx); });
     cx?.timer?.every?.(3000, (cx) => { cx.spawn(async (cx) => { await this.look(cx); }); });
-    cx?.timer?.every?.(1000, (cx) => { this.shown = Date.now() - this.moved < CONTROLS; cx.notify(); });
+    cx?.timer?.every?.(1000, (cx) => { const was = this.black; this.shown = Date.now() - this.moved < CONTROLS; this.black = asleep(this.moved, S("nightSleep", SLEEP), Date.now()); if (!this.black || !was) cx.notify(); });
   }
   async look(cx) {
     setS("nightViewAt", Date.now()); // pollNight leaves the briefing closed while this is fresh
@@ -42,24 +45,36 @@ export class NightView extends View {
     try { const v = await ask("view", this.v?.dir ? { dir: this.v.dir } : {}, 20000); if (v?.phase) this.v = v; } finally { this.busy = false; }
     cx.notify();
   }
-  wake(cx) { this.moved = Date.now(); if (!this.shown) { this.shown = true; cx.notify(); } }
+  // A mouse on a desk can report a move without having moved: only a few pixels away from where it lay counts.
+  move(at, cx) { if (!at || !this.at || Math.abs(at.x - this.at.x) + Math.abs(at.y - this.at.y) > 3) { this.at = at ?? null; this.wake(cx); } }
+  wake(cx) { this.moved = Date.now(); if (!this.shown || this.black) { this.shown = true; this.black = false; cx.notify(); } }
   leave() { setS("nightViewAt", 0); closeOverlay(this.p.overlay); }
 
   render() {
     const now = Date.now(), v = this.v, val = this.dim.value(), level = Array.isArray(val) ? val[0] : val;
     const root = div().id("nightview").relative().size_full().overflow_hidden().bg(C.bg)
       .on_size_change((s, cx) => { const z = Number(settings().zoom) || 1, W = s.width / z, H = s.height / z; if (!this.size || Math.abs(W - this.size.W) > 2 || Math.abs(H - this.size.H) > 2) { this.size = { W, H }; cx.notify(); } })
-      .on_mouse_move((_e, cx) => this.wake(cx));
+      .on_mouse_move((e, cx) => this.move(e?.position, cx));
+    // Only plain black, the shift's end included. It keeps looking, so what comes back is up to date.
+    if (this.black) return root.bg("#000000").on_click((_e, cx) => this.wake(cx));
     if (this.size) { const [dx, dy] = drift(now); root.child(div().absolute().left(dx).top(dy).w(this.size.W).h(this.size.H).child(this.picture(v, now, this.size.W, this.size.H))); }
     root.child(div().absolute().top(0).left(0).size_full().bg(shade(level)));
     const over = v && (v.phase === "over" || v.phase === "none");
-    if (this.shown || over) root.child(h_flex().id("nv-controls").absolute().top(8).right(10).px(8).py(6).rounded(8).bg(C.bg).gap(16).items_center()
-      .when(this.shown, (e) => e.child(this.slider()))
-      .when(v?.phase === "over", (e) => e.child(this.button("nv-brief", "Open briefing", () => { const dir = v.dir; this.leave(); openNight({ dir }); })))
-      .child(this.button("nv-close", "Close", () => this.leave())));
+    // Stacked in the corner, so the meters beside it stay readable.
+    if (this.shown || over) root.child(v_flex().id("nv-controls").absolute().top(8).right(10).px(8).py(6).rounded(8).bg(C.bg).gap(6).items_end()
+      .child(h_flex().gap(10)
+        .when(v?.phase === "over", (e) => e.child(this.button("nv-brief", "Open briefing", () => { const dir = v.dir; this.leave(); openNight({ dir }); })))
+        .child(this.button("nv-close", "Close", () => this.leave())))
+      .when(this.shown, (e) => e.child(this.slider()).child(this.sleeper())));
     return root;
   }
   button(id, name, go) { return div().id(id).tooltip(id === "nv-brief" ? "Opens the Morning Briefing of this shift." : "Leaves Night View. The shift goes on.").flex_none().h(30).px(13).rounded(7).border(1).border_color(C.border).bg(C.box).text_size(13).text_color(C.muted).flex().items_center().cursor_pointer().hover((h) => h.text_color(C.text)).on_click(go).child(name); }
+  sleeper() {
+    const now = sleepAfter(S("nightSleep", SLEEP));
+    return h_flex().id("nv-sleep").tooltip("The screen goes black when the mouse hasn't moved for this long, so nothing burns in. Move the mouse to see it again.").gap(4).items_center().child(div().mr(4).text_size(12.5).text_color(C.dim).child("Black after"))
+      .children(SLEEPS.map((m) => div().id("nv-sleep-" + m).px(6).h(24).flex().items_center().rounded(6).text_size(12.5).text_color(m === now ? C.text : C.dim).when(m === now, (e) => e.bg(C.border)).cursor_pointer().hover((h) => h.text_color(C.text)).on_click((_e, cx) => { setS("nightSleep", m); this.wake(cx); cx.notify(); }).child(String(m))))
+      .child(div().text_size(12.5).text_color(C.dim).child("min"));
+  }
   slider() {
     const d = this.dim;
     return h_flex().id("nv-dim").gap(10).items_center().child(div().text_size(12.5).text_color(C.dim).child("Brightness")).child(div().w(150).child(Slider.new(d).child(SliderTrack.new(d).flex().items_center().h(24).w_full()

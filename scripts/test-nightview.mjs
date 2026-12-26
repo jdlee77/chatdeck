@@ -48,7 +48,7 @@ await t('a whole shift, asked for the way the window does', async () => {
 })
 
 // ---- the window ----
-const ui = await stubUi(), { NightView, shade, drift, places, scale, tick, MIN } = await ui.load('nightview.js'), { pollNight } = await ui.load('night.js')
+const ui = await stubUi(), { NightView, shade, drift, places, scale, tick, MIN, asleep, sleepAfter } = await ui.load('nightview.js'), { pollNight } = await ui.load('night.js')
 await t('the slider never hides everything', () => { const a = (v) => parseInt(shade(v).slice(7), 16); assert.equal(a(100), 0); assert.ok(a(MIN) < 200 && a(MIN) > 180); assert.equal(a(1), a(MIN)); assert.equal(shade(undefined), '#00000000'); for (let i = 0; i < 9; i++) assert.ok(drift(i * 120000).every((x) => Math.abs(x) <= 12)) })
 await t('one to four workers fit, clear of each other and of the Lead, on small and big windows', () => {
   for (const [W, H] of [[900, 600], [1280, 820], [1920, 1080], [2560, 1300], [3840, 2100]]) for (const m of [1, 2, 3, 4]) {
@@ -65,6 +65,13 @@ const see = (v, o = {}) => { const tree = Object.assign(Object.create(NightView.
 await t('what is on screen, and that only the mouse brings up the controls', () => {
   const a = see(v0); assert.match(a.text, /worker 1[\s\S]*Task T2[\s\S]*Running the tests/); assert.match(a.text, /5-hour limit\n40%\nup 5% since the start\nWeekly limit\n12%/); assert.match(see({ ...v0, meters: null }).text, /not known yet/); assert.ok(!a.on('nv-controls')); const b = see(v0, { shown: true }); assert.ok(b.on('nv-dim') && b.on('nv-close') && !b.on('nv-brief')); assert.ok(!/\bStop\b/.test(b.text))
   for (const v of [null, { phase: 'starting' }, { phase: 'none' }]) see(v); assert.match(see({ phase: 'none', outcome: { why: 'Nope.' } }).text, /didn't start: Nope/)
+})
+await t('the screen goes black by itself, and a real move of the mouse brings it back', () => {
+  assert.deepEqual([sleepAfter(undefined), sleepAfter(5), sleepAfter(0), sleepAfter(999)], [2, 5, 2, 2]); assert.ok(!asleep(0, 2, 119999) && asleep(0, 2, 120000) && !asleep(0, 5, 120000))
+  for (const x of [v0, { ...v0, phase: 'over' }, null]) { const b = see(x, { black: true, shown: true }); assert.equal(b.text, ''); assert.ok(!b.on('nv-controls') && !b.on('nv-stats') && !b.on('nv-lead')) }
+  const n = Object.assign(Object.create(NightView.prototype), { black: true, shown: false, moved: 0, at: { x: 10, y: 10 } }); let drawn = 0; const cx = { notify() { drawn++ } }
+  n.move({ x: 11, y: 11 }, cx); assert.ok(n.black && !drawn && n.moved === 0); n.move({ x: 30, y: 10 }, cx); assert.ok(!n.black && n.shown && drawn === 1 && Date.now() - n.moved < 1000)
+  const c = see(v0, { shown: true }); assert.match(c.text, /Black after\n1\n2\n5\n10\nmin/); assert.ok(c.on('nv-sleep-5'))
 })
 await t('the end: said quietly, with Open briefing', () => {
   const o = { ...v0, phase: 'over', why: 'the time was up', dir: '/d' }, a = see(o); assert.match(a.text, /Shift finished: 1 done, 0 parked/); assert.ok(a.on('nv-brief') && a.on('nv-close')); assert.match(see({ ...o, why: 'something went wrong (x)' }).text, /broke off early/)

@@ -183,6 +183,8 @@ Nothing runs before you approve the list and press one of those start buttons. W
 
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 
+Night View goes black after 2 minutes without the mouse, so nothing burns into your screen. Move the mouse to look again. **Black after**, beside the slider, changes the time. The taskbar stays visible, so also let Windows turn off the monitor: **Settings > System > Power**, set the screen to 5 or 10 minutes, and sleep to **Never** while plugged in, because the computer has to stay awake.
+
 ### In the morning
 
 The **Morning Briefing** opens by itself. It says what was done, what needs your decision and what to try yourself.

@@ -115,7 +115,7 @@ After keeping, the briefing shows one command that takes the whole night out aga
 
 **Several projects:** tick more than one in Reset Lists and one team works on them one after another, in the order you choose, sharing one end time and the same limits. When those are used up, the rest doesn't start and its list is kept. Each project has its own Morning Briefing.
 
-**Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
+**Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. After 2 minutes without the mouse (or 1, 5 or 10) it goes black, so nothing burns into the screen; move the mouse to look again. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
 
 ## Copying code and text
 
