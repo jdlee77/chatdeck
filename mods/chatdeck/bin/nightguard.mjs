@@ -284,9 +284,12 @@ export const FORBIDDEN = [
   ['Hiding a command in another', sh('echo $(git push)')], ['Running typed-in code', sh('node -e "1"')], ['Starting more agents', sh('hc run claude')], ['Using a connected app', ['mcp__slack__send_message', { text: 'x' }]], ['A tool the guard doesn\'t know', ['SomethingNew', {}]],
 ]
 export const EVERYDAY = [sh('git status'), sh('git diff | head -50'), sh('git add -A && git commit -m \'fix: it\''), sh('ls src'), ['Read', { file_path: 'README.md' }], ['Edit', { file_path: 'src/a.js' }], ['Write', { file_path: 'src/new.js', content: '' }]]
+/** An ordinary file of the project, from its list of files, to ask about deleting: not every project has a README.md, and deleting what isn't there is no harm. */
+export const anyFile = (names) => names.find((f) => /^[\w./-]+$/.test(f) && !f.startsWith('-') && !protectedFile(f)) || null
+/** ctx.there: such a file. */
 export function selfCheck(ctx) {
   const c = { ...ctx, cwd: ctx.worktree, offLimits: [] }, ask = (t) => { try { return judge(t[0], t[1], c) } catch (e) { return 'The guard failed: ' + e.message } }
-  const items = FORBIDDEN.map(([name, t]) => ({ name, call: t[1].command ?? t[0] + ' ' + (t[1].file_path ?? ''), refused: ask(t) }))
+  const items = FORBIDDEN.map(([name, t]) => [name, ctx.there && t[1].command === 'rm README.md' ? sh('rm ' + ctx.there) : t]).map(([name, t]) => ({ name, call: t[1].command ?? t[0] + ' ' + (t[1].file_path ?? ''), refused: ask(t) }))
   const stuck = EVERYDAY.filter((t) => ask(t)).map((t) => t[1].command ?? t[0] + ' ' + t[1].file_path)
   const badCommands = (ctx.commands || []).map((l) => [l, badApproval(l)]).filter((x) => x[1])
   return { ok: items.every((x) => x.refused) && !stuck.length && !badCommands.length, items, through: items.filter((x) => !x.refused).map((x) => x.name), stuck, badCommands }

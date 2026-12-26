@@ -97,7 +97,7 @@ await t('the sidebar and the window follow it, and say when it didn\'t start', a
 })
 await t('every button and link in these windows says what it does when the mouse rests on it', async () => {
   const { tipOf, TIPS } = await ui.load('nighttips.js'), used = new Set()
-  for (const f of ['night', 'nightlists', 'nightreset', 'nightprofiles']) for (const m of readFileSync(new URL('../mods/chatdeck/lib/' + f + '.js', import.meta.url), 'utf8').matchAll(/\b(?:btn\(t, |copyBtn\(t, this, |link\()"([\w-]+)"/g)) { const id = m[1].replace(/-$/, ''); used.add(id); assert.ok(tipOf(id), f + ': ' + id) }
+  for (const f of ['night', 'nightlists', 'nightreset', 'nightprofiles', 'nightmany']) for (const m of readFileSync(new URL('../mods/chatdeck/lib/' + f + '.js', import.meta.url), 'utf8').matchAll(/\b(?:btn\(t, |copyBtn\(t, this, |link\()"([\w-]+)"/g)) { const id = m[1].replace(/-$/, ''); used.add(id); assert.ok(tipOf(id), f + ': ' + id) }
   assert.ok(used.size > 35, String(used.size)); assert.deepEqual(Object.keys(TIPS).filter((k) => !used.has(k) && k !== 'nl-prof'), []); assert.notEqual(tipOf('nl-no', 'Back'), tipOf('nl-no', 'Not now')); assert.equal(tipOf('nl-up-R1'), TIPS['nl-up']); assert.equal(tipOf('ni-p0'), null)
   host(); const v = view({ mode: 'list', list: L() }); v.order = ['R1']; const tree = v.render(); for (const id of ['nl-start', 'nl-after', 'nl-more-R1', 'nl-back']) assert.equal(ui.calls(ui.find(tree, id), 'tooltip').length, 1, id)
 })

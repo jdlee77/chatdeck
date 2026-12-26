@@ -9,6 +9,7 @@ import { copyBtn } from "./copy.js";
 import { duration, profileLine } from "../bin/profiles.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
 import { drawPlan, noticeOf, clock } from "./nightreset.js";
+import { openMany, drawMany, drawNext, drawRuns } from "./nightmany.js";
 import { openProfiles, drawProfiles, profileInputs } from "./nightprofiles.js";
 
 export const ask = async (word, o, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/nightdesk.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
@@ -26,7 +27,8 @@ export function summary(st, now = Date.now()) {
   if (!st) return null;
   const wait = (st.nights ?? []).filter((n) => n.state === "waiting");
   if (st.running) return { on: true, text: st.running.phase === "closing" ? "Clocking out…" : st.running.end ? left(st.running.end - now) + " left" : "Starting…", waiting: wait.length };
-  if (st.plan) return { on: false, calm: true, text: "Starts " + clock(st.plan.at), waiting: wait.length };
+  if (st.queue) return { on: true, text: "Next project…", waiting: wait.length };
+  if (st.plan && !st.plan.tonight) return { on: false, calm: true, text: "Starts " + clock(st.plan.at), waiting: wait.length };
   return { on: false, text: wait.length ? wait.length + (wait.length === 1 ? " night to review" : " nights to review") : "", waiting: wait.length };
 }
 // Two small files say whether anything changed; only then (or each minute of a running shift) is the program asked.
@@ -35,17 +37,17 @@ export async function pollNight(force = false) {
   if (checking() || asking) return;
   asking = true;
   try {
-    const [r, o, w] = [await readJson(DATA() + "/night-shift/running.json"), await readJson(DATA() + "/night-shift/outcome.json"), await readJson(DATA() + "/night-shift/reset-plan.json")];
+    const [r, o, w, q] = [await readJson(DATA() + "/night-shift/running.json"), await readJson(DATA() + "/night-shift/outcome.json"), await readJson(DATA() + "/night-shift/reset-plan.json"), await readJson(DATA() + "/night-shift/queue.json")];
     noticeOf(w);
-    const key = JSON.stringify([r, o, w]);
-    if (!force && key === seenKey && !((r || w) && Date.now() - askedAt > 30000)) return;
+    const key = JSON.stringify([r, o, w, q]);
+    if (!force && key === seenKey && !((r || w || q) && Date.now() - askedAt > 30000)) return;
     seenKey = key; askedAt = Date.now();
-    if (!r && !o && !w && !force && !S("night", null)?.text) return;
+    if (!r && !o && !w && !q && !force && !S("night", null)?.text) return;
     const st = await ask("state"), sum = summary(st);
     if (sum && JSON.stringify(sum) !== JSON.stringify(S("night", null))) setS("night", sum);
     // The end of a shift (or a start that didn't work) is shown once, by itself.
     const out = st?.outcome;
-    if (!st?.running && !watched() && ["done", "refused", "failed"].includes(out?.state) && S("nightSeen", null) !== out.at) { setS("nightSeen", out.at); openNight(out.state === "done" ? { dir: out.dir } : out.list ? { list: out.list, why: out.why } : { form: true, why: out.why }); }
+    if (!st?.running && !st?.queue && !watched() && ["done", "refused", "failed", "all"].includes(out?.state) && S("nightSeen", null) !== out.at) { setS("nightSeen", out.at); openNight(out.state === "all" ? { runs: out.items } : out.state === "done" ? { dir: out.dir } : out.list ? { list: out.list, why: out.why } : { form: true, why: out.why }); }
   } finally { asking = false; }
 }
 // The briefing without its title and without the commands the buttons stand for.
@@ -62,7 +64,7 @@ export class Night extends View {
     this.until = inp("7:00"); this.more = inp("Another command, e.g. npm run lint"); this.off = inp("Folders or files to leave alone, separated by commas");
     this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this); listInputs(this);
     if (this.p.repos) this.repos = this.p.repos;
-    cx?.spawn(async (cx) => { if (this.p.card || this.p.cards) await openCards(this, cx); else if (this.p.list) await openList(this, this.p.list, cx); else await this.look(cx); });
+    cx?.spawn(async (cx) => { if (this.p.many) await openMany(this, this.p.many, Boolean(this.p.after), cx); else if (this.p.runs) this.showRuns(this.p.runs, cx); else if (this.p.card || this.p.cards) await openCards(this, cx); else if (this.p.list) await openList(this, this.p.list, cx); else await this.look(cx); });
     cx?.timer?.every?.(1000, (cx) => { if (this.mode === "plan" || (this.mode === "list" && this.list?.writing.length)) cx.notify(); }); // the time until it starts, or how long it has been writing
     cx?.timer?.every?.(5000, (cx) => { if (["card", "list"].includes(this.mode) && !this.busy) cx.spawn(async (cx) => { await tickLists(this, cx); }); });
     cx?.timer?.every?.(5000, (cx) => { if (["running", "plan"].includes(this.mode) && !this.busy) cx.spawn(async (cx) => { await this.look(cx); }); });
@@ -72,10 +74,12 @@ export class Night extends View {
     if (!this.st) { this.mode = "none"; cx.notify(); return; }
     const run = this.st.running, wait = this.st.nights.filter((n) => n.state === "waiting");
     if (this.p.notice) { if (this.st.plan?.id !== this.p.notice) { closeOverlay(this.p.overlay); return; } this.mode = "plan"; cx.notify(); return; }
-    if (run && !(this.mode === "plan" && this.st.plan)) this.mode = "running";
+    if (!run && this.st.queue) this.mode = "running"; // between two projects
+    else if (this.mode === "running" && this.st.outcome?.state === "all") { setS("nightSeen", this.st.outcome.at); this.showRuns(this.st.outcome.items, cx); return; }
+    else if (run && !(this.mode === "plan" && this.st.plan)) this.mode = "running";
     else if (this.mode === "plan" && !this.st.plan && this.st.outcome?.list && Date.now() - this.st.outcome.at < 30000) { setS("nightSeen", this.st.outcome.at); this.p.why = this.st.outcome.why; await openList(this, this.st.outcome.list, cx); return; }
     else if (this.mode === "plan" && !this.st.plan && this.st.outcome?.state === "starting") this.mode = "running";
-    else if (this.st.plan && this.mode !== "running" && !this.p.dir && !this.p.form) this.mode = "plan";
+    else if (this.st.plan && !this.st.plan.tonight && this.mode !== "running" && !this.p.dir && !this.p.form) this.mode = "plan";
     else if (this.mode === "running" && this.st.outcome?.state === "done") { setS("nightSeen", this.st.outcome.at); await this.brief(this.st.outcome.dir, cx); return; }
     else if (this.mode === "running" && ["refused", "failed"].includes(this.st.outcome?.state)) { setS("nightSeen", this.st.outcome.at); this.msg = { bad: true, text: this.st.outcome.why }; await this.form(cx); return; }
     else if (this.mode === "running" && this.st.outcome?.state === "starting" && Date.now() - this.st.outcome.at < 60000) { /* its terminal is still opening */ }
@@ -85,6 +89,7 @@ export class Night extends View {
     else { await this.form(cx); return; }
     cx.notify();
   }
+  showRuns(items, cx) { this.runs = items; this.mode = "runs"; cx.notify(); }
   async list_(repo, cx) { await openList(this, repo, cx); }
   // after: for a shift that starts by itself after the reset, with the approved list.
   async form(cx, folder, after = false) {
@@ -146,20 +151,23 @@ export class Night extends View {
     // The scrolling part gets a new id when what it shows changes, so a choice's answer at the top is seen.
     const t = theme(), close = () => closeOverlay(this.p.overlay);
     const text = (x, c) => div().text_size(13).line_height(1.5).text_color(c ?? t.muted).child(x);
-    const body = v_flex().id("ni-body-" + [this.mode, Boolean(this.edit), this.night?.name, this.night?.state, Boolean(this.pick)].join("-")).flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(12), foot = [];
+    const body = v_flex().id("ni-body-" + [this.mode, Boolean(this.edit), this.night?.name, this.night?.state, Boolean(this.pick), this.after].join("-")).flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(12), foot = [];
     let title = "Night Shift", sub = null;
     if (this.mode === "wait") body.child(waiting(t, "Looking…"));
     else if (this.mode === "none") { body.child(text("Couldn't read the Night Shift's records. Check under Set up Chatdeck that Node.js is installed.")); foot.push(btn(t, "ni-close", "Close", close)); }
-    else if (this.mode === "plan") { title = this.p.notice ? "A shift is about to start" : "A shift is waiting"; sub = this.st?.plan?.name ?? null; drawPlan(this, t, body, foot, text, close); }
+    else if (this.mode === "plan") { title = this.p.notice ? "A shift is about to start" : "A shift is waiting"; sub = this.st?.plan?.items?.length > 1 ? this.st.plan.items.length + " projects, one after another" : this.st?.plan?.name ?? null; drawPlan(this, t, body, foot, text, close); }
     else if (this.mode === "form") this.drawForm(t, body, foot, text, close);
     else if (this.mode === "profiles") { title = this.edit ? (this.edit.id ? "Change profile" : "New profile") : "Profiles"; drawProfiles(this, t, body, foot, text); }
     else if (this.mode === "card") { title = this.p.card ? "Before your limit" : "Reset Lists"; sub = cardSub(this); drawCard(this, t, body, foot, text, close); }
     else if (this.mode === "list") { title = "Reset List"; sub = this.list?.name ?? null; drawList(this, t, body, foot, text); }
+    else if (this.mode === "many") { sub = "Several projects"; drawMany(this, t, body, foot, text); }
+    else if (this.mode === "runs") { title = "How the projects went"; drawRuns(this, t, body, foot, text, close); }
     else if (this.mode === "running") {
       const r = this.st?.running; title = "Night Shift is running";
       sub = r ? r.project + (r.end ? " · ends at " + new Date(r.end).toTimeString().slice(0, 5) + ", " + left(r.end - Date.now()) + " left" : "") : "Opening…";
       if (!r || r.phase === "starting") body.child(waiting(t, "Checking the guard and running the project's tests. This takes a minute or two."));
       else if (r.phase === "closing") body.child(waiting(t, "Clocking out: running the tests once more and writing the briefing."));
+      drawNext(this, t, body, text);
       const word = { working: "being worked on", reported: "in review", stuck: "in review", done: "done", parked: "parked" };
       for (const k of r?.tasks ?? []) body.child(h_flex().gap(10).items_start().child(div().w(110).flex_none().text_size(12.5).text_color(k.state === "done" ? t.done : k.state === "parked" ? t.dim : t.working).child(word[k.state] ?? k.state)).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.foreground).child(k.title)));
       if (r?.phase === "work" && !r.tasks.length) body.child(waiting(t, "The Lead is planning the night."));

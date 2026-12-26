@@ -6,6 +6,7 @@ import { openOverlay, closeOverlay, terminals, notify, window as win, checking }
 import { S, setS, patchS, waiting, statusOf, sendingOf, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
 import { btn, tipped, tipOf } from "./nighttips.js";
 import { ask, openNight } from "./night.js";
+import { openMany } from "./nightmany.js";
 import { profileLine } from "../bin/profiles.mjs";
 
 const clock = (ms) => new Date(ms).toTimeString().slice(0, 5), took = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; }, some = (n, w) => n + " " + w + (n === 1 ? "" : "s");
@@ -73,15 +74,20 @@ function write(v, cx, after) {
     if (v.p.card) { openNight({ list: rows[0].repo, after }); closeOverlay(v.p.overlay); } else cx.spawn(async (cx) => { await v.form(cx, rows[0].repo, after); });
     return;
   }
+  if (rows.length > 1 && rows.every((r) => r.approved)) {
+    const many = rows.map((r) => r.repo); if (v.p.card) { openNight({ many, after }); closeOverlay(v.p.overlay); } else cx.spawn(async (cx) => { await openMany(v, many, after, cx); });
+    return;
+  }
   v.act("Asking…", cx, async (cx) => {
     const done = [];
     for (const r of rows) {
+      if (r.approved) { done.push(r.repo); continue; } // asking for more would undo that
       const x = await ask("reset-ask", { repo: r.repo, who: r.who }); if (!x?.ok) { v.msg = { bad: true, text: r.name + ": " + (x?.why ?? "that didn't work.") }; continue }
       for (const m of x.send) tell(m.addr, m.text); patchS("resetWait", r.repo, r.name); done.push(r.repo);
     }
-    if (!done.length) return;
+    const first = done.find((x) => !rows.find((r) => r.repo === x).approved); if (!first) return; // that is the one to look at
     v.repos = rows.filter((r) => done.includes(r.repo)).map((r) => ({ repo: r.repo, name: r.name }));
-    if (v.p.card) { openNight({ list: done[0], repos: v.repos, after }); closeOverlay(v.p.overlay); } else await openList(v, done[0], cx);
+    if (v.p.card) { openNight({ list: first, repos: v.repos, after }); closeOverlay(v.p.overlay); } else await openList(v, first, cx);
   });
 }
 
@@ -154,7 +160,7 @@ export function drawList(v, t, body, foot, text) {
   foot.push(null);
   if (ok && l.plan) foot.push(btn(t, "nl-plan", "Starts at " + clock(l.plan), (_e, cx) => { v.mode = "plan"; cx.notify(); cx.spawn(async (cx) => { await v.look(cx); }); }, "primary"));
   else if (ok) {
-    const go = (after) => (_e, cx) => { cx.spawn(async (cx) => { await v.form(cx, l.repo, after); }); }, late = v.afterReset && l.five;
+    const go = (after) => (_e, cx) => { cx.spawn(async (cx) => { if (v.repos.length > 1) await openMany(v, v.repos.map((r) => r.repo), after, cx); else await v.form(cx, l.repo, after); }); }, late = v.afterReset && l.five;
     foot.push(btn(t, "nl-start", "Set up the shift", go(false), late ? "plain" : "primary")); if (l.five) foot.push(btn(t, "nl-after", "After the reset", go(true), late ? "primary" : "plain"));
   }
   else if (tasks.length && (run || v.gone.size)) foot.push(btn(t, "nl-approve", run ? "Approve " + some(run, "task") : kept.length ? "Save" : "Clear the list", (_e, cx) => v.act("Saving…", cx, async () => {

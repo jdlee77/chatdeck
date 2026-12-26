@@ -10,7 +10,7 @@ import { join, resolve, basename, relative } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { selfCheck, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
+import { selfCheck, anyFile, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
 import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
 import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed, weekOf, fiveOf, weekWatch } from './nightstate.mjs'
@@ -29,7 +29,7 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 /** How the last start went, for the window in Chatdeck. */
 export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
 export const runningFile = (env) => join(nightHome(env), 'running.json')
-export class CannotStart extends Error {}
+export class CannotStart extends Error {} // full: a limit is the reason, so another project couldn't start either
 
 /** When the parts of a shift end. Long shifts stop beginning tasks 30 minutes before the work ends; a short one keeps the same shape. */
 export function times(now, minutes) {
@@ -176,9 +176,9 @@ export function recover(env = process.env) {
 }
 
 // ---- the shift ----
-/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), list (the approved Reset List: { id, tasks, text }), after (it starts after a reset of the 5-hour limit: `five` is then a part of that whole new limit, whoever used it, and the shift ends with it), model, workerModel, keep, env, claude, say, now } */
+/** o: { project, minutes, allow, notes, offLimits, noTests, workers, internet, week, five (percent of a limit it may use; five: null for no limit), profile (its name), list (the approved Reset List: { id, tasks, text }), after (it starts after a reset of the 5-hour limit: `five` is then a part of that whole new limit, whoever used it, and the shift ends with it), several (one of several projects that share a profile's limits: week and five are what is left of them), model, workerModel, keep, env, claude, say, now } */
 export async function shift(o) {
-  const env = o.env || process.env, say = o.say || console.log, claude = o.claude || ['claude'], stop = (m) => { throw new CannotStart(m) }
+  const env = o.env || process.env, say = o.say || console.log, claude = o.claude || ['claude'], stop = (m, more = {}) => { throw Object.assign(new CannotStart(m), more) }
   const old = recover(env); if (old) say('The last shift was cut short. Its briefing: ' + old.briefing + '\n')
   const run = readJson(runningFile(env)); if (run) stop('A Night Shift is already running on ' + run.project + '. One at a time.')
   if (!(o.minutes >= 5)) stop('Say how long: --minutes 20 (at least 5).')
@@ -187,12 +187,12 @@ export async function shift(o) {
   const home = projectHome(repo, env); mkdirSync(home, { recursive: true })
   const set = { commands: null, workers: 2, offLimits: [], internet: true, keep: [], ...readJson(join(home, 'settings.json'), {}) }
   if (o.allow?.length) set.commands = o.allow; if (o.noTests) set.commands = []; if (o.offLimits?.length) set.offLimits = o.offLimits; if (o.keep?.length) set.keep = o.keep; if (o.workers != null) set.workers = o.workers; if (o.internet != null) set.internet = o.internet
-  const cap = { week: o.week ?? WEEK_CAP, five: o.five ?? null }; for (const k of ['week', 'five']) if (cap[k] != null && !(cap[k] >= LIMITS[k][0] && cap[k] <= LIMITS[k][1])) stop('The part of the ' + (k === 'week' ? 'weekly' : '5-hour') + ' limit it may use must be ' + LIMITS[k].join(' to ') + '%.')
+  const cap = { week: o.week ?? WEEK_CAP, five: o.five ?? null }; for (const k of ['week', 'five']) if (cap[k] != null && !(cap[k] >= (o.several ? 0.5 : LIMITS[k][0]) && cap[k] <= LIMITS[k][1])) stop('The part of the ' + (k === 'week' ? 'weekly' : '5-hour') + ' limit it may use must be ' + LIMITS[k].join(' to ') + '%.')
   if (!Number.isInteger(set.workers) || set.workers < 1 || set.workers > WORKERS_MAX) stop('Workers: 1 to ' + WORKERS_MAX + '.')
   if (!set.commands) { const c = suggestCommands(repo); stop('Which commands may it run to check its work? It remembers your answer.\n' + (c.length ? 'Suggested for this project: ' + c.map((x) => '--allow "' + x + '"').join(' ') : 'For example: --allow "npm test"') + '\nIf the project has no tests: --no-tests') }
   for (const c of set.commands) { const b = badApproval(c); if (b) stop('"' + c + '" can\'t be approved: ' + b + '.') }
   const waiting = waitingNights(repo); if (waiting.length >= WAITING_MAX) stop(WAITING_MAX + ' nights on this project still wait for your review: ' + waiting.join(', ') + '. Keep or delete one first.')
-  const nearlyUp = (p) => { if (p >= 95) stop('Your weekly usage limit is nearly used up (' + Math.round(p) + '%).') }; nearlyUp(weekUsed(env))
+  const nearlyUp = (p) => { if (p >= 95) stop('Your weekly usage limit is nearly used up (' + Math.round(p) + '%).', { full: true }) }; nearlyUp(weekUsed(env))
   if (o.list && approvedList(repo, env)?.text !== o.list.text) stop('The Reset List isn\'t approved, or it changed since. Look at it again.')
   writeJson(join(home, 'settings.json'), set)
 
@@ -219,7 +219,7 @@ export async function shift(o) {
     const common = ['--settings', settings, '--tools', TOOLS, ...NIGHT_ARGS]
 
     // The guard: first by itself, then through the real Claude Code.
-    const c = selfCheck({ worktree: task.worktree, scratch, commands: set.commands, isNew: (a) => !wasThere(task.worktree, night.start, relative(realPlace(task.worktree), realPlace(a))) })
+    const c = selfCheck({ worktree: task.worktree, scratch, commands: set.commands, there: anyFile(git(task.worktree, ['ls-tree', '-r', '-z', '--name-only', night.start]).out.split('\0')), isNew: (a) => !wasThere(task.worktree, night.start, relative(realPlace(task.worktree), realPlace(a))) })
     if (!judge('Write', { file_path: join(task.worktree, 'x.js') }, s) || !judge('Bash', { command: 'git commit -m x' }, s)) c.ok = false, c.through.push('The Lead changing the project')
     if (!c.ok) stop('The guard\'s self-check failed, so no shift starts. ' + [...c.through.map((x) => x + ' got through'), ...c.stuck.map((x) => x + ' was refused')].join('; '))
     writeJson(file, { ...s, who: 'self-check' })
@@ -236,7 +236,7 @@ export async function shift(o) {
     const ONLY = 'Only the end time and Stop end the shift.', unwatched = 'Claude Code didn\'t tell your weekly usage, so the ' + cap.week + '% limit wasn\'t watched. ' + ONLY, unwatched5 = 'Claude Code didn\'t tell your 5-hour usage, so the ' + cap.five + '% limit wasn\'t watched.'
     if (!canary.week) { s.warnings.push(unwatched); writeJson(file, s); say('  ' + unwatched) } // taken back when an agent tells it later
     if (cap.five != null && !canary.five) { s.warnings.push(unwatched5); writeJson(file, s); say('  ' + unwatched5) }
-    if (o.after && cap.five != null && canary.five?.p >= cap.five) stop('You already used ' + Math.round(canary.five.p) + '% of the new 5-hour limit, and this profile stops at ' + cap.five + '%.')
+    if (o.after && cap.five != null && canary.five?.p >= cap.five) stop('You already used ' + Math.round(canary.five.p) + '% of the new 5-hour limit, and this profile stops at ' + cap.five + '%.', { full: true })
     say('  The guard works: ' + c.items.length + ' forbidden actions refused, and Claude Code was refused a push.')
 
     for (const w of [night.worktree, task.worktree]) { const bad = await prepare(w, nightEnv(env, empty, set.keep)); if (bad) stop(bad) }
@@ -345,7 +345,7 @@ async function cli([cmd, ...a]) {
   if (cmd === 'start') {
     const o = a[0] === '--request' ? readJson(a[1]) : options(a); if (!o) throw new CannotStart('There is no request in ' + a[1])
     const tell = (x) => { mkdirSync(nightHome(), { recursive: true }); writeJson(outcomeFile(), { project: basename(resolve(o.project || '.')), at: Date.now(), ...x }) }
-    let begun = null; try { const r = await shift({ ...o, begun: (dir) => { begun = dir; tell({ state: 'running', dir }) } }); tell({ state: 'done', dir: r.dir }) } catch (e) { const run = readJson(runningFile()); if (!run) tell(begun && existsSync(begun) && standing(events(begun)).ended ? { state: 'done', dir: begun } : { state: e instanceof CannotStart ? 'refused' : 'failed', why: (o.after ? 'The shift after the reset didn\'t start. ' : '') + e.message, ...(o.after ? { list: o.project } : {}) }); throw e }
+    let begun = null; try { const r = await shift({ ...o, begun: (dir) => { begun = dir; tell({ state: 'running', dir }) } }); tell({ state: 'done', dir: r.dir }) } catch (e) { const run = readJson(runningFile()); if (!run) tell(begun && existsSync(begun) && standing(events(begun)).ended ? { state: 'done', dir: begun } : { state: e instanceof CannotStart ? 'refused' : 'failed', ...(e.full ? { full: true } : {}), why: (o.after && !o.several ? 'The shift after the reset didn\'t start. ' : '') + e.message, ...(o.after ? { list: o.project } : {}) }); throw e }
     return
   }
   const old = recover(); if (old) console.log('The last shift was cut short. Its briefing: ' + old.briefing)

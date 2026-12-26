@@ -47,6 +47,17 @@ export const TIPS = {
   "nr-list": "Shows the tasks it will work through.",
   "nr-later": "Moves the start one hour later.",
   "nr-now": "Starts the shift right away.",
+  // several projects, one after another
+  "nm-back": "Back to the projects. Nothing is started.",
+  "nm-start": "Works through these projects in this order.",
+  "nm-open": "Shows what this project may run and what to leave alone.",
+  "nm-up": "Do this project earlier.",
+  "nm-down": "Do this project later.",
+  "nm-out": "Leaves this project out this time, or puts it back. Its list is kept.",
+  "nm-list": "Opens this project's list, to look at and approve.",
+  "nm-cut": "This project is finished as planned. The ones after it don't start and keep their lists.",
+  "nm-brief": "Opens this project's Morning Briefing, where you choose what to keep.",
+  "nm-its": "Opens this project's list, which is kept.",
   // profiles
   "np-new": "Makes a new profile.",
   "np-back": "Back to the start form.",

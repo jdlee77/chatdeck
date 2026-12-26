@@ -2,7 +2,7 @@
 
 When the person is close to their usage limit during the day, Chatdeck offers to write down what could be done next. After the limit
 resets, a small team works through it, behind the same guard as a Night Shift, and the person chooses what to keep. Profiles hold the
-choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. Phases 1 to 3 are built (section 5).
+choices for how a shift runs, so none of the numbers here are fixed in code. Agreed 2026-12-26. All four phases are built (section 5).
 
 Words: Reset Shift, Reset List and Profile are in `CONTEXT.md`. Everything not said here is as in `specs/night-shift.md`.
 
@@ -90,6 +90,16 @@ It is offered to Chatdeck's owner only after the person has used it for a while.
 - A task done in a night that waits for review stays on the list, marked, and can't be approved again.
 - When the 5-hour limit is used up, the card says so and offers no list: the conversations couldn't write one.
 - No project has used a profile for a reset yet, so After reset decides for all of them when Chatdeck speaks up.
+
+**Built (phase 4):** the plan holds the projects in order (`bin/resetplan.mjs`), `runAll` in `bin/resetshift.mjs` works through them, the pages are in `lib/nightmany.js`. How it turned out:
+
+- It works for Tonight as well as After the reset. Each project is a complete shift of its own, with its own copy, guard check, tests and briefing.
+- The projects share one profile: its longest time (or the end time), and its limits. A later project gets what the earlier ones left.
+- Commands, what to leave alone and notes are shown and confirmed for each project on one page. Only projects with an approved list are in it.
+- A project that can't start (its list changed, its guard check failed) is skipped with its reason, and the next one goes on. When a limit, the time or Stop is the reason, nothing after it starts.
+- "Stop after this one" lets the running project finish and leaves the rest.
+- No briefing opens in between. At the end one page says how each project went.
+- After a restart nothing goes on by itself: what ran is kept, and the rest is said not to have started.
 
 ## 6. Not in this version
 

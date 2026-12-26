@@ -113,6 +113,8 @@ After keeping, the briefing shows one command that takes the whole night out aga
 
 **Reset Lists** prepare work before you run out. When you've used 80% of your 5-hour limit (you can change that), a card asks whether the conversations should write down tasks for later: at most 5 small ones per project. You take out what you don't want, answer their questions and approve the list; then a shift works through exactly that list. With **After the reset**, the shift starts by itself 5 minutes after your limit resets; a notice lets you wait or cancel. You can also open **Reset Lists** in the Night Shift window at any time.
 
+**Several projects:** tick more than one in Reset Lists and one team works on them one after another, in the order you choose, sharing one end time and the same limits. When those are used up, the rest doesn't start and its list is kept. Each project has its own Morning Briefing.
+
 **Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
 
 ## Copying code and text
