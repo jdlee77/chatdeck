@@ -144,10 +144,9 @@ Try a copy of a project first, for an hour or so.
 
 ### Start it
 
-1. Send a short message in any conversation and wait for the reply. That tells Chatdeck how much of your weekly allowance is used, so the shift can stop after 15% of it.
-2. Click **Night Shift** in the sidebar. Choose the project and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
-3. Press **Start**, and stay until the first tasks appear.
-4. Leave the computer plugged in, awake, and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
+1. Click **Night Shift** in the sidebar. Choose the project and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
+2. Press **Start**, and stay until the first tasks appear. The shift stops after using 15% of your weekly allowance. If it can't read your usage, the window says so, and only the end time and **Stop** end it.
+3. Leave the computer plugged in, awake, and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
 
 To watch, click the eye beside **Night Shift**. It's only there while a shift runs. **Night View** shows who is doing what on a dark screen. Move the mouse for the brightness slider, and press **Esc** to close it.
 

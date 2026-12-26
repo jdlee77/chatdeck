@@ -100,7 +100,7 @@ export function worse(before = [], now = []) {
 }
 
 // ---- usage ----
-/** The newest known use of the weekly limit, in percent, or null. Claude Code tells Chatdeck through the status bar. */
+/** The newest use of the weekly limit the status bar knows, in percent, or null. Only conversations with a window write it, never the night's own agents. */
 export function weekUsed(env = process.env, now = Date.now()) {
   const dir = join(dataHome(env), 'sessions'); let best = null
   let names = []; try { names = readdirSync(dir) } catch {}
@@ -108,7 +108,25 @@ export function weekUsed(env = process.env, now = Date.now()) {
     if (!n.endsWith('.json')) continue
     const f = join(dir, n); let at; try { at = statSync(f).mtimeMs } catch { continue }
     if (now - at > 6 * 3600000 || (best && at <= best.at)) continue
-    const p = readJson(f)?.rate_limits?.seven_day?.used_percentage; if (Number.isFinite(p)) best = { at, p }
+    const w = readJson(f)?.rate_limits?.seven_day, p = w?.used_percentage; if (Number.isFinite(p) && !(w.resets_at * 1000 <= now)) best = { at, p }
   }
   return best ? best.p : null
+}
+/** The use of the weekly limit in what Claude Code tells during a run (rate_limit_info), { p: percent, resets: seconds }, or null. It tells it at the start of a run and again when it changes. Older versions told it only near the limit. */
+export function weekOf(info = {}) {
+  const w = info.unifiedWindows?.seven_day; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
+  return info.rateLimitType === 'seven_day' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
+}
+/** Counts how much of the weekly limit went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, used }, or null before the first reading. */
+export function weekWatch() {
+  let from = null, last = null, base = 0, before = 0
+  return {
+    hear(r) {
+      if (!r) return
+      if (!last) { from = base = r.p; last = { ...r }; return }
+      const gap = (r.resets ?? last.resets) - last.resets // seconds; the same week can differ by a few
+      if (gap > 3600) { before += last.p - base; base = 0; last = { ...r } } else if (gap >= -3600 && r.p > last.p) last.p = r.p
+    },
+    now: () => (last ? { from, p: last.p, used: Math.round((before + last.p - base) * 10) / 10 } : null),
+  }
 }

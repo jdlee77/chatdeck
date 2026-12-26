@@ -136,7 +136,7 @@ export class Night extends View {
       const word = { working: "being worked on", reported: "in review", stuck: "in review", done: "done", parked: "parked" };
       for (const k of r?.tasks ?? []) body.child(h_flex().gap(10).items_start().child(div().w(110).flex_none().text_size(12.5).text_color(k.state === "done" ? t.done : k.state === "parked" ? t.dim : t.working).child(word[k.state] ?? k.state)).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.foreground).child(k.title)));
       if (r?.phase === "work" && !r.tasks.length) body.child(text("The Lead is planning the night."));
-      for (const w of r?.warnings ?? []) body.child(text(w, t.dim));
+      for (const w of r?.warnings ?? []) body.child(text(w, /weekly usage/.test(w) ? t.blocked : t.dim));
       body.child(text("You can close this, and Chatdeck. Leave the computer on, plugged in and awake. The Morning Briefing opens here when the shift ends."));
       if (r?.dir && r.phase !== "closing") foot.push(btn(t, "ni-stop", this.stopping ? "Stopping…" : "Stop", (_e, cx) => { if (this.stopping) return; this.stopping = true; cx.notify(); cx.spawn(async (cx) => { const x = await ask("stop"); if (!x?.ok) { this.stopping = false; this.msg = { bad: true, text: x?.why ?? "That didn't work." }; } cx.notify(); }); }));
       foot.push(null, btn(t, "ni-close", "Close", close), btn(t, "ni-view", "Night View", () => openNightView(), "primary"));

@@ -47,5 +47,5 @@ export function look(s, evs, steps = {}, week = null) {
   }
 }
 export function viewOf(dir, env = process.env) {
-  const s = dir && readJson(join(dir, 'shift.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, weekUsed(env)) : null
+  const s = dir && readJson(join(dir, 'shift.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, readJson(join(dir, 'usage.json'))?.p ?? weekUsed(env)) : null
 }

@@ -52,7 +52,8 @@ A **Night Shift** button in the sidebar opens a form: project, notes ("focus on 
 review; the weekly usage limit is nearly used up; or the guard's self-check fails (section 5).
 
 **It starts with a warning when:** the project folder has uncommitted work (the night won't include it); tests
-already fail (which ones is recorded); or there are no tests (then only documentation, research and writing tests).
+already fail (which ones is recorded); there are no tests (then only documentation, research and writing tests); or
+Claude Code doesn't tell the weekly usage (then the 15% limit isn't watched).
 
 Then Chatdeck:
 
@@ -237,8 +238,10 @@ Each phase is shown working to the person before the next begins.
   beginning before the work ends.
 - It needs Claude Code's own login. API keys in the environment are removed, unless the person names a variable to keep
   (`--keep-variable`); that is written in the shift log.
-- Usage comes from the newest figure Claude Code gave Chatdeck. When there is none, the briefing says that the 15% limit
-  wasn't watched.
+- Usage comes from the agents' own runs: Claude Code tells the use of the weekly limit at the start of each run and again
+  when it changes (`rate_limit_event`). The status bar isn't enough, because no agent of the night writes to it. The guard's
+  self-check is the first such run: when it tells no usage, the shift starts with a warning, which goes away if an agent
+  tells it later. The shift's folder keeps the last figure in `usage.json`. Not watched: the closing report.
 - The computer must not sleep. Nothing prevents it yet.
 
 **Built (phase 4):** workers, in the same files.

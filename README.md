@@ -106,7 +106,7 @@ When it ends, the **Morning Briefing** opens with your choices:
 - **Keep all** or **Keep some** tests the work together with your project, then adds it to your main branch on this computer.
 - **Discard** sets it aside. **Bring back** returns it for 30 days.
 
-After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops at 15% of your weekly limit when Chatdeck can read your usage.
+After keeping, the briefing shows one command that takes the whole night out again. It uses your Claude allowance: a shift stops after 15% of your weekly limit. If it can't read your usage, it says so when it starts, and only the end time and **Stop** end it.
 
 **Night View** shows the agents at work on a dark screen you can dim: press **Night View** in the Night Shift window, or the eye beside Night Shift in the sidebar, while a shift runs. Move the mouse for the brightness slider and Close. It dims Chatdeck's window, not the monitor, and doesn't keep the computer awake.
 

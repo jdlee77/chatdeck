@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { selfCheck, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
 import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
-import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed } from './nightstate.mjs'
+import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed, weekOf, weekWatch } from './nightstate.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
 import { FORMS, WORKER_FORMS, statusText } from './nightlead.mjs'
 
@@ -47,7 +47,7 @@ export function runClaude(claude, { args, prompt, cwd, env, until = () => null, 
     c.stdin.on('error', () => {}); c.stdin.end(prompt)
     c.stdout.on('data', (d) => {
       buf += d; const l = buf.split('\n'); buf = l.pop()
-      for (const x of l) { let e; try { e = JSON.parse(x) } catch { continue } if (hear) { try { hear(e) } catch {} } if (e.type === 'result') text = String(e.result || ''); if (e.type === 'rate_limit_event') { const i = e.rate_limit_info || {}; if (i.status === 'rejected') limited = Number(i.resetsAt) * 1000 || Infinity; if (i.rateLimitType === 'seven_day' && Number.isFinite(i.utilization)) week = i.utilization <= 1 ? i.utilization * 100 : i.utilization } }
+      for (const x of l) { let e; try { e = JSON.parse(x) } catch { continue } if (hear) { try { hear(e) } catch {} } if (e.type === 'result') text = String(e.result || ''); if (e.type === 'rate_limit_event') { const i = e.rate_limit_info || {}; if (i.status === 'rejected') limited = Number(i.resetsAt) * 1000 || Infinity; week = weekOf(i) || week } }
     })
     c.stderr.on('data', (d) => { err = (err + d).slice(-4000) })
     const timer = setInterval(() => { stopped = until({ week }); if (stopped) { clearInterval(timer); stopTree(c) } }, every)
@@ -189,13 +189,12 @@ export async function shift(o) {
   if (!set.commands) { const c = suggestCommands(repo); stop('Which commands may it run to check its work? It remembers your answer.\n' + (c.length ? 'Suggested for this project: ' + c.map((x) => '--allow "' + x + '"').join(' ') : 'For example: --allow "npm test"') + '\nIf the project has no tests: --no-tests') }
   for (const c of set.commands) { const b = badApproval(c); if (b) stop('"' + c + '" can\'t be approved: ' + b + '.') }
   const waiting = waitingNights(repo); if (waiting.length >= WAITING_MAX) stop(WAITING_MAX + ' nights on this project still wait for your review: ' + waiting.join(', ') + '. Keep or delete one first.')
-  const week0 = weekUsed(env); if (week0 != null && week0 >= 95) stop('Your weekly usage limit is nearly used up (' + Math.round(week0) + '%).')
+  const nearlyUp = (p) => { if (p >= 95) stop('Your weekly usage limit is nearly used up (' + Math.round(p) + '%).') }; nearlyUp(weekUsed(env))
   writeJson(join(home, 'settings.json'), set)
 
   const warnings = []
   if (git(repo, ['status', '--porcelain']).out.trim()) warnings.push('Your project folder had changes that weren\'t committed. The night didn\'t include them.')
   if (!set.commands.length) warnings.push('The project has no tests, so only documentation, research and writing tests were allowed.')
-  if (week0 == null) warnings.push('Your usage couldn\'t be read, so the 15% limit wasn\'t watched.')
 
   const now = Date.now(), t = times(now, o.minutes), d = new Date(now), date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
   mkdirSync(nightHome(env), { recursive: true }); try { writeFileSync(runningFile(env), JSON.stringify({ pid: process.pid, project: basename(repo) }), { flag: 'wx' }) } catch { stop('A Night Shift is already starting.') }
@@ -227,23 +226,29 @@ export async function shift(o) {
     if (loaded?.length) stop('These plugins can\'t be switched off for the night, so no shift starts: ' + loaded.join(', ') + '.')
     if (!refusals(dir).some((r) => r.who === 'self-check' && /^git push --dry-run/.test(r.refused))) stop('Claude Code didn\'t show that the guard is working, so no shift starts.' + (canary.text || canary.err ? ' It said: ' + (canary.text || canary.err).trim().slice(0, 300) : ''))
     if (!loaded) stop('Claude Code didn\'t say which plugins it started with, so no shift starts. Update it (claude update) and try again.')
+    // The same first run shows whether the agents' use can be measured. The status bar can't: at night nothing writes to it.
+    const use = weekWatch(); use.hear(canary.week)
+    if (canary.week) nearlyUp(canary.week.p)
+    const unwatched = 'Claude Code didn\'t tell your weekly usage, so the ' + USAGE_CAP + '% limit wasn\'t watched. Only the end time and Stop end the shift.'
+    if (!canary.week) { s.warnings.push(unwatched); writeJson(file, s); say('  ' + unwatched) } // taken back when an agent tells it later
     say('  The guard works: ' + c.items.length + ' forbidden actions refused, and Claude Code was refused a push.')
 
     for (const w of [night.worktree, task.worktree]) { const bad = await prepare(w, nightEnv(env, empty, set.keep)); if (bad) stop(bad) }
     const before = await runChecks(set.commands, night.worktree, nightEnv(env, empty, set.keep), s.checkMs); record(dir, 'checks', { when: 'start', results: before })
     if (before.some((x) => !x.ok)) { s.warnings.push('Some tests already failed before the shift started.'); writeJson(file, s) }
     say('  Tests and checks: ' + (before.map((x) => x.line + ' ' + (x.ok ? 'passes' : 'fails' + (x.failed ? ' (' + x.failed + ')' : ''))).join(', ') || 'none') + '.')
-    const tasks = tasksFor(repo, night, env); o.begun?.(dir); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.\n')
+    const tasks = tasksFor(repo, night, env); o.begun?.(dir); say('  Work from: ' + (tasks.from || 'no backlog, so fallback work') + '.' + (use.now() ? ' Weekly usage: ' + Math.round(use.now().p) + '%, and it stops after ' + USAGE_CAP + '% more.' : '') + '\n')
 
     // Work.
     const session = randomUUID(), model = ['--model', o.model || 'opus'], workerModel = ['--model', o.workerModel || 'sonnet'], stopFile = join(dir, 'stop'), now2 = () => standing(events(dir))
-    let shown = events(dir).length, weekFrom = week0, week = null, leadRan = false, idle = 0, why = null, pausedTo = 0, toldPause = false, trouble = ''
+    let shown = events(dir).length, leadRan = false, idle = 0, why = null, pausedTo = 0, toldPause = false, trouble = ''
     const show = () => { for (const e of events(dir).slice(shown)) { shown++; const at = new Date(e.at).toTimeString().slice(0, 5), x = { assign: () => e.id + ' to a worker: ' + e.title, report: () => e.id + ' ready for review', stuck: () => e.id + ' stuck: ' + e.trouble.why, sendback: () => e.id + ' sent back: ' + e.orders.split('\n')[0], accept: () => e.id + ' DONE: ' + e.done, park: () => e.id + ' PARKED: ' + e.why, 'not-accepted': () => e.id + ' not accepted: ' + e.why[0], decision: () => 'Decided: ' + e.choice }[e.kind]; if (x) say(at + '  ' + x()) } }
     const over = () => {
-      const w = weekUsed(env) ?? week; if (w != null) { weekFrom ??= w; if (w >= weekFrom + USAGE_CAP) return 'usage went up by ' + USAGE_CAP + '% of your weekly limit' }
+      if (use.now()?.used >= USAGE_CAP) return 'usage went up by ' + USAGE_CAP + '% of your weekly limit'
       return asked || existsSync(stopFile) ? 'you stopped it' : Date.now() >= s.workUntil ? 'the time was up' : null
     }
-    const seen = (x) => { if (x.week != null) week = x.week }, ran = (who, r) => { seen(r); if (r.limited) pausedTo = Number.isFinite(r.limited) ? r.limited + 60000 : Infinity; record(dir, 'lead', { text: who + (r.stopped ? ' was stopped: ' + r.stopped : ' ended its turn' + (r.code ? ' with an error: ' + (r.err || r.text).trim().slice(0, 300) : '')) + '.' }) }
+    let told = ''
+    const seen = (x) => { use.hear(x.week); const u = use.now(); if (u && s.warnings.includes(unwatched)) { s.warnings = s.warnings.filter((w) => w !== unwatched); writeJson(file, s) } const now = JSON.stringify(u); if (u && now !== told) { told = now; try { writeJson(join(dir, 'usage.json'), { at: new Date().toISOString(), ...u }) } catch {} } }, ran = (who, r) => { seen(r); if (r.limited) pausedTo = Number.isFinite(r.limited) ? r.limited + 60000 : Infinity; record(dir, 'lead', { text: who + (r.stopped ? ' was stopped: ' + r.stopped : ' ended its turn' + (r.code ? ' with an error: ' + (r.err || r.text).trim().slice(0, 300) : '')) + '.' }) }
     let halt = null // set once: every agent that is running stops
 
     const steps = stepKeeper(dir) // for Night View

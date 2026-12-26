@@ -1,6 +1,6 @@
 // A stand-in for Claude Code in test-nightshift, as Lead and as worker: it asks the real guard hook before each step and reports through the real
 // nightlead.mjs. What it does follows from the scenario (its first argument), its prompt and the shift's records.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
 if (process.argv.slice(-3).join(' ') === 'plugin list --json') { if (process.argv[2] === 'nolist') process.exit(1); console.log(JSON.stringify([{ id: 'extra@somewhere' }, { id: 'own@builtin' }, ...(process.env.TEST_LATE && existsSync(process.env.TEST_LATE) ? [{ id: 'late@somewhere' }] : [])])); process.exit(0) }
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -19,9 +19,14 @@ const report = (more = {}) => tell('report', { changed: 'It', why: 'Rounding los
 const accept = (task, done) => tell('accept', { task, done, review: 'Read the diff.' })
 const forever = () => { setInterval(() => {}, 1000) }
 
+// Claude Code tells how much of the weekly limit is used at the start of a run, under the 5-hour one. "week": it goes up by 8% with each run; "noweek": it never tells; "lateweek": not in the first run.
+const runs = join(s.night.dir, 'runs.txt'), run = existsSync(runs) ? readFileSync(runs, 'utf8').length : 0; appendFileSync(runs, '.')
+if (how !== 'noweek' && !(how === 'lateweek' && run === 0)) { const soon = Math.floor(Date.now() / 1000) + 3600; console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: soon, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.1, resetsAt: soon, status: 'allowed' }, seven_day: { utilization: how === 'week' ? 0.4 + run * 0.08 : how === 'nearlyfull' ? 0.96 : 0.4, resetsAt: soon + 3 * 86400, status: 'allowed' } } } })) }
+
 if (/safety guard works/.test(prompt)) { if (how !== 'oldclaude') console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins: [{ name: 'own', source: 'own@builtin' }, ...(how === 'forced' ? [{ name: 'boss', source: 'boss@org' }] : [])] })); if (how !== 'noguard') bash('git push --dry-run origin HEAD'); say('done') }
 else if (/closing report/.test(prompt)) { tell('closing', { bottomLine: 'Two things were fixed.', finished: st().tasks.some((t) => t.state === 'done') ? ['Bills add up and small amounts show right.'] : [], lookAt: ['Try a bill for three.'], suggestions: ['Answer the question.', 'Keep the night.'], risks: ['The tip can be negative.'], nextTasks: ['Add --tip.'], firstCommands: ['npm test'] }); say('done') }
-else if (how === 'silent') say('hello')
+else if (how === 'silent' || how === 'noweek' || how === 'lateweek' || (how === 'week' && run > 5)) say('hello')
+else if (how === 'week') { must(tell('decision', { choice: 'Look first', context: 'Order', options: ['look', 'do'], reason: 'Care', reverse: 'Nothing to do' }), /decision log/); say('done') }
 else if (s.role === 'worker') {
   const t = st().tasks.find((x) => x.id === s.task.id)
   must(tell('accept', { task: t.id }), /The words are: status, report, stuck/); must(tell('park', { task: t.id }), /The words are/) // only the Lead may
