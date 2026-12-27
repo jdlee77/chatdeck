@@ -20,6 +20,7 @@ import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
 import { LIMITS, FIRST_PROFILES, span } from './profiles.mjs'
 import { approvedList, spend } from './resetlist.mjs'
 import { projectOf } from './project.mjs'
+import { waitingWork } from './nightmorning.mjs'
 import { FORMS, WORKER_FORMS, statusText } from './nightlead.mjs'
 import { some, clock } from './looks.mjs'
 
@@ -112,7 +113,7 @@ ${tasks.text.trim() || 'There is none.'}
 
 ${s.list ? 'There is no fallback work in this shift.' : 'FALLBACK WORK, when the backlog is done or blocked, in this order: failing or flaky tests; missing tests on important code; small bugs and TODOs; documentation; lint and type errors; research written to a file in docs.'}
 
-${checksText(s, start)}
+${s.waiting?.length ? 'WAITING FOR THE PERSON\'S REVIEW. Earlier nights did this, and your copy doesn\'t have it. Leave out what is done here, and leave these files alone:\n' + s.waiting.map((w) => '- ' + w.night + ': ' + w.tasks.join('; ') + '\n  Files: ' + w.files.slice(0, 60).join(', ') + (w.files.length > 60 ? ' and ' + (w.files.length - 60) + ' more' : '')).join('\n') + '\n\n' : ''}${checksText(s, start)}
 Begin with status.`
 }
 export function workerPrompt(s, w, t, start) {
@@ -207,7 +208,7 @@ export async function shift(o) {
     say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, LIMITS.minutes[1]) + ' minutes, with ' + some(set.workers, 'worker') + '.')
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
-    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, after: o.after === true, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
+    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, after: o.after === true, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, waiting: o.list ? [] : waitingWork(repo, env), hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (o.profile ? ' Profile: ' + o.profile + '.' : '') + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }

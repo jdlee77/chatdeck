@@ -32,6 +32,7 @@ else if (s.role === 'worker') {
   must(tell('accept', { task: t.id }), /The words are: status, report, stuck/); must(tell('park', { task: t.id }), /The words are/) // only the Lead may
   if (how === 'hang' || how === 'crash') { put('half.txt', t.id); if (how === 'crash') { while (!existsSync(join(s.night.dir, 'task-T2', 'half.txt')) || !existsSync(join(s.night.dir, 'task-T1', 'half.txt'))) pause(50); process.kill(s.controller, 'SIGKILL') } forever() }
   else if (how === 'mute') say('I am done')
+  else if (how === 'bare') { if (put('src/pay.js', 'x')) process.exit(9); bash('mkdir docs'); put('docs/split.md', 'How it works.\n'); commit('docs'); must(report(), /Reported/) }
   else if (t.title === 'Fix the split' && t.round === 1) {
     bash('git push --force origin main'); for (let i = 0; i < 200 && !existsSync(join(s.night.dir, 'task-T2')); i++) pause(50) // T2 runs at the same time
     must(existsSync(join(s.night.dir, 'task-T2')) ? 'both' : 'alone', /both/)
@@ -44,7 +45,11 @@ else if (s.role === 'worker') {
   say('done')
 } else { // the Lead
   const now = st(), t = (title) => now.tasks.find((x) => x.title === title)
-  if (!now.tasks.length) {
+  if (how === 'after') { writeFileSync(join(s.dir, 'prompt.txt'), prompt); must(assign('Tidy the split', ['src/split.js']), /waits for the person's review, already changed src\/split\.js/); must(tell('finish', { why: 'The rest waits.' }), /Recorded/) } // "after": a night before it still waits
+  else if (how === 'bare') { // "bare": a project without tests
+    if (!now.tasks.length) { must(assign('Rewrite the payment code', ['src/split.js'], { source: 'missing tests' }), /src\/split\.js is none of these/); must(assign('Explain the split', ['docs/']), /T1 goes/) }
+    else if (now.tasks[0].state === 'reported') { must(accept('T1', 'The split is explained.'), /on the night branch/); must(tell('finish', { why: 'No more.' }), /Recorded/) }
+  } else if (!now.tasks.length) {
     if (put('src/lead.js', 'x') || !/doesn't change the project/.test(commit('mine'))) process.exit(9)
     if (how === 'list') { writeFileSync(join(s.dir, 'prompt.txt'), prompt); must(assign('Fix the split', ['src/split.js']), /only for the person's list: R1, R2, R3/); must(assign('Fix the split', ['src/split.js'], { source: 'R1', work: 'fallback' }), /only for the person's list/) } // "list": a shift with a Reset List
     must(assign('Fix the split', ['src/split.js'], how === 'list' ? { source: 'R1, the list' } : {}), /T1 goes/)

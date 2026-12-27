@@ -4,6 +4,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- Fixed: **Night Shift keeps approved commands in the night's own copy.** An approved command could be given another folder, as in `npm run build -C ../other`. Now nothing added to it may point outside the copy. Package lists of more kinds of project are protected (`requirements/`, Gradle, Deno and others), a project without tests really gets only documentation, research and tests, and the Lead leaves alone what a night waiting for your review already changed.
 - **Night Shift reads its own rules in one place.** Usage, the project a folder belongs to and why a shift ended each have one answer now. A weekly limit seen as nearly used up holds until it resets, not for 6 hours; a second working copy of a project counts as that project; and what happens after a shift no longer depends on the wording of a sentence.
 - **Commands** at the bottom of the sidebar opens the command palette, so you don't need to know its keys. It shows them too.
 - **Phone page.** See from your own phone what is working, what needs you, how the Night Shift goes and the last 12 Morning Briefings. It only shows. Phone page, in the sidebar, switches it on with a 6-digit PIN and a code to scan. It is shared through Tailscale with your own account only, never on the internet, and stops when Herdr closes. No messages, code or conversation titles, except what a briefing says.

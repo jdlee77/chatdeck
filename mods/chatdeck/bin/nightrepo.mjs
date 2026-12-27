@@ -55,8 +55,10 @@ export function openTask(night, id) {
 export const wasThere = (dir, start, rel) => git(dir, ['cat-file', '-e', start + ':' + rel.replace(/\\/g, '/')], { ok: true }).code === 0
 
 const LEAKS = [[/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'], [/\b(AKIA|ASIA)[A-Z0-9]{16}\b/, 'an AWS key'], [/\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})/, 'a GitHub token'], [/\bsk-ant-[\w-]{20,}/, 'an Anthropic key'], [/\bsk_live_[A-Za-z0-9]{16,}/, 'a Stripe key'], [/\bxox[abprs]-[\w-]{20,}/, 'a Slack token']]
-/** Everything wrong with the change from base to head, in plain words. Empty: it may go on the night branch. */
-export function checkChange(dir, start, base, head, offLimits = []) {
+/** What a finished task changed. commit: its merge on the night branch. */
+export const changedIn = (repo, commit) => line(repo, ['diff', '--name-only', commit + '^1', commit]).split('\n').filter(Boolean)
+/** Everything wrong with the change from base to head, in plain words. Empty: it may go on the night branch. rules: { offLimits, hasTests }, as the guard's. */
+export function checkChange(dir, start, base, head, rules = {}) {
   const bad = []
   if (git(dir, ['merge-base', '--is-ancestor', base, head], { ok: true }).code !== 0) return ['It doesn\'t build on the night\'s work: its history was rewritten.']
   // Every commit, not only the end: a secret added and taken out again is still in the history.
@@ -68,7 +70,7 @@ export function checkChange(dir, start, base, head, offLimits = []) {
       const [, mode, , , kind] = f[i++].split(' '); const a = f[i++], b = /^[RC]/.test(kind) ? f[i++] : a
       if (kind[0] === 'R') moves++
       if (kind === 'D' && whole && wasThere(dir, start, a)) bad.push('It deletes ' + a + ', which was there before the shift.')
-      for (const p of new Set([a, b])) { const why = protectedFile(p, offLimits); if (why) bad.push('It changes ' + p + ': ' + why + '.') }
+      for (const p of new Set([a, b])) { const why = protectedFile(p, rules); if (why) bad.push('It changes ' + p + ': ' + why + '.') }
       if (mode === '120000') bad.push(b + ' is a link to another place.')
       if (mode === '160000') bad.push(b + ' brings in another repository.')
     }
@@ -81,16 +83,16 @@ export function checkChange(dir, start, base, head, offLimits = []) {
   return [...new Set(bad)]
 }
 /** What is wrong with a task's work as it stands, before anyone reviews it: { head, why: [] }. */
-export function inspectTask(night, task, offLimits = []) {
+export function inspectTask(night, task, rules = {}) {
   const head = line(night.repo, ['rev-parse', 'refs/heads/' + task.branch])
   if (git(task.worktree, ['status', '--porcelain']).out.trim()) return { head, why: ['It has changes that aren\'t committed.'] }
-  return { head, why: checkChange(night.repo, night.start, line(night.repo, ['merge-base', head, 'refs/heads/' + night.branch]), head, offLimits) }
+  return { head, why: checkChange(night.repo, night.start, line(night.repo, ['merge-base', head, 'refs/heads/' + night.branch]), head, rules) }
 }
 /** Puts a finished task on the night branch as one merge commit, or says why not. The merge is made and tried in a folder of its own first
  *  (check: async (dir) => what is wrong), so the night branch only ever holds work that passed together with everything already on it.
  *  head: the commit that was reviewed; anything else on the task's branch is refused. { ok, commit } | { ok: false, why, clash } */
-export async function acceptTask(night, task, { offLimits = [], message, head, check = async () => [] } = {}) {
-  const seen = inspectTask(night, task, offLimits); if (seen.why.length) return { ok: false, why: seen.why }
+export async function acceptTask(night, task, { message, head, check = async () => [], ...rules } = {}) {
+  const seen = inspectTask(night, task, rules); if (seen.why.length) return { ok: false, why: seen.why }
   if (head && seen.head !== head) return { ok: false, why: ['It changed after it was reported.'] }
   if (line(night.worktree, ['symbolic-ref', '--short', 'HEAD']) !== night.branch || git(night.worktree, ['status', '--porcelain', '-uno']).out.trim()) return { ok: false, why: ['The night branch\'s folder isn\'t as Chatdeck left it.'] }
   const trial = trialFolder(night), from = line(night.worktree, ['rev-parse', 'HEAD'])

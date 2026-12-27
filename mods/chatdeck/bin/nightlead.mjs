@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { record, events, standing, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK, listId } from './nightstate.mjs'
 import { readJson } from './store.mjs'
 import { acceptTask, inspectTask, snapshotTask, catchUp } from './nightrepo.mjs'
-import { nightEnv } from './nightguard.mjs'
+import { nightEnv, isProduct } from './nightguard.mjs'
 import { isMain } from './program.mjs'
 
 const text = (v) => typeof v === 'string' && v.trim().length > 0, list = (v) => Array.isArray(v) && v.length > 0 && v.every(text)
@@ -76,7 +76,7 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
     const { o, bad } = readForm(s, word, form, forms); if (bad) return no(bad)
     if (word === 'stuck') { record(dir, 'stuck', { id: t.id, trouble: pick(forms.stuck, o) }); return yes('The Lead knows. End your turn.') }
     const not = (why, more = '') => { record(dir, 'not-ready', { id: t.id, why }); return no('Not ready:\n' + why.map((x) => '- ' + x).join('\n') + more + (t.tries.length >= 1 ? '\nIf this is the same reason as before, use stuck.' : '')) }
-    const seen = inspectTask(s.night, s.task, s.offLimits); if (seen.why.length) return not(seen.why)
+    const seen = inspectTask(s.night, s.task, s); if (seen.why.length) return not(seen.why)
     const k = await checked(s.task.worktree, s.before); if (k.bad.length) return not(k.bad, tails(k.c))
     if (standing(events(dir)).phase !== 'work') return no('Work has stopped. End your turn.')
     record(dir, 'report', { id: t.id, report: pick(forms.report, o), head: seen.head }); return yes('Reported. End your turn; the Lead reviews it.')
@@ -95,7 +95,8 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
     if (st.open.length >= s.workers) return no('All ' + s.workers + ' workers have a task. Review what is reported, or end your turn and wait.')
     if (s.list && (o.work === 'fallback' || !listId(o.source, s.list.tasks))) return no('This shift is only for the person\'s list: ' + s.list.tasks.join(', ') + '. Put the task\'s number first in "source", with "work": "backlog". If all are done or parked, use finish.')
     if (st.fallback && !s.list && o.work !== 'fallback') return no(PARKS_BEFORE_FALLBACK + ' tasks were parked in a row. Choose fallback work.')
-    if (!s.hasTests && !/\b(docs?|documentation|readme|research|tests?|testing|coverage)\b/i.test(o.title + ' ' + o.source)) return no('This project has no tests, so tonight allows only documentation, research and writing tests. Name which of these it is in "source".')
+    const code = s.hasTests ? null : o.files.find(isProduct); if (code) return no('This project has no tests, so tonight allows only documentation, research and writing tests. ' + code + ' is none of these.')
+    for (const w of s.waiting || []) { const f = overlap(o.files, w.files); if (f) return no('The night of ' + w.night + ', which waits for the person\'s review, already changed ' + f + '. Choose a task that leaves its files alone; name exact files, not a whole folder.') }
     for (const t of st.open) { const f = overlap(o.files, t.files); if (f) return no(t.id + ' is already changing ' + f + '. Two workers never change the same files at once: choose another task, or wait for it.') }
     const id = 'T' + (st.tasks.length + 1); record(dir, 'assign', { id, ...pick(forms.assign, o) }); return yes(id + ' goes to a worker.\n' + statusText(s, standing(events(dir)), now))
   }
@@ -120,7 +121,7 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
   // accept
   if (t.state !== 'reported') return no(t.id + ' has no report to accept.')
   let k = null
-  const r = await acceptTask(s.night, task, { offLimits: s.offLimits, head: t.head, message: 'Night task ' + t.id + ': ' + t.title, check: async (at) => { const i = await prepare(at, nightEnv(env, join(dir, 'empty'), s.keep)); if (i) return [i]; k = await checked(at, st.latest); return standing(events(dir)).phase === 'work' ? k.bad : ['Work has stopped.'] } })
+  const r = await acceptTask(s.night, task, { offLimits: s.offLimits, hasTests: s.hasTests, head: t.head, message: 'Night task ' + t.id + ': ' + t.title, check: async (at) => { const i = await prepare(at, nightEnv(env, join(dir, 'empty'), s.keep)); if (i) return [i]; k = await checked(at, st.latest); return standing(events(dir)).phase === 'work' ? k.bad : ['Work has stopped.'] } })
   if (!r.ok) { record(dir, 'not-accepted', { id: t.id, why: r.why, clash: Boolean(r.clash) }); return no('Not accepted:\n' + r.why.map((x) => '- ' + x).join('\n') + (k ? tails(k.c) : '') + '\nSend it back with what to change, or park it.') }
   for (const c of t.report.choices) record(dir, 'decision', { task: t.id, ...pick(FORMS.decision, c) })
   record(dir, 'accept', { id: t.id, done: o.done, review: o.review, commit: r.commit, checks: k.c }); catchUp(s.night, s.task)

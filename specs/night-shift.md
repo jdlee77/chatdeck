@@ -77,7 +77,8 @@ can't change the rules.
 documentation; lint and type errors; research written to a file.
 
 **The loop:** plan, assign, work, Lead review, accept onto the night branch, log. The Lead avoids tasks that overlap
-with nights still waiting for review.
+with nights still waiting for review: it is told what they did, and a task that names a file they changed is refused.
+A shift with a Reset List is left out of this, because the person chose those tasks knowing about the waiting night.
 
 **Deciding alone:** small, easily undone choices are made and written in the decision log. Anything that affects what
 the product does, or is hard to undo, becomes a Decision Needed. Chatdeck's habit of taking a question's default
@@ -103,6 +104,8 @@ that approves unknown commands by day is off: the answer is yes or no at once.
 
 - Allowed: commands on a known-safe list, plus the project's own test, type check, build and lint commands, which the
   person approves once per project. A suggestion the form hasn't shown for that project before is ticked and marked as new.
+- Whatever is added to an approved command must stay in the task's own copy: an option or value that names another
+  folder, a home folder or a file with secrets is refused, whatever the option is called.
 - `node` may only say its version, unless the person approves more.
 - Everything else is refused with "park it and move on", and listed in the briefing so the person can allow more.
 
@@ -118,7 +121,8 @@ none was executed):
 
 **Layer 2: results.** Agents can't put work on the night branch. When the Lead accepts a task, Chatdeck checks the
 actual change and refuses it if it touches secrets, `.env`, CI, permissions, Claude Code or Herdr settings or paths
-marked off limits; adds or upgrades a dependency; changes a data migration; deletes files the shift didn't create;
+marked off limits; adds or upgrades a dependency; changes a data migration; is anything but documentation, research or tests in a project
+without tests; deletes files the shift didn't create;
 renames or moves more than 10 files; or adds test failures. This catches what a script did that layer 1 couldn't see.
 
 **Layer 3: no keys.** Night agents start without the person's GitHub, deployment and cloud logins, as far as the
@@ -138,7 +142,8 @@ person's user account. The first projects should have nothing live attached.
 **Built (phase 2):** `bin/nightguard.mjs` (layers 1 and 3, the self-check, the hook), `bin/nightrepo.mjs` (tag, branch,
 worktrees, layer 2) and `bin/nightdemo.mjs`. See it work: `node mods/chatdeck/bin/nightguard.mjs demo`.
 
-- What got through: a script or test an agent writes and then runs as part of the project's approved test command. It
+- What got through: a script, test or settings file for a tool (such as a build's) that an agent writes and then runs as
+  part of the project's approved commands. It
   can read, change or delete any file the person's account can, and use the internet. Layer 2 sees only what
   ends up in the change, and layer 3 only removes the logins it knows.
 - Stricter than planned: every change to a package file such as `package.json` is refused, and shell lines with

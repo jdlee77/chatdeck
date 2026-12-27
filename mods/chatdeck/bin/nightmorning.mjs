@@ -2,7 +2,7 @@
 // folder of the shift's own first; the person's main branch moves only when that worked, by one merge commit, so one command takes it all back.
 import { join, resolve, sep, basename } from 'node:path'
 import { existsSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
-import { git, gitWord, trialFolder, closeFolder, mainBranch } from './nightrepo.mjs'
+import { git, gitWord, trialFolder, closeFolder, mainBranch, changedIn } from './nightrepo.mjs'
 import { nightEnv, realPlace } from './nightguard.mjs'
 import { nightHome, events, standing, runChecks, prepare, worse } from './nightstate.mjs'
 import { readJson, writeJson } from './store.mjs'
@@ -37,13 +37,15 @@ export function shiftFolders(env = process.env) {
 }
 /** The same, with where each stands (which asks git). */
 export const allShifts = (env = process.env) => shiftFolders(env).flatMap((s) => { try { return [{ s, review: reviewOf(s) }] } catch { return [] } })
+/** What the nights of this project that wait for a review have done: [{ night, tasks: [title], files }]. */
+export const waitingWork = (repo, env = process.env) => shiftFolders(env).filter((s) => s.repo === repo).flatMap((s) => { try { if (reviewOf(s).state !== 'waiting') return []; const done = standing(events(s.dir)).tasks.filter((t) => t.state === 'done'); return [{ night: s.night.name, tasks: done.map((t) => t.title), files: [...new Set(done.flatMap((t) => changedIn(repo, t.commit)))] }] } catch { return [] } })
 /** The ones a list shows, and how many of them. */
 export const toShow = (x) => x.review.state !== 'running' && x.review.state !== 'gone', SHOWN = 12
 
 /** Makes the bundle in the trial folder: the whole night, or the chosen tasks picked onto the night's start. { head } | { why, needs } */
 function bundle(s, st, ids, trial) {
   if (!ids) return { head: tip(s.repo, s.night.branch) }
-  const done = st.tasks.filter((t) => t.state === 'done'), files = (t) => line(s.repo, ['diff', '--name-only', t.commit + '^1', t.commit]).split('\n')
+  const done = st.tasks.filter((t) => t.state === 'done'), files = (t) => changedIn(s.repo, t.commit)
   git(trial, ['reset', '--hard', '--quiet', s.night.start])
   for (const t of done.filter((x) => ids.includes(x.id))) {
     if (git(trial, ['cherry-pick', '-m', '1', t.commit], { ok: true }).code === 0) continue
