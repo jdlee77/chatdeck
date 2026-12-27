@@ -5,6 +5,8 @@ export const DARK = { background: '#0b0d10', surface: '#15181c', hover: '#2a2f36
 
 export const STATUSES = ['blocked', 'working', 'done', 'idle'] // what matters most first
 export const statusWord = (st) => (st === 'blocked' ? 'needs you' : st === 'working' ? 'working' : st === 'done' ? 'done' : 'idle')
+/** "1 needs you", "2 need you", "3 working". */
+export const countWord = (n, st) => n + ' ' + (st === 'blocked' && n !== 1 ? 'need you' : statusWord(st))
 /** t: a theme with Herdr's names. */
 export const statusColor = (t, st) => (st === 'blocked' ? t.blocked : st === 'working' ? t.working : st === 'done' ? t.done : t.dim)
 export const some = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)

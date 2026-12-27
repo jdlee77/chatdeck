@@ -14,6 +14,16 @@ header h1 { flex: 1; min-width: 0; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 10px 14px; text-align: left; }
 .row + .row { border-top: 1px solid var(--border); }
 .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folds { display: grid; gap: 10px; margin-top: 26px; }
+.fold { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.fold h2 { margin: 0; font-size: 16px; color: var(--foreground); }
+.fold h2 .row { min-height: 54px; font-weight: 600; }
+.fold .line { text-align: right; font-size: 14px; font-weight: 400; color: var(--muted); }
+.fold > .card { border-width: 1px 0 0; border-radius: 0; }
+.fold > .quiet { padding: 0 14px 14px; }
+.more, .less { flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.less { transform: translateY(2px) rotate(225deg); }
+.go-on { flex: none; color: var(--muted); font-size: 20px; line-height: 1; }
 .counts { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-size: 14px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }

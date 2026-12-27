@@ -1,7 +1,8 @@
 // The phone page in the browser. It only draws what /data gives it, always as text and never as HTML. Words and colours: bin/looks.mjs.
-import { DARK, STATUSES, some as many, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
+import { DARK, STATUSES, some as many, statusWord, countWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
 import { blocks, pieces } from '/brief.js'
 import { teamMap } from '/map.js'
+import { needs, glance, teamLink } from '/home.js'
 
 const page = document.getElementById('page'), EVERY = 10000, OLD = 30000
 for (const [k, v] of Object.entries(DARK)) document.documentElement.style.setProperty('--' + k, v)
@@ -20,7 +21,7 @@ const ago = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 5
 /** go: where a tap leads. */
 function group(x, go) {
   const some = STATUSES.filter((s) => x.counts[s] > 0)
-  return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, el('div', null, x.name), x.questions?.length > 0 && el('div', { color: DARK.blocked }, many(x.questions.length, 'question') + ' for you')), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), x.counts[s] + ' ' + statusWord(s))) : el('span.quiet', null, 'no conversations')))
+  return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, el('div', null, x.name), x.questions?.length > 0 && el('div', { color: DARK.blocked }, many(x.questions.length, 'question') + ' for you')), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), countWord(x.counts[s], s))) : el('span.quiet', null, 'no conversations')))
 }
 function meter(name, m, over) {
   const x = meterLook(m, over), fill = el('i'), track = el('div.track', null, fill), at = (p) => Math.max(0, Math.min(100, p)) + '%'
@@ -54,13 +55,25 @@ const openTeam = () => { const id = (/^#team-(.+)$/.exec(location.hash) || [])[1
 const backTo = () => el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'), el('span.grow'), lockButton())
 /** How old what is shown is, when that needs saying. */
 const stale = (d, what) => { const age = Date.now() - (d.now.at ?? 0); return lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(Date.now() - got) + '.') : age > OLD && el('p.warn', null, d.now.at ? 'Chatdeck isn\'t reporting. ' + what + ' from ' + ago(age) + '.' : 'Chatdeck hasn\'t reported yet. Is it open on the computer?') }
+// Which sections are open is kept on the phone: their names only, nothing that was shown.
+const KEPT = 'chatdeck-open', opened = new Set((() => { try { return JSON.parse(localStorage.getItem(KEPT)) || [] } catch { return [] } })())
+function turn(id, on = !opened.has(id)) { if (on) opened.add(id); else opened.delete(id); try { localStorage.setItem(KEPT, JSON.stringify([...opened])) } catch {} draw() }
+/** A section that opens and closes with a tap. inside(): what is in it, made only while it is open. */
+function fold(id, title, line, inside) {
+  const on = opened.has(id)
+  return el('section.fold', null, el('h2', null, el('button.row', { type: 'button', id: 'fold-' + id, ariaExpanded: String(on), onclick: () => turn(id) }, el('span', null, title), el('span.grow.line', null, on ? '' : line), el('span.' + (on ? 'less' : 'more')))), on && inside())
+}
+const needRow = (x) => el(x.go ? 'button.row' : 'div.row', x.go ? { type: 'button', onclick: () => { if (x.go === 'open-nights') turn('nights', true); else location.hash = x.go } } : null, dot(DARK.blocked), el('div.grow', null, el('div', null, x.name), el('div.quiet', null, x.what)), x.go && el('span.go-on', null, '›'))
 function main() {
-  const d = data, age = Date.now() - (d.now.at ?? 0), empty = !d.now.spaces.length && !d.now.teams.length
+  const d = data, age = Date.now() - (d.now.at ?? 0), need = needs(d), at = glance(d, Date.now())
   return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && el('p.quiet', null, 'Made-up data, to look at the page.'),
     stale(d, 'Now and Teams are'),
-    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map((x) => group(x)))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map((x) => group(x, x.members.length > 0 && 'team-' + encodeURIComponent(x.id))))),
-    section('Night Shift', shift(d.shift)), section('Morning Briefings', nights(d.nights))]
+    (d.now.at || need.length > 0) && section('Needs you', need.length ? el('div.card', null, need.map(needRow)) : el('p.quiet', null, 'Nothing needs you right now.')),
+    el('div.folds', null,
+      fold('now', 'Now', at.now, () => (!d.now.at ? el('p.quiet', null, 'Not known yet.') : d.now.spaces.length ? el('div.card', null, d.now.spaces.map((x) => group(x))) : el('p.quiet', null, 'Nothing is open.'))),
+      d.now.teams.length > 0 && fold('teams', 'Teams', at.teams, () => el('div.card', null, d.now.teams.map((x) => group(x, teamLink(x))))),
+      fold('shift', 'Night Shift', at.shift, () => shift(d.shift)), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)))]
 }
 function briefing(id) {
   const back = backTo()
@@ -101,9 +114,9 @@ let place = null, ready = false
 function draw() {
   const id = open(), tm = openTeam(), here = locked ? 'pin' : id || (tm ? 'team ' + tm : ''), moved = here !== place, has = Boolean(id) && brief?.id === id
   if ((locked || id) && !moved && has === ready) return // what is typed, or the place in a briefing, would be lost
-  place = here; ready = has
+  place = here; ready = has; const at = document.activeElement?.id
   if (locked) page.replaceChildren(...pinBox()); else if (id) page.replaceChildren(...briefing(id)); else if (data) page.replaceChildren(...(tm ? team(tm) : main()).filter(Boolean)); else page.replaceChildren(el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…'))
-  if (moved) scrollTo(0, 0)
+  if (moved) scrollTo(0, 0); else if (at) document.getElementById(at)?.focus({ preventScroll: true }) // drawn again: whoever reads it by voice or keys stays there
 }
 const ask = async (path, more) => { const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...more }); if (r.status === 401) return null; if (!r.ok) throw new Error(String(r.status)); return r.json() }
 const send = (path, x) => ask(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) })

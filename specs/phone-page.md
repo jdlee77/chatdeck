@@ -23,6 +23,9 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    needs you, and the team says it is stopped when nobody works. Added on 2026-12-27 at your request; questions are shown as they were written, so they can name code and files.
    A question's Details stay on the computer, and so does answering.
 
+**The main page** starts with **Needs you**: teams with questions, waiting conversations (only counted), a Night Shift that was cut off or didn't start, and briefings to review. Then Now, Teams,
+Night Shift and Morning Briefings, each opened and closed with a tap. A closed one says in one line how it is. The phone keeps which are open, by the names of the sections only.
+
 It refreshes every 10 seconds while open and says how old the information is.
 
 **Never on it:** messages, replies, what an ordinary conversation asks you, code, commands, file names, folder paths, and **conversation titles**, because Claude
@@ -74,7 +77,7 @@ No part is written twice, and each does one job:
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. |
-| `phone/` | The page in the browser; `phone/map.js` is the team map. Only draws, and always as text. |
+| `phone/` | The page in the browser; `phone/map.js` is the team map. Only draws, and always as text. `phone/home.js` works out what needs you and the lines of the closed sections. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
@@ -106,7 +109,27 @@ The team map, the same way:
 
 1. **Made-up teams,** on the computer (`node phone.mjs sample`). Built.
 2. **Real teams,** on your phone. Built; not yet seen on a real phone.
-3. **A running Night Shift** as the same map.
+3. **A running Night Shift** as the same map: now part of the universe, below.
+
+## Next: agreed 2026-12-27
+
+Until a phase is built, what this spec says above holds: the page shows no conversation text and can't do anything. Each phase is shown working before the next starts.
+
+1. **A tidy main page.** Built; not yet seen on a real phone.
+2. **The universe:** one map with every running team as its own cluster, and a running Night Shift as one too. Drag to turn, pinch to zoom, tap a team to fly to it. Names face you; a team that needs you glows
+   red. First with made-up teams. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`.
+3. **Read what agents say:** tap an agent for its conversation, or a line between two for the messages they sent each other.
+4. **Answer a team's questions,** the same way as on the computer, with a confirmation.
+
+The choices:
+
+1. **What the phone may do** is one setting in the Phone page window, changed only at the computer: **Status only** (as today, and what it stays on), **Read**, or **Read and answer**. Setup doesn't ask.
+2. **In a conversation:** what you and the agents wrote, and plain step lines such as "Edited a file". No file contents, commands or their output. What looks like a password or key is hidden; that catches the
+   common kinds, not every one.
+3. **Team members only.** Ordinary conversations stay counts.
+4. **Never from the phone:** approving a release or a permission, merging, deleting, changing settings or the PIN.
+5. **Answering asks for the PIN again** before the first answer each time the page is opened. The computer keeps a list of what was answered from the phone.
+6. **No new instructions to agents** from the phone. To be decided after using answers for a while.
 
 Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right
 account; the lockout holds after a restart; no request changes a file outside the page's own.

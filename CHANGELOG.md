@@ -4,6 +4,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **A tidier phone page.** What needs you comes first. Now, Teams, Night Shift and Morning Briefings open and close with a tap; a closed one says in one line how it is.
 - **Type `/` to see your skills and commands.** The list shows what the conversation can really use, plugins included, with a short description, and narrows as you type. Arrow keys and Enter, or a click, put one in the box. It is the same in every conversation, a team member's chat and the bar under a team's map.
 - Fixed: **a `/` command typed in the bar under a team's map now starts.** The lead used to get it as text to read.
 - Fixed: **"Sending…" no longer hangs.** The check whether a message arrived could stop halfway; after a `/` command it then held back your next message for up to 3 minutes.

@@ -33,6 +33,21 @@ await t('only what is named gets on the page', () => {
   assert.deepEqual(pickNow(all.now).spaces, [{ name: 'Bill', counts: { blocked: 0, working: 1, done: 0, idle: 0 } }]); assert.equal(pickShift(all.shift).workers[0].title, 'Round'); assert.equal(pickNights(all.nights).length, 14)
   for (const x of [undefined, null, {}, { spaces: 'x' }]) assert.deepEqual(pickNow(x).spaces, []); assert.equal(pickShift(null), null); assert.deepEqual(pickNights(null), []); assert.deepEqual(pickShift({ phase: 'refused', outcome: { why: S } }), { phase: 'refused' }); const bad = pickShift({ ...all.shift, broke: true, why: 'something went wrong (' + S + ')' }); assert.equal(bad.broke, true); assert.ok(!JSON.stringify(bad).includes(S))
 })
+// ---- the main page ----
+const home = await import('data:text/javascript,' + encodeURIComponent(readFileSync(new URL('../mods/chatdeck/phone/home.js', import.meta.url), 'utf8').replace("'/looks.mjs'", "'" + new URL('../mods/chatdeck/bin/looks.mjs', import.meta.url) + "'")))
+const shown = (d) => ({ now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) })
+await t('what needs you comes first, and leads to where it is', () => {
+  const need = (kind) => home.needs(shown(sample(kind).data()))
+  assert.deepEqual(need('work'), [{ name: 'Checkout redesign', what: '2 questions for you', go: 'team-checkout' }, { name: 'Bill splitter', what: '1 conversation needs you', go: null }, { name: 'Bill splitter', what: 'Morning Briefing to review', go: 'briefing-n1' }])
+  assert.deepEqual(need('quiet'), []); const d = shown(sample('work').data()); d.now.teams = []; d.now.spaces[0].counts.blocked = 2; d.nights[1].state = 'waiting'; d.shift = { phase: 'cut' }
+  assert.deepEqual(home.needs(d).map((x) => [x.what, x.go]), [['2 conversations need you', null], [looks.noShift({ phase: 'cut' }), null], ['2 to review', 'open-nights']])
+})
+await t('a closed section says in one line how it is', () => {
+  const at = Date.now(), line = (kind) => home.glance(shown(sample(kind, at).data()), at)
+  assert.deepEqual(line('work'), { now: '1 needs you, 2 working, 1 done', teams: '1 needs you, 6 working, 4 done', shift: '2 h 36 min left, 3 done, 1 parked', nights: '1 to review' })
+  assert.deepEqual(line('quiet'), { now: '1 done', teams: 'nobody at work', shift: 'not running', nights: 'none yet' }); assert.equal(line('over').shift, 'Shift finished: 5 done, 1 parked')
+  assert.equal(home.glance({ now: { at: null, spaces: [], teams: [] }, shift: null, nights: [] }, at).now, 'not known yet')
+})
 // ---- the lock ----
 const PIN = '481516', MIN = 60000
 await t('five wrong PINs in a row lock it for 15 minutes, also after a restart, and also for the right one', () => {
@@ -61,7 +76,7 @@ let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.cho
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
-  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/map.js', '/looks.mjs', '/teammap.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
+  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/map.js', '/home.js', '/looks.mjs', '/teammap.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
   assert.equal(JSON.parse((await ask('/briefing/n3')).body).text, '# Briefing 3')
 })
 await t('without the PIN there is only an empty page', async () => {
