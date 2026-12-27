@@ -4,7 +4,7 @@
 // and a board that can't be read was shown as an empty one.
 import './lib-testenv.mjs' // T211: first, before any Chatdeck module reads the environment
 import assert from 'node:assert/strict'
-import { writeFileSync, mkdirSync, mkdtempSync, symlinkSync, appendFileSync, chmodSync, rmSync } from 'node:fs'
+import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, symlinkSync, appendFileSync, chmodSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -20,6 +20,7 @@ await t('a chat that starts with a large screenshot is listed, by its text or as
   writeFileSync(join(d, 'none.jsonl'), JSON.stringify({ type: 'system', x: 'y'.repeat(400000) }) + '\n')
   const of = () => Object.fromEntries(history({ dirs: [d], cache }).items.map((x) => [x.path.split('/').pop(), x.first])), want = { 'a.jsonl': 'Why is this button blue?', 'b.jsonl': 'Image', 'c.jsonl': 'Image' }
   assert.deepEqual(of(), want); appendFileSync(join(d, 'a.jsonl'), user('more')); assert.deepEqual(of(), want, 'and still after it grew')
+  const c = JSON.parse(readFileSync(cache, 'utf8')); for (const k of Object.keys(c)) { c[k].first = null; delete c[k].early; delete c[k].image } writeFileSync(cache, JSON.stringify(c)); assert.deepEqual(of(), want, 'with a cache from before')
 })
 await t('a check stays fresh when what it checked is committed, and not when a file changes', async () => {
   const E = await import('../mods/chatdeck/bin/evidence.mjs'), dir = mkdtempSync(join(tmpdir(), 'tree-')), g = (...a) => { const r = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr) }, put = (f, c) => writeFileSync(join(dir, f), c), fp = () => E.treeFingerprint(dir)

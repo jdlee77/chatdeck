@@ -133,19 +133,20 @@ export function shellOf(tool, ti) {
   }
   return out
 }
-// A # that begins a word starts a comment: to the end of the line, or to the backtick that ends the command it is in.
+// A # that begins a word starts a comment: to the end of the line, or (inside `...`) to the backtick that ends the command it is in.
 const commentAt = (s, i) => s[i] === '#' && (i === 0 || /[\s;&|()`]/.test(s[i - 1]))
-const commentEnd = (s, i) => { while (i < s.length && s[i] !== '\n' && s[i] !== '`') i++; return i }
+const commentEnd = (s, i, inTick) => { while (i < s.length && s[i] !== '\n' && !(inTick && s[i] === '`')) i++; return i }
 /** text with the bodies of heredocs that only feed a data reader taken out (see above). opts.interp: also those fed to a script interpreter (Tier 0 (a)). */
 export function stripHeredocs(text, opts = {}) {
   const s = String(text); if (!s.includes('<<')) return s
-  let out = '', q = null, lineStart = 0, pending = []
+  let out = '', q = null, lineStart = 0, pending = [], tick = false
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
     if (q) { if (c === q) q = null; else if (c === '\\' && q === '"') { out += c; i++; if (i < s.length) out += s[i]; continue } ; out += c; continue }
     if (c === '"' || c === "'") { q = c; out += c; continue }
     if (c === '\\') { out += c; i++; if (i < s.length) out += s[i]; continue }
-    if (commentAt(s, i)) { const e = commentEnd(s, i); out += s.slice(i, e); i = e - 1; continue }
+    if (c === '`') tick = !tick
+    if (commentAt(s, i)) { const e = commentEnd(s, i, tick); out += s.slice(i, e); i = e - 1; continue }
     if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<' && s[i - 1] !== '<') {
       const m = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|([\w.-]+))/.exec(s.slice(i))
       if (m) {
@@ -177,7 +178,7 @@ export function stripHeredocs(text, opts = {}) {
 // index where its first quote or backslash starts (-1: none); redirectAt reads it.
 const quoteAt = new WeakMap()
 export function simpleCommands(text, depth = 0, opts = {}) {
-  const cmds = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1
+  const cmds = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1, tick = false
   const endWord = () => { if (has) { words.push(cur); qs.push(qa) } cur = ''; has = false; qa = -1 }
   const endCmd = () => { endWord(); if (words.length) { cmds.push(words); quoteAt.set(words, qs) } words = []; qs = [] }
   const s = stripHeredocs(text, opts)
@@ -186,7 +187,8 @@ export function simpleCommands(text, depth = 0, opts = {}) {
     if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) { cur += s[++i] } else cur += c; continue }
     if (c === '"' || c === "'") { q = c; has = true; if (qa < 0) qa = cur.length; continue }
     if (c === '\\' && i + 1 < s.length) { if (qa < 0) qa = cur.length; cur += s[++i]; has = true; continue }
-    if (!has && commentAt(s, i)) { i = commentEnd(s, i) - 1; continue }
+    if (!has && commentAt(s, i)) { i = commentEnd(s, i, tick) - 1; continue }
+    if (c === '`') tick = !tick
     if (c === ';' || c === '\n' || c === '|' || c === '(' || c === ')' || c === '`') { endCmd(); continue }
     if (c === '&') { if (s[i + 1] === '>' || s[i - 1] === '>' ) { cur += c; has = true } else endCmd(); continue }
     if (/\s/.test(c)) { endWord(); continue }

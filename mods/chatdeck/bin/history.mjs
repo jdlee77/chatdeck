@@ -75,7 +75,8 @@ for (const path of files.keys()) {
   let st; try { st = statSync(path) } catch { continue }
   const key = path
   let info = cache[key]
-  if (!info || info.size !== st.size || info.mtime !== st.mtimeMs) {
+  const old = info && !info.first && info.early === undefined // from before chats that start with an image were read further
+  if (!info || old || info.size !== st.size || info.mtime !== st.mtimeMs) {
     try { info = { ...scan(path, st, info), size: st.size, mtime: st.mtimeMs } } catch { continue }
   }
   nextCache[key] = info

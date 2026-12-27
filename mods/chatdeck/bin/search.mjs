@@ -14,7 +14,8 @@ const slashes = (p) => (p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLower
 const cwdFilter = slashes(opt('--cwd'))
 const inFolder = (cwd) => { const c = slashes(cwd); return c === cwdFilter || c.startsWith(cwdFilter + '/') }
 // The logs are JSON: a quote or a backslash is written \" and \\ there. The text is searched without its ** and ` marks, so the query loses them too.
-const rawQ = JSON.stringify(q).slice(1, -1), textQ = q.replace(/\*\*|`/g, '') || q
+const plain = (s) => s.toLowerCase().replace(/\*\*|`/g, '')
+const textQ = plain(q) || q, rawQ = JSON.stringify(textQ).slice(1, -1)
 if (!q) { console.log(JSON.stringify({ hits: [] })); process.exit(0) }
 const since = days ? Date.now() - days * 86400000 : 0
 const root = join(homedir(), '.claude', 'projects')
@@ -35,11 +36,11 @@ files.sort((a, b) => b.m - a.m)
 for (const f of files) {
   let raw
   try { raw = readFileSync(f.p, 'utf8') } catch { continue }
-  if (!raw.toLowerCase().includes(rawQ)) continue
+  if (!plain(raw).includes(rawQ)) continue
   let title = null, cwd = null, session = null
   const found = []
   for (const line of raw.split('\n')) {
-    if (!line || !line.toLowerCase().includes(rawQ) && !line.includes('"ai-title"') && cwd) continue
+    if (!line || !line.includes('"ai-title"') && cwd && !plain(line).includes(rawQ)) continue
     let o; try { o = JSON.parse(line) } catch { continue }
     if (o.cwd) cwd = o.cwd
     if (o.sessionId) session = o.sessionId

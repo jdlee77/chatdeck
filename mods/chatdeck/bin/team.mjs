@@ -137,7 +137,7 @@ import { reuseCounts, skipsText, SKIP_REASONS_SINCE } from './rework.mjs'
 import { CTX } from './compactrules.mjs'
 import { holdAdvice, taskTokens, memberContext, reuseFit, pickNote, tierStatus, bigTask, COUNT_MODEL, DEFAULT_WINDOW, BIG_TASK_TOKENS, TIER_NEAR, stripKeys } from './tokens.mjs'
 import { reuseSkip, skipReasonOf, idleWorkers, askedHint, REUSE_INSTRUCTIONS } from './reuse.mjs'
-import { peerLines } from './relay.mjs'
+import { peerLines, RELAY_MS } from './relay.mjs'
 import { parentOf, childrenOf, openChildren, childrenMap, rootOf, childFields, splitRefusal, reviewerOf, childLine, childCommits, treeText, stepChild, mergeChild, unmergedChildren } from './subtasks.mjs'
 import { isLinked, linksOf, addLink, removeLink, linkRefusal, validTeamId, PEEK_PARTS, peekPath } from './links.mjs'
 import { ask, jevOn, readChoice, statsOf, resumeOffers, readScore, largeContext, taskOverlap, EFFORT_RUBRIC, MODEL_CRITERIA, byRole, reworkWarnings, UNSURE_RULE } from './jev.mjs'
@@ -1310,7 +1310,7 @@ async function main() {
   // nothing) waits while the lead is idle and goes out with the next ones (the watchdog sends them within
   // REPORT_HOLD_MS, at once when the lead is working anyway or nobody else has work in progress). Anything else
   // goes now, taking the held ones and the lead's FYIs with it.
-  const deliverToLead = (leadM, envelope, routine) => {
+  const deliverToLead = (leadM, envelope, routine, relay = false) => {
     const leadIdle = leadM.status === 'idle' || leadM.status === 'done' || (process.env.CHATDECK_SELFTEST === '1' && !leadM.status)
     if (routine && !process.env.CHATDECK_NO_REPORT_HOLD && leadIdle) {
       addHeldReport(teamId, { from: myName, envelope })
@@ -1322,7 +1322,8 @@ async function main() {
     const r = hc(['send', leadM.address, (fy.length ? fyiBlock(fy) + '\n\n' : '') + [...held.map((h) => h.envelope), envelope].join('\n\n')])
     if (r.code !== 0) { // nothing is lost: it waits with the held reports, and the watchdog tries again
       for (const h of held) addHeldReport(teamId, h); for (const f of fy) addFyi(teamId, f)
-      addHeldReport(teamId, { from: myName, envelope }); ensureWatchdog(teamId)
+      if (!relay) addHeldReport(teamId, { from: myName, envelope }) // one to pass on is in the log as a relay: the watchdog delivers it itself, and twice would be wrong
+      ensureWatchdog(teamId)
       return 'queued'
     }
     noteCause(teamId, nameOf(leadM), 'report', myName)   // T92 wake ledger
@@ -1358,7 +1359,7 @@ async function main() {
   }
 
   const holdCommand = (to, text) => {
-    const u = usage(), h = addHold(teamId, { cmd, args: rawArgs, by: myName, from: me, after: u.fiveHour && u.fiveHour.resetsAt })
+    const u = usage(), h = addHold(teamId, { cmd: scoutFile ? 'scout' : cmd, args: rawArgs, by: myName, from: me, after: u.fiveHour && u.fiveHour.resetsAt })
     log(teamId, { kind: 'hold', from: myName, to, text: (cmd === 'start' ? 'start ' : '') + text.slice(0, 300), hold: h.id, after: h.after })
     ensureWatchdog(teamId)
     out({ held: h.id, runs: h.after ? 'when the 5-hour limit resets (' + h.after + ')' : 'at the next limit reset' })
@@ -1924,6 +1925,9 @@ async function main() {
       // A handoff leaves two members with one folder, and a folder with commits on no branch is the only thing that keeps them.
       const shared = Object.keys(all).filter((n) => n !== rm.toLowerCase() && resolve(all[n].path) === resolve(w.path)), user = shared.find((n) => findMember(n))
       if (user) fail(user + ' works in this folder too (' + w.path + '): team stop ' + user + ' first')
+      // A task handed over to a running member keeps its folder: the task says so, not worktrees.json.
+      const handed = boardToChange(teamId).tasks.find((x) => x.status !== 'done' && x.work_in && x.work_in.owner === x.owner && x.owner !== rm.toLowerCase() && resolve(x.work_in.path) === resolve(w.path))
+      if (handed) fail(handed.id + ' was handed over to ' + handed.owner + ' in this folder (' + w.path + ') and is not done yet. Remove it once ' + handed.id + ' is done')
       if (existsSync(w.path) && git(w.path, ['symbolic-ref', '-q', 'HEAD']).code !== 0) {
         const n = git(w.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--tags', '--remotes'])
         if (n.code === 0 && Number(n.out) > 0) fail(n.out + ' commit' + (n.out === '1' ? '' : 's') + ' in ' + w.path + ' are on no branch and would be lost. Keep them first: git -C "' + w.path + '" switch -c work/' + rm.toLowerCase())
@@ -1943,7 +1947,7 @@ async function main() {
     // A multi-select question (team ask --multi, team round): the answer is the picked options; a pick that is no option is refused before anything is recorded.
     // A round's picked items become board tasks linked to its request, here, so no pick is lost between the person and the board.
     const q0 = questionsOf(teamId).find((x) => x.id.toLowerCase() === qid.toLowerCase())
-    let answerText = text, madeTasks = []
+    let answerText = text, madeTasks = [], roundNow = null
     // A ship card (team ship): only the person answers it. Release records the approval `team release` takes; Not yet records nothing.
     if (q0 && q0.ship) {
       if (!byPersonCall) fail(q0.id + ' is the ship card: only the person answers it (Coordination, Questions for you). It is the one approval to release; nobody answers it for them.')
@@ -1959,11 +1963,12 @@ async function main() {
     }
     if (q0 && q0.multi) {
       const pk = parsePicks(text, q0.options || []), own = Boolean(pk.error) && inOwnWords(text); if (pk.error && !own) fail(q0.id + ': ' + pk.error)
-      if (q0.status === 'answered' && q0.round && (q0.round.tasks || !own)) fail(q0.id + ' is already answered (' + q0.answer + '): its tasks exist. Add anything more with team task add.')
+      if (q0.status === 'answered' && q0.round && (q0.round.tasks || !q0.round.deferred)) fail(q0.id + ' is already answered (' + q0.answer + ')' + (q0.round.tasks ? ': its tasks exist' : '') + '. Add anything more with team task add.')
       if (q0.round) for (const n of pk.picks) { const it = (q0.round.items || []).find((x) => x.n === n); if (it) madeTasks.push(addTask(teamId, { title: it.title, brief: it.brief || ('Picked in ' + q0.id + ' (round: ' + q0.round.topic + '). Data and the numbered list: spec ' + q0.round.spec + '.'), spec: q0.round.spec, request: q0.round.request }, myName || 'you')) }
+      if (q0.round) roundNow = { ...q0.round, deferred: own, ...(madeTasks.length ? { tasks: madeTasks.map((x) => x.id) } : {}) } // own words: the picks can still come
       answerText = own ? text : (pk.picks.length ? pk.picks.map((n) => (q0.options || [])[n - 1]).join('; ') : 'none') + (madeTasks.length ? ' → tasks ' + madeTasks.map((x) => x.id).join(', ') + ' (request ' + q0.round.request + ')' : '')
     }
-    const q = updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(madeTasks.length ? { round: { ...q0.round, tasks: madeTasks.map((x) => x.id) } } : {}) })
+    const q = updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(roundNow ? { round: roundNow } : {}) })
     if (!q) fail('no question ' + qid)
     log(teamId, { kind: 'answer', from: 'you', to: 'lead', text: q.id + ': ' + answerText, question: q.id })
     ensureWatchdog(teamId)
@@ -2269,12 +2274,15 @@ async function main() {
       const lockT = boardOf(teamId).tasks.find((x) => x.id === tid); if (isLocked(lockT)) fail(tid + ' is locked until ' + new Date(lockT.not_before).toLocaleString() + ' (--not-before). It cannot be taken before then; the watchdog tells its owner when it unlocks.')
       const waitT = boardOf(teamId).tasks.find((x) => x.id === tid); if (waitT && waitT.after && !doneIdsOf(teamId).has(waitT.after)) fail(tid + ' comes after ' + waitT.after + ', which is not done yet. Finish ' + waitT.after + ' first (team task show ' + waitT.after + '), or ask the lead to change the order')
       // Not one that someone is working on: checked and taken in one step, so two members taking it at once don't both get it. A member that has ended isn't working on it.
-      let busyWith = null
+      // Herdr and git are asked before the lock: other changes to the board wait for it.
+      let busyWith = null, over = null; const start = startMark(); rosterOf()
       const t = withBoardLock(teamId, () => {
-        const cur = boardOf(teamId).tasks.find((x) => x.id === tid), by = cur && cur.status === 'doing' && cur.owner !== myName ? cur.owner : null
+        const cur = boardToChange(teamId).tasks.find((x) => x.id === tid), by = cur && cur.status === 'doing' && cur.owner !== myName ? cur.owner : null
+        if (cur && (cur.status === 'review' || cur.status === 'done') && cur.owner && cur.owner !== myName) { over = cur; return null }
         if (by && (by === 'you' || (findMember(by) || {}).state === 'live')) { busyWith = by; return null }
-        return changeTask(teamId, tid, { owner: myName, status: 'doing', ...startMark() }, myName, 'taken')
+        return changeTask(teamId, tid, { owner: myName, status: 'doing', ...start }, myName, 'taken')
       })
+      if (over) fail(tid + (over.status === 'review' ? ' is in Review: ' : ' is done: ') + over.owner + ' finished it, so it was not taken. ' + (over.status === 'review' ? 'To send it back: team reject ' + tid + ' "<what to change>"' : 'More work on it is a new task: team task add "<title>"'))
       if (busyWith) fail(tid + ' is in Doing by ' + busyWith + ', so it was not taken. ' + (myName === 'lead' || myName === 'you' ? 'To hand it to someone else: team task assign ' + tid + ' <name>' : 'If you should have it, ask the lead to hand it over (team task assign ' + tid + ' ' + myName + '), or take another one: team task next'))
       if (!t) fail('no task ' + tid)
       log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' taken: ' + shortTitle(t.title), task: t.id })
@@ -2664,7 +2672,7 @@ async function main() {
       ? correctionOf({ text, reAsk, marked: correctionFlag, asks: asksOf(teamId), firstBrief: isFirstBrief(readLog(teamId), nameOf(target)) }) : null
     let interrupted = null
     let held = false, queued = false, autoTask = null, noted = null
-    if (viaLead) queued = deliverToLead(leadM, ('<team-message from="' + myName + '" to="' + to + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message> Pass it on unchanged with "team forward ' + to + ' --from ' + myName + '" (add a short note if needed), change it, or answer it yourself.'), false) === 'queued'
+    if (viaLead) queued = deliverToLead(leadM, ('<team-message from="' + myName + '" to="' + to + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message> Pass it on unchanged with "team forward ' + to + ' --from ' + myName + '" (add a short note if needed), change it, or answer it yourself.'), false, true) === 'queued'
     else if (target.labels.role === 'lead' && myName !== 'lead' && myName !== 'you') { const how = deliverToLead(target, '<team-message from="' + myName + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message>', !reportNow && !request && !answered && !FWD && isRoutineReport(text)); held = how === 'held'; queued = how === 'queued' } else {
       // Work for a member at rest with nothing on the board: the board's gate would stop it from doing anything, so the message alone woke it to no effect.
       // The message becomes a task for it (todo; the gate hands it over at its first step, and the message names it). --no-task: just information.
@@ -2707,7 +2715,7 @@ async function main() {
     // Taught where it's needed: a message that names an open request without --re leaves it open.
     const named = !re && !answered && !request ? requestsOf(teamId).find((x) => x.status === 'open' && new RegExp('\\b' + x.id + '\\b', 'i').test(text)) : null
     const reTip = named ? 'If this answers ' + named.id + ' (' + named.from + ' asked ' + named.to + '), send it with --re ' + named.id + ' so the request closes: team requests --close ' + named.id + ' closes it now.' : undefined
-    out({ sent: queued ? 'queued' : held ? 'held' : viaLead ? 'through lead' : 'direct', ...(interrupted ? { interrupted, queueTip: 'A correction to a working member stops its turn; --queue delivers it at its next step instead.' } : {}), ...(held ? { note: HELD_NOTE } : {}), ...(queued ? { note: QUEUED_NOTE } : {}), ...(fyiNow ? { note: 'Sent now, not held as an FYI: ' + nameOf(target) + ' is at rest with ' + fyiNow.id + ' in Doing, so it may be waiting for this.' } : {}), route, ...(FWD ? { forwarded: FWD.from } : {}), ...(tip ? { tip } : {}), ...(request ? { request: request.id, note: nameOf(target) + ' is asked to answer with --re ' + request.id } : {}), ...(answered ? { answered: answered.id } : {}), ...(warn ? { warning: warn } : {}), ...(autoTask ? { task: autoTask.id, taskNote: nameOf(target) + ' had nothing on the board, so the message is also ' + autoTask.id + ' for it (todo; the board hands it over at its first step). Use --no-task for information that is not work.' } : {}), ...(reTip ? { reTip } : {}) })
+    out({ sent: queued ? 'queued' : held ? 'held' : viaLead ? 'through lead' : 'direct', ...(interrupted ? { interrupted, queueTip: 'A correction to a working member stops its turn; --queue delivers it at its next step instead.' } : {}), ...(held ? { note: HELD_NOTE } : {}), ...(queued ? { note: viaLead ? 'NOT delivered yet: the lead can\'t take it now (it may be waiting on a question or permission). The watchdog gives it to ' + to + ' itself in about ' + Math.round(RELAY_MS / 60000) + ' minutes; don\'t send it again.' : QUEUED_NOTE } : {}), ...(fyiNow ? { note: 'Sent now, not held as an FYI: ' + nameOf(target) + ' is at rest with ' + fyiNow.id + ' in Doing, so it may be waiting for this.' } : {}), route, ...(FWD ? { forwarded: FWD.from } : {}), ...(tip ? { tip } : {}), ...(request ? { request: request.id, note: nameOf(target) + ' is asked to answer with --re ' + request.id } : {}), ...(answered ? { answered: answered.id } : {}), ...(warn ? { warning: warn } : {}), ...(autoTask ? { task: autoTask.id, taskNote: nameOf(target) + ' had nothing on the board, so the message is also ' + autoTask.id + ' for it (todo; the board hands it over at its first step). Use --no-task for information that is not work.' } : {}), ...(reTip ? { reTip } : {}) })
     return
   }
   // Bring ended members back, each into its own conversation, attached to the (live or resumed) lead.
@@ -2973,7 +2981,10 @@ async function main() {
     const endedRec = recordEnded(teamId, nameOf(m), endedRecordOf(teamId, m, 'team stop by ' + myName + (stopReason ? ' (' + stopReason + ')' : '')))
     // B2: uncommitted work is snapshotted before the terminal goes (never touches the branch, the index or the stash).
     const owned = boardOf(teamId).tasks.find((t) => t.owner === nameOf(m) && t.status === 'doing') || boardOf(teamId).tasks.find((t) => t.owner === nameOf(m) && t.status !== 'done')
-    const snap = endedRec.cwd ? WIP.snapshot(endedRec.cwd, { team: teamId, task: owned ? owned.id : '_' + nameOf(m), why: 'team stop', member: nameOf(m) }) : { skipped: 'no folder' }
+    // A task that was handed over is worked on in the folder it came with: that one is the task's, and the member's own is kept under its name.
+    const workDir = (owned && workFolderOf(teamId, owned)) || endedRec.cwd, elsewhere = workDir && endedRec.cwd && resolve(workDir) !== resolve(endedRec.cwd)
+    const snap = workDir ? WIP.snapshot(workDir, { team: teamId, task: owned ? owned.id : '_' + nameOf(m), why: 'team stop', member: nameOf(m) }) : { skipped: 'no folder' }
+    if (elsewhere) WIP.snapshot(endedRec.cwd, { team: teamId, task: '_' + nameOf(m), why: 'team stop', member: nameOf(m) })
     if (snap.sha) recordEnded(teamId, nameOf(m), { ...endedRec, snapshot: { task: owned ? owned.id : '_' + nameOf(m), n: snap.n, sha: snap.sha } })
     hc(['kill', m.address])
     log(teamId, { kind: 'stop', from: myName, to: nameOf(m), text: (stopReason ? 'closed (' + stopReason + '): kept as ended' : 'stopped: kept as ended') + (endedRec.session ? ' (resume: team resume ' + nameOf(m) + ')' : ' (no conversation id found)') })

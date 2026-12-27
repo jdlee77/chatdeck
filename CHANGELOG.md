@@ -54,6 +54,17 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Docs: the README and SECURITY.md name every network request Chatdeck makes.
 - Tests: `node scripts/run-tests.mjs` runs them all, and CI runs it on every pull request. The six test files that failed on Linux pass.
 - `team task take` refuses a task another running member (or you) already has in Doing, and names who. `team task assign` hands it over. A task whose member has ended can still be taken.
+- Fixed: `team worktrees --remove` deleted a folder that a handed-over task is still worked on in, and `team stop` saved the wrong folder for such a task. The member with that task was also reminded to checkpoint again and again.
+- Fixed: a "carry on" after a usage limit that could not be delivered counted against the day's auto-resume cap.
+- `team task take` also refuses a task that someone else finished (in Review or done), and no longer holds the board while it asks Herdr.
+- Fixed: Rewind and Edit after the chat was read again, and when Claude Code's list opens slowly.
+- Fixed: after an answer in your own words, a round's items can still be picked.
+- Fixed: `team scout --after-reset` was held as a command that could not run.
+- Fixed: "out of extra usage" is recognised as a usage limit.
+- Fixed: a message sent through a lead that could not take it could arrive twice.
+- Fixed: chats that start with a large screenshot appear after an update too, not only once they grow.
+- Fixed: a command after a comment with backticks and an apostrophe was not checked.
+- Fixed: search finds text that has bold or code marks in the middle.
 
 ## 0.1.24 (2026-12-19)
 

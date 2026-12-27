@@ -65,6 +65,11 @@ await t('Jev says lead: through the lead, as before (fix 1 is not part of this t
   const o = sendAs({ choice: 'lead', probabilities: { lead: 0.9, direct: 0.1 } }, 'the contract changes: rename id to uid')
   assert.equal(o.sent, 'through lead'); assert.equal(lastMsg().route.choice, 'lead'); assert.equal(sentTo(lead), 1); assert.equal(sentTo(fe), 0)
 })
+await t('a message to pass on that the lead can not take now is not kept for the lead too: the watchdog delivers it, once', () => {
+  const n = w.log().length; w.env.FAKE_HC_FAIL = 'send'; let o; try { o = sendAs({ choice: 'lead', probabilities: { lead: 0.9, direct: 0.1 } }, 'the contract changes again') } finally { delete w.env.FAKE_HC_FAIL }
+  assert.equal(o.sent, 'queued'); assert.equal(w.log().slice(n).filter((e) => e.kind === 'msg' && e.route.choice === 'lead').length, 1); const f = join(w.dir, 'held-reports.json'); assert.deepEqual(existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : [], [])
+  writeFileSync(join(w.dir, 'log.jsonl'), w.log().slice(0, n).map((e) => JSON.stringify(e) + '\n').join(''))
+})
 await t('Jev unsure: direct to the peer, no copy and no wake for the lead, reason in the log', () => {
   const before = sentTo(lead), o = sendAs({ choice: 'lead', probabilities: { lead: 0.5, direct: 0.5 } }, 'is the field called uid?')
   assert.equal(o.sent, 'direct'); const e = lastMsg(); assert.equal(e.route.choice, 'direct'); assert.equal(e.route.fallback, 'unsure'); assert.match(e.route.why, /no copy to the lead/)

@@ -90,4 +90,17 @@ await t('installfiles runs from a release folder as "Update now" starts it', () 
   const home = mkdtempSync(join(tmpdir(), 'upd-home-')), r = spawnSync('node', [join(BIN, 'installfiles.mjs'), '--update', join(BIN, '..', '..', '..')], { encoding: 'utf8', env: { ...process.env, HOME: home, HERDR_APP_HOME: join(home, 'app') } })
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Chatdeck \d+\.\d+\.\d+ installed/); assert.ok(existsSync(join(home, 'app', 'mods', 'chatdeck', 'mod.json')) && existsSync(join(home, '.local', 'bin', 'team')))
 })
+await t('a "carry on" that can not be delivered does not use up the day', () => {
+  const x = setup(); x.limits(50); writeFileSync(join(x.w.dir, 'team.json'), JSON.stringify({ id: x.w.teamId, name: 'x', auto_resume: true }))
+  x.board([{ id: 'T5', progress: [{ at: iso(-6e4), done: 'half', next: 'rest' }] }]); x.says("You've hit your usage limit"); x.watch(); expire(x)
+  x.w.env.FAKE_HC_FAIL = 'send'; for (let i = 0; i < 3; i++) x.watch(); assert.ok(!(x.S().autoResume || {}).n, JSON.stringify(x.S().autoResume)); assert.ok(x.S().limitStopped.dev, 'still tried')
+  delete x.w.env.FAKE_HC_FAIL; x.watch(); assert.equal(x.S().autoResume.n, 1); assert.equal(x.said(/resume by watchdog: limit reset/), 1)
+})
+await t('"out of extra usage" is a usage limit too', () => {
+  for (const text of ["You're out of extra usage · resets 3pm", 'Your limit will reset at 5pm']) { const x = setup(); x.board([{ id: 'T5' }]); x.limits(10); x.says(text); x.watch(); assert.ok(x.S().limitStopped.dev, text) }
+})
+await t('a damaged fyi.json does not keep relays from being settled', () => {
+  const x = setup(); x.board([]); writeFileSync(join(x.w.dir, 'fyi.json'), '{oops'); writeFileSync(join(x.w.dir, 'log.jsonl'), JSON.stringify({ t: iso(-3 * 3600e3), kind: 'msg', from: 'dev', to: 'gone', text: 'which field?', route: { choice: 'lead' } }) + '\n')
+  x.watch(); x.watch(); assert.equal(x.w.log().filter((e) => e.kind === 'relay' && e.relay === 'expired').length, 1); assert.equal(x.said(/relay check failed/), 0)
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

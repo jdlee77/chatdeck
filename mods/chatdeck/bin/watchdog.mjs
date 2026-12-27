@@ -98,7 +98,7 @@ function screenEnd(address) {
 }
 const bridgeOf = (address) => readJson(join(SESSIONS, address + '.json'), null)
 // Claude Code's own messages for a usage limit, and what looks like one: a usage-policy refusal, or a conversation too long for the model.
-const LIMIT = /\b(?:hit|reached|exceeded?)\b[^.]{0,60}\blimit\b|\blimit (?:reached|exceeded)|\b(?:usage|5-hour|weekly|session) limit\b|\b429\b|rate.?limit/i, NOT_LIMIT = /usage policy|context (?:limit|window)|max_tokens|prompt is too long/i
+const LIMIT = /\b(?:hit|reached|exceeded?)\b[^.]{0,60}\blimit\b|\blimit (?:reached|exceeded)|\b(?:usage|5-hour|weekly|session) limit\b|\blimit will reset\b|\bout of (?:extra )?usage\b|\b429\b|rate.?limit/i, NOT_LIMIT = /usage policy|context (?:limit|window)|max_tokens|prompt is too long/i
 // The newest assistant record of a member's transcript: { error, limit, at, key, text } or null. An API error that is not a usage limit
 // (overloaded, 5xx, a dropped connection) ends the turn the same way, and the member sits idle until told to carry on (B5).
 function lastAssistant(address) {
@@ -147,7 +147,7 @@ function runHeld(h, lead) {
 }
 
 // The member's git head in its own folder (the wake ledger compares it before and after a turn).
-const headOf = (name) => { const cwd = workdirOf(id, name); const r = cwd ? spawnSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }) : null; return r && r.status === 0 ? r.stdout.trim() : null }
+const headOf = (name) => { const x = boardOf(id).tasks.find((y) => y.owner === name && y.status === 'doing'), cwd = x ? workFolderOf(id, x) : workdirOf(id, name); const r = cwd ? spawnSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }) : null; return r && r.status === 0 ? r.stdout.trim() : null }
 const startScanned = new Set()   // B7: the look for interrupted tasks is made once per team when this watchdog starts
 function tick() {
   const S = readJson(stateFile, { members: {}, idleSince: null, idleNudged: false, limitStopped: {}, emptySince: null })
@@ -291,12 +291,12 @@ function tick() {
     if (reset && !limitNear && m.state !== 'working') {
       const doing = boardOf(id).tasks.filter((x) => x.owner === name && x.status === 'doing').sort(byRank)[0]
       // R6: with the team's auto_resume on, only a member with a Doing task and a checkpoint carries on by itself, within the day's cap; otherwise (off) everyone is told, as before.
-      const ar = arSetting(), allowed = !ar.on || (resumable(doing) && (DRY || spendResume(S, t, ar.cap)))
+      const ar = arSetting(), allowed = !ar.on || (resumable(doing) && (DRY || leftToday(S, t, ar.cap) > 0))
       const why = resumable(doing) ? 'the daily cap of ' + ar.cap + ' is used up' : 'no Doing task with a checkpoint'
       let settled = !DRY
       if (!allowed && lead && m.role !== 'lead') tell('limit:' + name, 'lead', lead.address, '<team-message from="watchdog">' + name + ' stopped on a usage limit, which has reset. It was not told to carry on by itself (' + why + '). If it should: team send ' + name + ' "Carry on where you left off."</team-message>', null)
       if (!allowed) say(name, 'usage limit reset: not resumed by the watchdog (' + why + ')')
-      else if (send([m.address, carryOnText('Your usage limit has reset. Carry on where you left off.', doing)]).code === 0) { wakeNote(m.address, 'limit carry-on'); say(name, 'usage limit reset: told it to carry on' + (doing ? ' (' + doing.id + ')' : '')); if (ar.on && !DRY) say(name, 'resume by watchdog: limit reset (' + doing.id + '; ' + leftToday(S, t, ar.cap) + ' of ' + ar.cap + ' left today)') }
+      else if (send([m.address, carryOnText('Your usage limit has reset. Carry on where you left off.', doing)]).code === 0) { wakeNote(m.address, 'limit carry-on'); say(name, 'usage limit reset: told it to carry on' + (doing ? ' (' + doing.id + ')' : '')); if (ar.on && !DRY) { spendResume(S, t, ar.cap); say(name, 'resume by watchdog: limit reset (' + doing.id + '; ' + leftToday(S, t, ar.cap) + ' of ' + ar.cap + ' left today)') } } // counted once it is delivered
       else settled = false // not delivered: tried again
       if (settled && x.key) S.limitDone[name] = x.key
       if (settled || DRY) delete S.limitStopped[name]
@@ -479,7 +479,7 @@ function tick() {
     if (m.role === 'lead' || !p || m.state === 'blocked' || S.limitStopped[m.name] || limitNear || pct5 >= 95) continue   // at 95% the limit message below has already asked
     const x = board.filter((y) => y.owner === m.name && y.status === 'doing' && (!y.after || doneIds.has(y.after))).sort(byRank)[0]
     if (!x) { p.cp = null; continue }
-    const cwd = workdirOf(id, m.name), hd = cwd ? spawnSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }) : null, head = hd && hd.status === 0 ? hd.stdout.trim() : null
+    const cwd = workFolderOf(id, x), hd = cwd ? spawnSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }) : null, head = hd && hd.status === 0 ? hd.stdout.trim() : null
     if (!p.cp || p.cp.task !== x.id) p.cp = { task: x.id, seenAt: t, seenHead: head, remindedAt: null }
     const last = lastCheckpoint(x), lastAt = last ? Date.parse(last.at) : p.cp.seenAt, lastHead = last ? last.commit || null : p.cp.seenHead
     const why = checkpointDue({ t, lastAt, lastHead, head, remindedAt: p.cp.remindedAt })
@@ -599,6 +599,7 @@ function tick() {
   // 6b. T205 (A41): a message Jev sent through the lead that the lead has not forwarded in RELAY_MS goes to its recipient,
   //     direct, with no copy or wake for the lead. Each relay is settled once in the log: unchanged | changed | timed out.
   try {
+    const tryFyi = (...a) => { try { addFyi(...a) } catch (e) { say('team', 'a relay ran out and its sender could not be told: ' + String(e.message).slice(0, 120)) } } // the relay is still settled
     for (const r of relayOutcomes(readLog(id), t)) {
       const e = r.entry, to = ms.find((m) => m.name === e.to)
       if (r.outcome === 'timed out') {
@@ -607,7 +608,7 @@ function tick() {
         if (send([to.address, relayEnvelope(e)]).code !== 0) continue
         wakeNote(to.address, 'message', e.from)
       } else if (DRY) continue
-      else if (r.outcome === 'expired') addFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was NOT delivered: the lead did not pass it on and ' + e.to + ' could not be reached for ' + Math.round(RELAY_LOOKBACK_MS / 3600000) + ' hours. Send it again if it still holds: "' + String(e.text || '').slice(0, 300) + '"' })
+      else if (r.outcome === 'expired') tryFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was NOT delivered: the lead did not pass it on and ' + e.to + ' could not be reached for ' + Math.round(RELAY_LOOKBACK_MS / 3600000) + ' hours. Send it again if it still holds: "' + String(e.text || '').slice(0, 300) + '"' })
       appendLog(id, { kind: 'relay', from: e.from, to: e.to, of: e.t, relay: r.outcome, text: String(e.text || '').slice(0, 200), ...(e.request ? { request: e.request } : {}) })
       if (r.outcome === 'timed out') say(e.to, 'relay from ' + e.from + ' not forwarded in ' + Math.round(RELAY_MS / MIN) + ' min: delivered it direct, no copy to the lead')
     }
@@ -651,7 +652,8 @@ function tick() {
       const p = S.members[m.name]
       if (m.role === 'lead' || m.life === 'short' || m.state === 'working' || m.state === 'blocked' || !p || !p.since) { delete pend[m.name]; continue }
       if (ms.some((h) => h.life === 'short' && h.starter === m.name)) { delete pend[m.name]; continue } // T142: a member with a live helper it started is waiting on it, not idle
-      const res = judge({ name: m.name, tasks: bd, reqs, questions: qs, keeps, cwd: workdirOf(id, m.name), refs, t }, t - p.since)
+      const mine = bd.find((x) => x.owner === m.name && x.status !== 'done' && x.work_in && x.work_in.owner === m.name) // handed over: its work is in the folder it came with
+      const res = judge({ name: m.name, tasks: bd, reqs, questions: qs, keeps, cwd: mine ? workFolderOf(id, mine) : workdirOf(id, m.name), refs, t }, t - p.since)
       if (res.verdict === 'keep' || res.verdict === 'wait') { delete pend[m.name]; continue }
       // The first pass after a start (or install) sends even a clear close through the batched line and the countdown, so the person can still keep it;
       // once the lead has been told (or there was nothing to tell), a later clear close is settled here at once.

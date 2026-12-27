@@ -79,4 +79,37 @@ await t('a relay nobody could deliver for two hours: its sender is told, once', 
   watch(); watch(); assert.equal(w.log().filter((e) => e.kind === 'relay' && e.relay === 'expired').length, 1)
   const told = [...file('fyi.json').map((f) => f.text), ...w.callArgs().filter((c) => c[0] === 'send').map((c) => c[2])].filter((x) => /which field\?/.test(x) && /NOT delivered/.test(x)); assert.equal(told.length, 1)
 })
+// ---- a task handed over to a running member keeps its folder
+const handed = () => {
+  const x = makeWorld(), R = makeRepo(x, 'alice', 'work/alice'), own = join(R.repo, '.claude', 'worktrees', 'bob'); R.g(R.repo, 'worktree', 'add', '-q', '-b', 'work/bob', own, 'main')
+  writeFileSync(join(x.dir, 'worktrees.json'), JSON.stringify({ alice: { path: R.wt, root: R.repo }, bob: { path: own, root: R.repo } })); const bob = x.addMember('bob', { cwd: own })
+  writeFileSync(join(x.dir, 'board.json'), JSON.stringify({ nextId: 9, tasks: [{ id: 'T6', title: 'job', status: 'doing', owner: 'alice', base: R.base, history: [], created: new Date().toISOString(), updated: new Date().toISOString() }] }))
+  json(x.team('task', 'handoff', 'T6', 'bob')); return { x, R, own, bob }
+}
+await t('a folder whose task was handed over is not removed until the task is done', () => {
+  const { x, R } = handed(); refused(x.team('worktrees', '--remove', 'alice'), /T6 was handed over to bob in this folder/); assert.ok(existsSync(R.wt))
+  const f = join(x.dir, 'board.json'), b = x.board(); b.tasks[0].status = 'done'; writeFileSync(f, JSON.stringify(b)); json(x.team('worktrees', '--remove', 'alice')); assert.ok(!existsSync(R.wt))
+})
+await t('team stop saves the folder the task is in, and the member\'s own one under its name', () => {
+  const { x, R, own } = handed(); writeFileSync(join(R.wt, 'a.txt'), 'the task\n'); writeFileSync(join(own, 'a.txt'), 'something else\n'); json(x.team('stop', 'bob'))
+  const refs = R.g(R.repo, 'for-each-ref', '--format=%(refname)', 'refs/chatdeck/wip').split('\n'), read = (re) => { const r = refs.filter((k) => re.test(k)); assert.equal(r.length, 1, refs.join()); return R.g(R.repo, 'show', r[0] + ':a.txt') }
+  assert.equal(read(/\/T6\//), 'the task'); assert.equal(read(/\/_bob\//), 'something else')
+})
+await t('a checkpoint of a task that was handed over ends the reminder', () => {
+  const { x, R, own, bob } = handed(); R.g(own, 'commit', '-q', '--allow-empty', '-m', 'own'); writeFileSync(join(R.wt, 'a.txt'), 'two\n'); R.g(R.wt, 'commit', '-qam', 'work')
+  json(x.as(bob, 'task', 'progress', 'T6', 'half', '--next', 'rest')); const s = x.state(); s.terminals[0].status = 'working'; x.writeState(s)
+  for (let i = 0; i < 3; i++) { const r = spawnSync('node', [join(BIN, 'watchdog.mjs'), '--team', x.teamId, '--once'], { encoding: 'utf8', cwd: x.home, env: x.env }); assert.equal(r.status, 0, r.stderr) }
+  assert.equal(x.callArgs().filter((c) => c[0] === 'send' && /Checkpoint now/.test(c[2])).length, 0)
+})
+await t('task take refuses a task in Review or done by someone else; its own may be taken again', () => {
+  const a = w.addMember('ann'), b = w.addMember('ben'); board([{ id: 'T1', status: 'review', owner: 'ann' }, { id: 'T2', status: 'done', owner: 'ann' }])
+  refused(w.as(b, 'task', 'take', 'T1'), /in Review: ann finished it.*team reject T1/); refused(w.as(b, 'task', 'take', 'T2'), /is done: ann/); assert.equal(task('T1').owner, 'ann'); assert.equal(json(w.as(a, 'task', 'take', 'T1')).status, 'doing')
+})
+await t('task take asks Herdr nothing while it holds the board', () => {
+  const src = readFileSync(join(BIN, 'team.mjs'), 'utf8'), i = src.indexOf('let busyWith = null'), lock = src.indexOf('withBoardLock', i); assert.ok(i > 0 && src.slice(i, lock).includes('rosterOf()') && src.slice(i, lock).includes('startMark()'))
+})
+await t('a scout held for the reset is held as a scout', () => {
+  json(w.team('scout', 'the gate rules', '--files', 'bin', '--after-reset')); const h = file('holds.json').pop(); assert.equal(h.cmd, 'scout'); assert.deepEqual(h.args, ['the gate rules', '--files', 'bin'])
+  assert.ok(json(w.team(h.cmd, ...h.args)).started, 'and runs as it was held')
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

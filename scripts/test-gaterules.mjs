@@ -169,6 +169,7 @@ await t('R1: "approve release A<n>" is one pending approval, "spent release A<n>
 })
 await t('a comment is not a command, and does not hide the line after it', () => {
   assert.equal(kind('ls # then git push'), null); assert.equal(kind("# don't\ngit push"), 'push:deny'); assert.equal(kind('echo a#b; git push'), 'push:deny'); assert.equal(kind('echo "# x"; git push'), 'push:deny')
+  assert.equal(kind("# the `x` branch isn't pushed yet\ngit push"), 'push:deny'); assert.equal(kind('# afterwards run `git push` by hand\nls'), null); assert.equal(kind('echo `ls # list`; git push'), 'push:deny')
 })
 await t('a command run through timeout, env, nice and the like is still that command', () => {
   for (const c of ['timeout 60 git push', 'timeout -k 5 60 git push', 'timeout --signal KILL 1m git push', 'env -u FOO git push', 'sudo -u me git push', 'nice -n 5 git push', 'stdbuf -oL git push', 'command git push', 'time git push']) assert.equal(kind(c), 'push:deny', c)

@@ -18,18 +18,20 @@ const box = (v = '') => ({ v, value() { return this.v }, set_value(x) { this.v =
 
 // ---- rewind: a terminal with Claude Code's list, newest at the bottom, the marker moved by "up"
 const { Chat } = await ui.load('chat.js')
-async function rewind(msgs, i) {
+async function rewind(msgs, i, { slow = 0, reload = false } = {}) {
   let at = msgs.length, picked = null, ups = 0
-  const list = [...msgs.map((m) => m.split('\n')[0].slice(0, 40)), '(current)'], calls = []
+  let reads = 0; const list = [...msgs.map((m) => m.split('\n')[0].slice(0, 40)), '(current)'], calls = []
   ui.host.set({ shared: {}, checking: () => false, terminals: () => [], agents: () => [{ address: 't1', status: 'idle' }], hc: async (a) => {
-    calls.push(a); if (a[0] === 'read') return { code: 0, stdout: picked === null ? list.map((l, k) => (k === at ? '❯ ' : '  ') + l).join('\n') : 'Picked' }
+    calls.push(a); if (a[0] === 'read' && reads++ < slow) return { code: 0, stdout: '❯ /rewind' }; if (a[0] === 'read') return { code: 0, stdout: picked === null ? list.map((l, k) => (k === at ? '❯ ' : '  ') + l).join('\n') : 'Picked' }
     if (a[0] === 'keys') { if (a[2] === 'up') { ups++; at = Math.max(0, at - 1) } if (a[2] === 'enter' && picked === null) picked = at } return { code: 0, stdout: '' } } })
   const items = msgs.map((text, k) => ({ k: 'user', id: 'm' + k, text })), v = Object.create(Chat.prototype), cx = mkCx(); Object.assign(v, { addr: 't1', data: { items }, status: () => 'idle' })
+  if (reload) v.data = { items: items.map((x) => ({ ...x })) }
   v.rewind(items[i], 'both', null, cx); await cx.settle(); return { picked, ups, notice: v.notice }
 }
 await t('Rewind picks the message asked for when several begin the same way', async () => {
   const m = ['Please fix the login page of the shop', 'other', 'Please fix the login page of the blog', 'Why did you Please fix the login page of', 'continue', 'continue', 'last']
   assert.equal((await rewind(m, 0)).picked, 0); assert.equal((await rewind(m, 2)).picked, 2); assert.equal((await rewind(m, 4)).picked, 4); assert.equal((await rewind(m, 5)).picked, 5)
+  assert.equal((await rewind(m, 0, { reload: true })).picked, 0, 'after the chat was read again'); assert.equal((await rewind(m, 0, { slow: 8 })).picked, 0, 'a list that opens slowly')
 })
 await t('a message that is not in the list: it stops at the top and says so', async () => {
   const m = ['a one', 'b two']; const v = await rewind([...m, 'gone'], 2); assert.equal(v.picked, 2)
@@ -78,6 +80,7 @@ await t('a checklist takes an answer in the person\'s own words, and still refus
   const w = makeWorld(); w.addMember('lead', { role: 'lead' }); const f = join(w.dir, 'questions.json'), q = () => JSON.parse(readFileSync(f, 'utf8')).at(-1)
   writeFileSync(f, JSON.stringify([{ id: 'Q1', q: 'Which?', multi: true, options: ['1. A', '2. B'], status: 'open', from: 'lead', at: new Date().toISOString(), round: { topic: 'x', spec: 's', request: 'A1', items: [{ n: 1, title: 'A' }, { n: 2, title: 'B' }] } }]))
   assert.notEqual(w.team('answer', 'Q1', '1,7').status, 0); let r = w.team('answer', 'Q1', 'Not now, ask me again after the 2 releases'); assert.equal(r.status, 0, r.stderr); assert.equal(q().answer, 'Not now, ask me again after the 2 releases'); assert.ok(!existsSync(join(w.dir, 'board.json')), 'no tasks made')
+  r = w.team('answer', 'Q1', '1'); assert.equal(r.status, 0, r.stderr); assert.equal(w.board().tasks.length, 1, 'the picks can still come'); assert.match(w.team('answer', 'Q1', '2').stderr, /already answered.*tasks exist/)
 })
 
 // ---- search
@@ -86,7 +89,7 @@ await t('search finds quotes, backslashes and `code`, and a folder is not one th
   const log = (n, cwd, text) => writeFileSync(join(d, n + '.jsonl'), JSON.stringify({ type: 'user', cwd, sessionId: n, timestamp: '2026-12-01T00:00:00Z', message: { content: text } }) + '\n')
   log('a', '/w/app', 'He said "stop it" now'); log('b', '/w/app-old', 'look in C:\\temp\\x'); log('c', '/w/app/sub', 'run `npm test` first and stop')
   const find = (...a) => JSON.parse(spawnSync('node', [join(BIN, 'search.mjs'), ...a], { encoding: 'utf8', env: { ...w.env, HOME: w.home } }).stdout).hits.map((h) => h.session).sort()
-  assert.deepEqual(find('said "stop'), ['a']); assert.deepEqual(find('C:\\temp'), ['b']); assert.deepEqual(find('`npm test`'), ['c']); assert.deepEqual(find('o', '--cwd', '/w/app'), ['a', 'c']); assert.deepEqual(find('o', '--cwd', '/w/app/'), ['a', 'c'])
+  assert.deepEqual(find('said "stop'), ['a']); assert.deepEqual(find('C:\\temp'), ['b']); assert.deepEqual(find('`npm test`'), ['c']); assert.deepEqual(find('run npm test first'), ['c']); assert.deepEqual(find('o', '--cwd', '/w/app'), ['a', 'c']); assert.deepEqual(find('o', '--cwd', '/w/app/'), ['a', 'c'])
 })
 await t('a found conversation resumes in the space of its folder, the innermost one', async () => {
   const { Search } = await ui.load('search.js'); let ran = null
