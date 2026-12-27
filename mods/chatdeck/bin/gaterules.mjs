@@ -177,13 +177,51 @@ export function stripHeredocs(text, opts = {}) {
 // T180 (b): a word's quotes are taken off, so a redirect operator inside quotes ('>20', "a>b") would read as a redirect. quoteAt remembers, per word, the
 // index where its first quote or backslash starts (-1: none); redirectAt reads it.
 const quoteAt = new WeakMap()
+// The end of the $( that starts just before i: the index of its ), past quotes, comments and heredoc bodies in it; -1 when there is none.
+function substEnd(s, i) {
+  let depth = 1, q = null, docs = []
+  for (; i < s.length; i++) {
+    const c = s[i]
+    if (q === "'") { if (c === "'") q = null; continue }
+    if (c === '\\') { i++; continue }
+    if (q && c === '$' && s[i + 1] === '(') { i = substEnd(s, i + 2); if (i < 0) return -1; continue }
+    if (c === '"') { q = q ? null : c; continue }
+    if (q) continue
+    if (c === "'") { q = c; continue }
+    if (commentAt(s, i)) { i = commentEnd(s, i, false) - 1; continue }
+    if (c === '(') depth++
+    if (c === ')' && !--depth) return i
+    if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<' && s[i - 1] !== '<') {
+      const m = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|([\w.-]+))/.exec(s.slice(i))
+      if (m) { docs.push({ dash: m[1] === '-', delim: m[2] ?? m[3] ?? m[4] }); i += m[0].length - 1 }
+    }
+    if (c === '\n' && docs.length) { // over the bodies, each up to the line that is its delimiter
+      let at = i
+      for (const d of docs) for (;;) {
+        if (at >= s.length) return -1
+        const from = at + 1, e = s.indexOf('\n', from); at = e < 0 ? s.length : e
+        const line = s.slice(from, at); if ((d.dash ? line.replace(/^\t+/, '') : line) === d.delim) break
+      }
+      docs = []; i = at - 1
+    }
+  }
+  return -1
+}
+
 export function simpleCommands(text, depth = 0, opts = {}) {
-  const cmds = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1, tick = false
+  const cmds = [], inner = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1, tick = false
   const endWord = () => { if (has) { words.push(cur); qs.push(qa) } cur = ''; has = false; qa = -1 }
-  const endCmd = () => { endWord(); if (words.length) { cmds.push(words); quoteAt.set(words, qs) } words = []; qs = [] }
+  const endCmd = () => { endWord(); if (words.length) { cmds.push(words); quoteAt.set(words, qs) } words = []; qs = []; cmds.push(...inner.splice(0)) }
   const s = stripHeredocs(text, opts)
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
+    // "$(...)" and "`...`" run what is in them, also inside double quotes: read after the command they are in.
+    if (q === '"' && (c === '`' || (c === '$' && s[i + 1] === '(' && s[i + 2] !== '('))) {
+      let from = i + (c === '`' ? 1 : 2), e = from
+      if (c === '`') { while (e < s.length && s[e] !== '`') e += s[e] === '\\' ? 2 : 1; if (e >= s.length) e = -1 } else e = substEnd(s, from)
+      const body = s.slice(from, e < 0 ? s.length : e); inner.push(...simpleCommands(c === '`' ? body.replace(/\\([`$\\])/g, '$1') : body, depth, opts))
+      if (e >= 0) { cur += s.slice(i, e + 1); i = e; continue }
+    }
     if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) { cur += s[++i] } else cur += c; continue }
     if (c === '"' || c === "'") { q = c; has = true; if (qa < 0) qa = cur.length; continue }
     if (c === '\\' && i + 1 < s.length) { if (qa < 0) qa = cur.length; cur += s[++i]; has = true; continue }

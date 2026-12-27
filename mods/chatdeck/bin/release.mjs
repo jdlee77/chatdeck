@@ -74,13 +74,21 @@ export function releaseGuard(git, guard, { tag, title, notes }) {
     scan('the message of commit ' + sha, f[5]); scan('the author name of commit ' + sha, f[1]); scan('the committer name of commit ' + sha, f[3]); scan('an author email of commit ' + sha, f[2] + ' ' + f[4])
     for (const e of [f[2], f[4]]) if (!guard.authors.includes(e.trim().toLowerCase())) bad.push(sha + ' (' + (e.trim() ? 'an email that is not in release_authors' : 'no email') + ')')
   }
-  const diff = git('diff', '--no-color', '-U0', baseRef + '...HEAD')
+  const diff = git('diff', '--no-color', ...PLAIN, '-U0', baseRef + '...HEAD')
   if (diff.code !== 0) return 'cannot check the release: git diff ' + baseRef + '...HEAD failed'
   let nfile = 0
   for (const l of diff.out.split('\n')) {
     if (l.startsWith('+++ ')) nfile++; else if (l.startsWith('--- ')) continue
     else if (l.startsWith('+')) scan('an added line in file number ' + nfile + ' of the diff (git diff --stat lists them)', l.slice(1))
   }
+  // Every commit is published, not only the end result: text one commit adds and a later one takes out is there too.
+  const each = git('log', '-p', '--no-color', ...PLAIN, '-U0', '--format=%x1e%H', range)
+  if (each.code !== 0) return 'cannot check the release: git log -p ' + range + ' failed'
+  let sha = ''
+  for (const l of each.out.split('\n')) { if (l[0] === '\x1e') sha = l.slice(1, 10); else if (l.startsWith('+') && !l.startsWith('+++ ')) scan('an added line of commit ' + sha, l.slice(1)) }
+  const eachName = git('log', '--name-only', '--no-renames', '--diff-filter=d', '--format=', '-z', range)
+  if (eachName.code !== 0) return 'cannot check the release: git log --name-only ' + range + ' failed'
+  for (const f of eachName.out.split('\0')) scan('a file name in one of the commits', f)
   const names = git(...NAMES, baseRef + '...HEAD'); if (names.code !== 0) return 'cannot check the release: git diff --name-only ' + baseRef + '...HEAD failed'
   for (const f of names.out.split('\0')) scan('a file name in the diff', f)
   scan('the tag name', tag); scan('the release title', title); scan('the release notes', notes || '')
@@ -91,6 +99,8 @@ export function releaseGuard(git, guard, { tag, title, notes }) {
 }
 
 // Every file name a diff brings in: a binary, renamed or empty file has no +++ line, and git quotes other names there.
+// Git's own diff, whatever tool or filter the person has set for reading one.
+const PLAIN = ['--no-ext-diff', '--no-textconv']
 const NAMES = ['diff', '--name-only', '--no-renames', '--diff-filter=d', '-z']
 /** The release. opts: as (gh user), dataDir (where release-denylist.txt and config.json live), run (injected for tests), date, modDir (default mods/chatdeck), waitMin, polls, pollMs.
  *  Returns { ok, steps, stopped, pr, version }. Steps already done stay done: a rerun skips a bump that is committed and a PR that exists. */
@@ -195,7 +205,7 @@ export function commitDenyHits(git, patterns, { text = '', all = false, messageF
   for (const f of messageFiles) { nm++; try { if (statSync(f).size <= 1048576) scan('message file number ' + nm + ' (git commit -F)', readFileSync(f, 'utf8')) } catch {} }
   const names = git(...NAMES, all ? 'HEAD' : '--cached')
   if (names.code === 0) names.out.split('\0').forEach((f, i) => scan('a file name (file number ' + (i + 1) + ' of git diff ' + (all ? 'HEAD' : '--cached') + ' --stat)', f))
-  const diff = git('diff', '--no-color', '-U0', ...(all ? ['HEAD'] : ['--cached']))
+  const diff = git('diff', '--no-color', ...PLAIN, '-U0', ...(all ? ['HEAD'] : ['--cached']))
   if (diff.code === 0) {
     let nfile = 0
     for (const l of diff.out.split('\n')) {

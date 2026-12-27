@@ -1571,7 +1571,7 @@ async function main() {
     if (sub !== 'on' && sub !== 'off') fail('team autoapprove [status] | on | off [--all]')
     if (sub === 'on' && !isLead() && !byPersonCall) fail('auto-approval is turned on by the lead (on the person\'s word) or by the person, never by a member for itself. Turning it off is open to anyone: team autoapprove off')
     if (!all && !teamId) fail('no team: run it in a team, or say --all')
-    const j = setSwitch(HOME, { team: all ? null : teamId, on: sub === 'on', by: myName })
+    let j; try { j = setSwitch(HOME, { team: all ? null : teamId, on: sub === 'on', by: myName }) } catch (e) { fail(String(e.message)) }
     if (teamId) log(teamId, { kind: 'policy', from: myName, to: 'board', text: 'auto-approval ' + sub + (all ? ' for all teams' : '') })
     out({ ok: true, global: j.global, teams: j.teams, now: switchState(HOME, teamId || '').why }); return
   }
@@ -1733,13 +1733,13 @@ async function main() {
     else if (cmd === 'install-dev' && !baseRef && recorded) r.steps.unshift({ step: 'base', ok: true, detail: 'from installed.json: ' + (prevInstall.branch || '?') + ' ' + recorded.slice(0, 9) + ' (installed ' + String(prevInstall.at || '').slice(0, 16) + ')' })
     // B6: what was installed is recorded, and the done tasks whose commits are in it become installed.
     if (cmd === 'install-dev' && r.ok && !dry && !r.dryOnly) {
-      const full = git(repo, ['rev-parse', arg + '^{commit}']).out
+      const full = r.commit || git(repo, ['rev-parse', arg + '^{commit}']).out // what was installed: the branch may have moved since
       if (full) { const mb = useBase || git(repo, ['merge-base', 'main', arg]).out; writeInstalled({ branch: arg, commit: full, base: mb || null, backup: r.backup || null, ...(shipCtx ? { shipped: shipCtx.sources } : {}) }); const revertedIds = []; const ids = markInstalled(teamId, repo, full, { branch: arg, by: myName, revertedOut: revertedIds }); try { const L = await import('./provlink.mjs'), db = (await import('./provdb.mjs')).openDb(HOME, { create: true }); if (db) L.recordInstall(db, repo, { commit: full, branch: arg, base: mb || null, backup: r.backup || null }) } catch {} /* D5: code history */ if (ids.length) { r.note = (r.note ? r.note + ' ' : '') + 'Marked installed: ' + ids.join(', ') + '.'; log(teamId, { kind: 'task', from: myName, to: 'board', text: 'installed ' + arg + ': ' + ids.join(', ') }) } if (revertedIds.length) r.note = (r.note ? r.note + ' ' : '') + 'Not marked installed, their change was taken out again (reverted): ' + revertedIds.join(', ') + '.' }
     }
     // Item 2 (A34): a real ship ends with ONE Release / Not yet card for the person. Release (answered by the person) records "approve release A<n>", the same approval `team release` takes.
     if (shipCtx && r.ok && !dry && !r.dryOnly) {
       try {
-        const full = git(repo, ['rev-parse', arg + '^{commit}']).out, asks = asksOf(teamId)
+        const full = r.commit || git(repo, ['rev-parse', arg + '^{commit}']).out, asks = asksOf(teamId)
         const reqs = [...new Set(boardOf(teamId).tasks.filter((t) => t.request && t.stage !== 'released' && inRef(repo, t, full)).map((t) => t.request))].filter((a) => asks.some((x) => x.id === a))
         if (reqs.length && !questionsOf(teamId).some((x) => x.status === 'open' && x.ship && x.ship.commit === full)) {
           const reqLines = reqs.map((a) => a + ' "' + shortTitle((asks.find((x) => x.id === a) || {}).text || '', 70) + '"')

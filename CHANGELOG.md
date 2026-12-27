@@ -65,6 +65,11 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: chats that start with a large screenshot appear after an update too, not only once they grow.
 - Fixed: a command after a comment with backticks and an apostrophe was not checked.
 - Fixed: search finds text that has bold or code marks in the middle.
+- Fixed: **commands inside `"$(...)"` or backticks in double quotes were not checked**, so `echo "$(git push)"` counted as read-only.
+- Fixed: the release check looks at every commit, so a private word that one commit adds and a later one removes is found. A diff tool set in Git no longer hides changes from it.
+- Fixed: `team install-dev` and `team ship` install the commit they tested, also when the branch moves while the tests run.
+- Fixed: "allow push once" was used up when the task board then refused the call.
+- Fixed: turning auto-approval off for one team could turn it on for the others when the switch file was damaged.
 
 ## 0.1.24 (2026-12-19)
 

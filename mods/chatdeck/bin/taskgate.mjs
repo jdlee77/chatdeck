@@ -36,17 +36,18 @@ class GateExit { constructor(code) { this.code = code } }
 export function runGate(args, input = {}, env = process.env, cwd = process.cwd()) {
   const io = { out: '', err: '' }
   const out = (x) => { io.out += x }, err = (x) => { io.err += x }
+  const later = [], went = () => { for (const f of later) { try { f() } catch {} } } // what is recorded only once the whole gate has let the call through
   try {
-    gate(args, input || {}, env, cwd, out, err)
-    return { code: 0, ...io }
+    gate(args, input || {}, env, cwd, out, err, later)
+    went(); return { code: 0, ...io }
   } catch (e) {
-    if (e instanceof GateExit) return { code: e.code, ...io }
+    if (e instanceof GateExit) { if (e.code === 0) went(); return { code: e.code, ...io } }
     if (e && e.code === 'BOARD') return { code: 2, out: io.out, err: io.err + 'Blocked by the team\'s task board. ' + e.message + '\n' } // refused, not a failed hook: that would let the call through
     throw e
   }
 }
 
-function gate(args, input, env, cwd, out, err) {
+function gate(args, input, env, cwd, out, err, later) {
 const argv = args
 const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null }
 const team = arg('--team'), name = arg('--name')
@@ -278,21 +279,22 @@ if (event === 'stop') {
       policy: policies.length ? (info) => covers(policies, { ...info, team, gate: true, appHome: HOME, lead: isLeadHook }) : undefined,
       policyUsed: (p, info) => used.push({ p, info }) })
     // Logged only when the whole command went ahead: a use inside a command that another rule then refused did not happen.
-    if (!r) for (const { p, info } of used) { logUse(HOME, { policy: p.id, kind: info.kind, target: info.target, team, member: name, via: 'gate' }); try { appendLog(team, { kind: 'policy', from: name, to: 'board', text: 'standing authorization ' + p.id + ' (' + p.kind + ') let ' + info.kind + ' of ' + info.target + ' go ahead' }) } catch {} }
+    if (!r) for (const { p, info } of used) later.push(() => { logUse(HOME, { policy: p.id, kind: info.kind, target: info.target, team, member: name, via: 'gate' }); try { appendLog(team, { kind: 'policy', from: name, to: 'board', text: 'standing authorization ' + p.id + ' (' + p.kind + ') let ' + info.kind + ' of ' + info.target + ' go ahead' }) } catch {} })
     // Every outcome of a fixed rule is recorded for the rollups (bin/approvals.mjs): the rule and a class, never the command. A rule that would have fired but did not
     // was let through by a standing authorization or by the person's decision.
     const logGate = (outcome, by) => { try { appendFileSync(join(HOME, 'chatdeck-data', 'approvals.jsonl'), JSON.stringify({ t: new Date().toISOString(), ev: 'gate', team, member: name, tool, cls: ruleClass(first.kind, ''), rule: first.kind, outcome, by }) + '\n') } catch {} }
     if (r) logGate(r.action, 'rule'); else logGate('allow', used.length ? 'policy' : 'decision')
     // R9: every kind opened by "allow <kind> once" that this command hit is closed by this first use: one forbid is recorded (and logged), so nobody toggles it back by hand.
     // A kind was hit when the command is refused again with that kind taken out of the allowed set.
-    if (!r) try {
+    // Only when the call goes ahead: refused by the board below, the permission is still there for the next try.
+    if (!r) later.push(() => {
       const f = teamFile(team, 'decisions.json'), all = readJson(f, []), open = allowedKinds(all)
       const spent = [...onceKinds(all)].filter((k) => open.has(k) && (() => { const a = new Set(open); a.delete(k); const x = checkRules(tool, ti, { cwd: input.cwd || cwd, worktree: wt, env, team, allowed: a }); return Boolean(x && x.kind === k) })())
       if (spent.length) {
         const { d } = addDecision(team, { by: 'team', in: name, text: 'forbid ' + spent.join(', ') + ' -- once used by ' + name, at: new Date().toISOString() })
         appendLog(team, { kind: 'decision', from: 'team', to: 'lead', text: d.id + ': permissions: ' + spent.join(', ') + ' closed (the one-time allow was used by ' + name + ')' })
       }
-    } catch {}
+    })
     // T167: a gate ask goes past the auto-approver (Tier 1 only, no judge here). Its asks are all on the never-list today, so this logs "sent to the person";
     // an approval would answer "allow" after the board check below. Any error: the ask, exactly as before.
     if (r && r.action === 'ask') {
