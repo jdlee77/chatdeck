@@ -70,6 +70,15 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `team install-dev` and `team ship` install the commit they tested, also when the branch moves while the tests run.
 - Fixed: "allow push once" was used up when the task board then refused the call.
 - Fixed: turning auto-approval off for one team could turn it on for the others when the switch file was damaged.
+- Fixed: **allowing a permission rule could erase a project's other rules**, when its `settings.local.json` had a typo. It is refused, with the reason.
+- Fixed: a member could delete another team with `team delete <name>`.
+- Fixed: a member whose program ended while Herdr still listed its terminal could not be resumed, started or given a task.
+- Fixed: `team send --re` together with `--fyi` or `--now` left the request open. `--expect` is refused with either.
+- Fixed: a task given to a member by its terminal's address or Herdr name was not found by that member.
+- Fixed: a member stopped and later started again under the same name was not noticed when a restart ended it.
+- Fixed: FYIs for a member that ended right after it was resumed were lost.
+- Fixed: two answers to one question at the same moment made its tasks twice.
+- Fixed: an ended team could be logged as stopped every 20 seconds.
 
 ## 0.1.24 (2026-12-19)
 

@@ -235,6 +235,8 @@ export function withBoardLock(id, fn) {
     for (let i = 0; i < 20 && lockText(lock) === mine; i++) { try { rmSync(lock, { force: true }) } catch { pause(LOCK_STEP_MS) } }
   }
 }
+// A command that ends in the middle (a refusal exits at once) lets go of the board too.
+process.on('exit', () => { for (const l of heldLocks) if (parseInt(lockText(l), 10) === process.pid) { try { rmSync(l, { force: true }) } catch {} } })
 const boardError = (m) => Object.assign(new Error(m), { code: 'BOARD' })
 /** The board, to change it: like boardOf, but a board that is there and can't be read is an error. Taken for empty, it would be saved as empty. */
 export function boardToChange(id) {
@@ -388,8 +390,14 @@ export function prefixOf(cmd) {
 export const riskOf = (prefix) => RISKY.test(prefix) ? 'high' : SAFE.test(prefix) ? 'low' : 'medium'
 export const settingsPathOf = (info) => join(info.cwd, '.claude', 'settings.local.json')
 export function appliedRules(info) { const s = readJson(settingsPathOf(info), {}); return (s.permissions && s.permissions.allow) || [] }
+/** The settings file, to change it: one that is there and can't be read is an error. Taken for empty, the rules in it (deny rules too) would be lost. */
+export function settingsToChange(info) {
+  const p = settingsPathOf(info); let s = {}
+  try { s = JSON.parse(readFileSync(p, 'utf8')); if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('not an object') } catch (e) { if (e.code !== 'ENOENT') throw new Error(p + ' can\'t be read (' + e.message + '), so no rule was changed there. Repair it first'); s = {} }
+  return s
+}
 export function setRules(info, add, remove) {
-  const p = settingsPathOf(info); const s = readJson(p, {})
+  const p = settingsPathOf(info), s = settingsToChange(info)
   s.permissions = s.permissions || {}
   const allow = new Set(s.permissions.allow || [])
   for (const r of add || []) allow.add(r)
