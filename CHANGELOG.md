@@ -79,6 +79,16 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: FYIs for a member that ended right after it was resumed were lost.
 - Fixed: two answers to one question at the same moment made its tasks twice.
 - Fixed: an ended team could be logged as stopped every 20 seconds.
+- Fixed: removing a task left the tasks after it waiting forever. They now wait for what the removed one waited for.
+- Fixed: `team stop` said "stopped" when Herdr could not stop the member.
+- Fixed: a member that could not be told about a task sent back, a new subtask or its next task was reported as told. It is now said, and a task sent back or handed on is kept for its next message.
+- Fixed: a command held with `--after-reset` lost its `--context` and `--cwd` when their paths were relative; one to another team went out at once, and is now refused.
+- Fixed: `team holds --cancel` said "cancelled" for one that had already run.
+- Fixed: a subtask could be made to wait for its own parent, so neither could finish.
+- Fixed: a task locked with `--not-before` was announced to its owner at once.
+- Fixed: `team new --goal "..." <id>` took `--goal` as the team's id, and `team idleclose` and `team autoresume` accepted a team that isn't there.
+- Fixed: a task interrupted a second time, with another owner, was not noticed.
+- Fixed: the cost of Haiku wakes was shown too high for turns with many requests.
 
 ## 0.1.24 (2026-12-19)
 

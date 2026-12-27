@@ -270,7 +270,9 @@ export const addDecision = (id, rec) => changeTeamFile(id, 'decisions.json', [],
 /** Takes a task off the board; its id is not given out again. The task, or null when it isn't there. */
 export const removeTask = (id, tid) => withBoardLock(id, () => {
   const b = boardToChange(id), t = b.tasks.find((x) => x.id === tid); if (!t) return null
-  ensureNextId(id, b); b.tasks = b.tasks.filter((x) => x !== t); saveBoard(id, b); return t
+  // What came after it now comes after what it came after: a task that is gone can never be done.
+  const freed = b.tasks.filter((x) => x.after === tid); for (const x of freed) x.after = t.after || null
+  ensureNextId(id, b); b.tasks = b.tasks.filter((x) => x !== t); saveBoard(id, b); return { ...t, freed: freed.map((x) => x.id) }
 })
 // ---- Task ids and the archive ---------------------------------------------------------------------
 // Ids come from a stored counter (board.json nextId), never from max(id)+1 of what is on the board: removing or archiving a task must not let its id be

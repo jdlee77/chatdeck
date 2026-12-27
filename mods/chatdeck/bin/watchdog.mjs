@@ -193,7 +193,9 @@ function tick() {
   const arSetting = () => { let g = false; try { g = Boolean(healConfig().auto_resume) } catch {} return settingOf(teamInfo(id), g) }
   S.interrupted = S.interrupted || {}
   const liveNames = new Set(ms.map((m) => m.name))
-  for (const tid of Object.keys(S.interrupted)) if (liveNames.has(S.interrupted[tid].owner)) { if (!DRY) { try { clearInterrupted(id, tid) } catch {} } delete S.interrupted[tid] }
+  // Also when it went to someone else or left Doing: a later restart may interrupt it again.
+  const doingNow = new Map(boardOf(id).tasks.filter((x) => x.status === 'doing').map((x) => [x.id, x.owner]))
+  for (const tid of Object.keys(S.interrupted)) if (liveNames.has(S.interrupted[tid].owner) || doingNow.get(tid) !== S.interrupted[tid].owner) { if (!DRY) { try { clearInterrupted(id, tid) } catch {} } delete S.interrupted[tid] }
   if (!startScanned.has(id)) {
     startScanned.add(id)
     const found = interruptedTasks(id, liveNames).filter((f) => !S.interrupted[f.task.id])

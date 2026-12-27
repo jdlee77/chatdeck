@@ -70,4 +70,45 @@ await t('a team that ended is logged as ended once, also when another one\'s nam
   const p = spawn('node', [join(BIN, 'watchdog.mjs'), '--all', '--child'], { cwd: w.home, env: { ...w.env, CHATDECK_WATCH_EVERY_MS: '200' }, stdio: 'ignore' })
   try { for (let i = 0; i < 80 && !said(); i++) await new Promise((r) => setTimeout(r, 100)); assert.equal(said(), 1); await new Promise((r) => setTimeout(r, 2500)); assert.equal(said(), 1) } finally { p.kill('SIGKILL') }
 })
+// ---- tasks, stopping, holding
+await t('what came after a removed task no longer waits for it', () => {
+  const w = world(), a = w.addMember('ann'); w.tasks([{ id: 'T1' }, { id: 'T2', after: 'T1' }, { id: 'T3', after: 'T2' }]); assert.deepEqual(json(w.team('task', 'remove', 'T2')).noLongerWaiting, ['T3']); assert.equal(w.task('T3').after, 'T1')
+  json(w.team('task', 'remove', 'T1')); assert.equal(w.task('T3').after, null); json(w.as(a, 'task', 'take', 'T3'))
+})
+await t('a stop that fails says so and changes nothing', () => {
+  const w = world(), a = w.addMember('ann'); w.env.FAKE_HC_FAIL = 'kill'; refused(w.team('stop', 'ann'), /could not stop ann, it is still running/); assert.ok(!w.log().some((e) => e.kind === 'stop')); assert.ok(w.file('ended.json').ann.resumedAt, 'not on record as stopped')
+  delete w.env.FAKE_HC_FAIL; json(w.team('stop', 'ann')); assert.ok(!w.terminal(a))
+})
+await t('a member that can not be told its task came back, or that it got a subtask: said, and kept for it', () => {
+  const w = world(); w.addMember('ann'); w.tasks([{ id: 'T1', status: 'review', owner: 'ann' }, { id: 'T2', status: 'doing', owner: 'x' }]); w.env.FAKE_HC_FAIL = 'send'
+  const r = json(w.team('reject', 'T1', 'the button is still blue')); assert.equal(r.delivered, false); assert.match(r.note, /ann was NOT told yet/); assert.match(w.file('fyi.json')[0].text, /still blue/); assert.equal(w.task('T1').status, 'doing')
+  assert.match(json(w.team('task', 'split', 'T2', 'part', '--for', 'ann')).notTold, /ann was NOT told/)
+})
+await t('a held command keeps the files it named; one to another team is not held', () => {
+  const w = world(); w.addMember('ann'); writeFileSync(join(w.home, 'notes.md'), 'x\n'); json(w.team('send', 'ann', 'read this', '--context', 'notes.md:1-1', '--after-reset')); assert.deepEqual(w.file('holds.json')[0].args.slice(-2), ['--context', join(w.home, 'notes.md') + ':1-1'])
+  const lead = w.addMember('lead', { role: 'lead' }), r = spawnSync('node', [join(BIN, 'team.mjs'), 'send', 'lead', '--team', 'other', 'hello', '--after-reset'], { encoding: 'utf8', cwd: w.home, env: { ...w.env, HC_TERMINAL_ID: lead } }); refused(r, /not held for a reset/); assert.equal(w.file('holds.json').length, 1)
+})
+await t('a hold that already ran can not be cancelled', () => {
+  const w = world(); w.file('holds.json', [{ id: 'H1', cmd: 'send', args: ['ann', 'x'], status: 'sent' }, { id: 'H2', cmd: 'send', args: ['ann', 'y'], status: 'held' }]); refused(w.team('holds', '--cancel', 'h1'), /H1 is no longer held: it already ran/); assert.equal(json(w.team('holds', '--cancel', 'h2')).cancelled, 'H2'); refused(w.team('holds', '--cancel', 'H9'), /no hold/)
+})
+await t('a subtask can not wait for its own parent, directly or through another task', () => {
+  const w = world(); w.tasks([{ id: 'T1', status: 'doing', owner: 'x' }, { id: 'T2', after: 'T1' }, { id: 'T3' }]); refused(w.team('task', 'split', 'T1', 'part', '--after', 'T1'), /T1 is done only when its subtasks are/); refused(w.team('task', 'split', 'T1', 'part', '--after', 'T2'), /T1 is done only when/)
+  const c = json(w.team('task', 'split', 'T1', 'part', '--after', 'T3')).split; assert.equal(w.task(c).after, 'T3'); refused(w.team('task', 'edit', c, '--after', 'T1'), /T1 is done only when/)
+})
+await t('a task that is locked until later is not announced to its owner yet', () => {
+  const w = world(), a = w.addMember('eve'); json(w.team('task', 'add', 'later', '--for', 'eve', '--not-before', '7d')); assert.equal(w.sent(a).length, 0); json(w.team('task', 'add', 'now', '--for', 'eve')); assert.equal(w.sent(a).length, 1)
+})
+await t('team new takes its flags before the id, and no flag as the id; a team setting needs a team', () => {
+  const w = world(), run = (...a) => spawnSync('node', [join(BIN, 'team.mjs'), ...a], { encoding: 'utf8', cwd: w.home, env: w.env }); assert.equal(json(run('new', '--goal', 'g', '--no-lead', 'shop')).team, 'shop'); refused(run('new', '--gaol', 'g', '--no-lead'), /begins with a letter/); refused(run('new', '--goal', 'g', '--no-lead'), /needs a team id/)
+  for (const c of ['idleclose', 'autoresume']) refused(run(c, 'on', '--team', 'typo'), /no team typo/); assert.ok(!existsSync(join(w.dir, '..', 'typo')))
+})
+await t('a task interrupted once is noticed again when its next owner is lost too', () => {
+  const w = world(), lead = w.addMember('lead', { role: 'lead' }); w.tasks([{ id: 'T5', status: 'doing', owner: 'dev2' }]); writeFileSync(join(w.dir, 'log.jsonl'), JSON.stringify({ t: iso(-9e5), kind: 'start', from: 'lead', to: 'dev2', address: 't50', role: 'implementer' }) + '\n')
+  w.file('watch-state.json', { members: {}, limitStopped: {}, interrupted: { T5: { owner: 'dev', at: Date.now() - 9e6 } } }); w.watch(); assert.equal(w.file('watch-state.json').interrupted.T5.owner, 'dev2'); assert.ok(w.sent(lead).some((x) => /T5/.test(x)), 'the lead is told')
+})
+await t('a turn is priced request by request', async () => {
+  const W = await import('../mods/chatdeck/bin/wakes.mjs'), P = await import('../mods/chatdeck/bin/prices.mjs'), w = world(), f = join(w.home, 't.jsonl'), at = iso(), one = P.usageCost('claude-haiku-5-5', { cacheRead: 20000 })
+  writeFileSync(f, Array.from({ length: 10 }, (_, i) => JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'm' + i, model: 'claude-haiku-5-5', usage: { cache_read_input_tokens: 20000 } } })).join('\n') + '\n'); const tk = W.turnTokens(f, 0)
+  assert.ok(one > 0 && Math.abs(tk.usd - one * 10) < 1e-9, tk.usd + ' for ' + one * 10); const rec = W.wakeRecord({ member: 'a', cause: { cause: 'x' }, startMs: 0, endMs: 1, tokens: tk, model: tk.model }); assert.ok(Math.abs(W.wakeUsd(rec) - one * 10) < 1e-6); delete rec.usd; assert.ok(Math.abs(W.wakeUsd(rec) - one * 10) < 1e-9, 'an older line')
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))
