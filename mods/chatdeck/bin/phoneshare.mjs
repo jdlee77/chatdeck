@@ -13,15 +13,20 @@ const asCommand = (env = process.env) => ({ ...env, TAILSCALE_BE_CLI: '1' })
 const PORTS = [443, 8443, 10000] // the ones that need no other settings
 const ask = (args, env) => { const r = spawnSync(tailscale(env), args, { encoding: 'utf8', timeout: 10000, windowsHide: true, env: asCommand(env) }); let json = null; try { json = JSON.parse(r.stdout) } catch {} return { missing: r.error?.code === 'ENOENT', json } }
 
-/** { state: 'missing' | 'stopped' | 'login' | 'tagged' | 'https' | 'ready', name, owner }. PURE. */
+/** { state: 'missing' | 'stopped' | 'login' | 'tagged' | 'dns' | 'https' | 'ready', name, owner, phone: 'none' | 'away' | 'here' }. phone: the person's own, in this network. PURE. */
 export function readStatus({ missing, json: s }) {
   if (missing) return { state: 'missing' }
   if (!s || s.BackendState !== 'Running') return { state: s?.BackendState === 'NeedsLogin' ? 'login' : 'stopped' }
   const name = String(s.Self?.DNSName || '').replace(/\.$/, '').toLowerCase(), owner = s.User?.[s.Self?.UserID]?.LoginName || ''
   if (s.Self?.Tags?.length || !owner) return { state: 'tagged' } // a computer that belongs to a network, not to a person, can't say who the person is
-  return { state: !name || !(s.CertDomains || []).some((d) => d.toLowerCase() === name) ? 'https' : 'ready', name, owner }
+  const own = Object.values(s.Peer || {}).filter((p) => p.UserID === s.Self.UserID && /^(ios|android)$/i.test(p.OS || '')), phone = own.some((p) => p.Online) ? 'here' : own.length ? 'away' : 'none'
+  if (s.CurrentTailnet?.MagicDNSEnabled === false) return { state: 'dns' } // no device can look up this computer's name
+  return { state: !name || !(s.CertDomains || []).some((d) => d.toLowerCase() === name) ? 'https' : 'ready', name, owner, phone }
 }
 export const tailscaleNow = (env) => readStatus(ask(['status', '--json'], env))
+
+/** The page's place under the name the computer has now, or null when that is the same. PURE. */
+export const movedTo = (place, ts) => (ts.state === 'ready' && ts.owner === place.owner && ts.name !== place.name ? { ...place, name: ts.name } : null)
 
 /** What is shared on a port already: { busy, public }. s: "serve status --json"; Foreground: what other running programs share. PURE. */
 export function portUse(s, port) {

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { phoneServer, listen } from './phone.mjs'
 import { phoneLock, fileStore } from './phonelock.mjs'
 import { phoneData, lockFile, shareFile, runFile, nowFile } from './phonedata.mjs'
-import { share, sharedNow, portUse, addressOf, hostsOf } from './phoneshare.mjs'
+import { share, tailscaleNow, movedTo, sharedNow, portUse, addressOf, hostsOf } from './phoneshare.mjs'
 import { readJson, writeJson, alive } from './nightstate.mjs'
 import { codeStamp } from './codestamp.mjs'
 
@@ -16,8 +16,9 @@ const BEAT = 5000, GONE = 45000
 /** Why a page can't go on, or null. told: when Chatdeck last wrote its counts. use: what Tailscale shares on its port. PURE. */
 export const stopFor = ({ lock, told, use, now }) => (lock.why === 'off' ? 'off' : now - told > GONE ? 'closed' : use?.public ? 'public' : null)
 export async function run(env = process.env) {
-  const place = readJson(shareFile(env)), lock = phoneLock(fileStore(lockFile(env))), began = Date.now(), code = codeStamp(FILES).stamp, note = (x) => writeJson(runFile(env), { ...x, beat: Date.now() }, { mode: 0o600 })
+  let place = readJson(shareFile(env)); const lock = phoneLock(fileStore(lockFile(env))), began = Date.now(), code = codeStamp(FILES).stamp, note = (x) => writeJson(runFile(env), { ...x, beat: Date.now() }, { mode: 0o600 })
   const was = readJson(runFile(env)); if (!place?.owner || lock.about().why === 'off' || (was?.pid && Date.now() - was.beat < 3 * BEAT && alive(was.pid))) return
+  const moved = () => movedTo(place, tailscaleNow(env)), next = moved(); if (next) { place = next; writeJson(shareFile(env), place, { mode: 0o600 }) }
   const look = () => { const s = sharedNow(env); return s && portUse(s, place.port) }, first = look()
   if (!first || first.busy || first.public) return note({ why: !first ? 'silent' : first.public ? 'public' : 'busy' })
   const names = hostsOf(place.name, place.port), server = phoneServer({ source: phoneData(env), lock, hosts: () => names, owner: place.owner }), from = await listen(server, 0)
@@ -30,6 +31,7 @@ export async function run(env = process.env) {
   let n = 0; setInterval(() => {
     const use = !up || ++n % 6 === 0 ? look() : null, told = Math.max(began, readJson(nowFile(env))?.at || 0), why = stopFor({ lock: lock.about(), told, use, now: Date.now() })
     if (why) return stop(why)
+    if (use && moved()) return stop('renamed') // Chatdeck starts it again under the new name
     if (codeStamp(FILES).stamp !== code) return stop('updated') // Chatdeck starts it again on the new code
     if (use) up = use.busy; beat()
   }, BEAT)

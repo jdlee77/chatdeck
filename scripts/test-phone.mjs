@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process'
 import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { stubUi } from './lib-stubui.mjs'
 import { createHash } from 'node:crypto'
-import { readStatus, sharedNow, portUse, freePort, addressOf, hostsOf } from '../mods/chatdeck/bin/phoneshare.mjs'
+import { readStatus, movedTo, sharedNow, portUse, freePort, addressOf, hostsOf } from '../mods/chatdeck/bin/phoneshare.mjs'
 import { stopFor, FILES } from '../mods/chatdeck/bin/phonerun.mjs'
 import { desk } from '../mods/chatdeck/bin/phonedesk.mjs'
 import { qr } from '../mods/chatdeck/bin/qr.mjs'
@@ -124,7 +124,10 @@ const ui = await stubUi(); ui.host.set({ shared: {}, appHome: () => '/a', home: 
 // ---- Tailscale ----
 await t('what Tailscale says about itself, and that only a person\'s computer with HTTPS will do', () => {
   const j = { BackendState: 'Running', Self: { DNSName: 'My-PC.tail1.ts.net.', UserID: 7 }, User: { 7: { LoginName: 'me@example.invalid' }, 8: { LoginName: 'other@example.invalid' } }, CertDomains: ['my-pc.tail1.ts.net'] }, st = (x) => readStatus({ json: x }).state
-  assert.deepEqual(readStatus({ json: j }), { state: 'ready', name: 'my-pc.tail1.ts.net', owner: 'me@example.invalid' })
+  assert.deepEqual(readStatus({ json: j }), { state: 'ready', name: 'my-pc.tail1.ts.net', owner: 'me@example.invalid', phone: 'none' })
+  const phone = (...p) => readStatus({ json: { ...j, Peer: Object.fromEntries(p.map(([UserID, OS, Online], i) => [i, { UserID, OS, Online }])) } }).phone; assert.equal(phone([7, 'iOS', true]), 'here'); assert.equal(phone([7, 'android', false]), 'away'); assert.equal(phone([8, 'iOS', true], [7, 'windows', true]), 'none', 'not someone else\'s, and not a computer')
+  assert.equal(st({ ...j, CurrentTailnet: { MagicDNSEnabled: false } }), 'dns'); assert.equal(st({ ...j, CurrentTailnet: { MagicDNSEnabled: true } }), 'ready')
+  const place = { name: 'old.ts.net', owner: 'me', port: 8443 }; assert.deepEqual(movedTo(place, { state: 'ready', owner: 'me', name: 'new.ts.net' }), { ...place, name: 'new.ts.net' }); for (const x of [{ state: 'ready', owner: 'me', name: 'old.ts.net' }, { state: 'ready', owner: 'other', name: 'new.ts.net' }, { state: 'stopped' }]) assert.equal(movedTo(place, x), null)
   assert.equal(readStatus({ missing: true, json: null }).state, 'missing'); assert.equal(st(null), 'stopped'); assert.equal(st({ BackendState: 'Stopped' }), 'stopped'); assert.equal(st({ BackendState: 'NeedsLogin' }), 'login')
   assert.equal(st({ ...j, Self: { ...j.Self, Tags: ['tag:x'] } }), 'tagged'); assert.equal(st({ ...j, User: {} }), 'tagged'); assert.equal(st({ ...j, CertDomains: null }), 'https')
 })
@@ -172,8 +175,8 @@ await t('the code: its size, its three corners, and what is too long', () => {
   assert.equal(createHash('sha256').update(JSON.stringify(qr('https://pc.tail1234.ts.net/').map((r) => r.map(Number).join('')))).digest('hex').slice(0, 16), 'c714137f80e36907', 'as read by a separate scanner program')
 })
 await t('the window says what is wrong and what to do', async () => {
-  for (const s of ['missing', 'login', 'stopped', 'tagged', 'https', 'unknown']) { const r = tailscaleRow(s); assert.ok(!r.ok && r.note) } assert.equal(tailscaleRow('ready').ok, true)
-  const at = (run, state = 'ready') => pageRow({ run, tailscale: { state } }, 100000); assert.equal(at({ pid: 1, up: true, beat: 99000 }).ok, true); assert.ok(!at({ pid: 1, up: true, beat: 1 }).ok, 'an old sign of life is none'); assert.ok(!at({ pid: 1, up: true, beat: 99000 }, 'stopped').ok); assert.match(at({ why: 'public', beat: 1 }).note, /Funnel/); assert.match(at(null).note, /Starting/)
+  for (const s of ['missing', 'login', 'stopped', 'tagged', 'dns', 'https', 'unknown']) { const r = tailscaleRow(s); assert.ok(!r.ok && r.note) } assert.equal(tailscaleRow('ready').ok, true)
+  const at = (run, state = 'ready', phone = 'here') => pageRow({ run, tailscale: { state, phone } }, 100000); assert.equal(at({ pid: 1, up: true, beat: 99000 }).ok, true); for (const [p, w] of [['away', /Open Tailscale on the phone/], ['none', /same account/]]) { const r = at({ pid: 1, up: true, beat: 99000 }, 'ready', p); assert.ok(!r.ok); assert.match(r.note, w) } assert.ok(!at({ pid: 1, up: true, beat: 1 }).ok, 'an old sign of life is none'); assert.ok(!at({ pid: 1, up: true, beat: 99000 }, 'stopped').ok); assert.match(at({ why: 'public', beat: 1 }).note, /Funnel/); assert.match(at(null).note, /Starting/)
   assert.deepEqual(at({ pid: 1, up: false, beat: 99000, said: 'To enable, visit:\n https://login.tailscale.com/f/serve?node=abc\n' }).link, ['Open Tailscale', 'https://login.tailscale.com/f/serve?node=abc'])
 })
 await t('Chatdeck counts what the sidebar shows, and no title gets into the file', async () => {

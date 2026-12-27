@@ -447,6 +447,7 @@ Herdr picks up the new version by itself.
 | A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
 | Ctrl+Shift+K and the other keys do nothing | The keys weren't added: click **Commands** in the sidebar and choose **Set up Chatdeck**. |
 | The phone can't open the page | Look at **Phone page** in Chatdeck: it should say **On**. Then check that Tailscale is connected on the phone, with the same account. |
+| The phone says the DNS address or server can't be found | The phone isn't using Tailscale. Open the Tailscale app on the phone and check that it's connected with the same account as the computer. In the app's DNS settings, using Tailscale's DNS should be on. Switch off any other VPN. |
 | The phone says "This page is someone else's" | The phone is signed in to Tailscale with a different account than the computer. |
 | The phone page says Chatdeck isn't reporting | Herdr is closed or the computer is asleep. |
 | On Linux, **Phone page** says "Access denied" | Run `sudo tailscale set --operator=$USER` once. It lets your account use Tailscale without a password. |

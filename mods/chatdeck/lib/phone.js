@@ -17,6 +17,7 @@ export const tailscaleRow = (state) => ({
   login: { note: "Installed, but not signed in. Open Tailscale and sign in." },
   stopped: { note: "Installed, but switched off. Open Tailscale and connect." },
   tagged: { note: "This computer is signed in for a network, not for a person, so the page can't tell who is asking. Sign in with your own account." },
+  dns: { note: "Connected, but MagicDNS is off, so your phone can't find this computer by name. Switch it on on the DNS page.", link: ["Open the DNS page", HTTPS] },
   https: { note: "Connected, but HTTPS is off. At the bottom of the DNS page, choose Enable HTTPS. This puts this computer's Tailscale name in a public list; others still can't open the page.", link: ["Open the DNS page", HTTPS] },
   ready: { ok: true, note: "Connected." },
 }[state] ?? { note: "Tailscale didn't answer." });
@@ -25,7 +26,8 @@ export function pageRow({ run, tailscale }, now) {
   if (tailscale?.state !== "ready") return { note: "Waiting for Tailscale." };
   const link = (/https:\/\/login\.tailscale\.com\/[^\s"']+/.exec(run?.said || "") || [])[0], fresh = run && now - run.beat < 20000;
   if (link) return { note: "Tailscale wants your yes once, on its website.", link: ["Open Tailscale", link] };
-  if (run?.pid && fresh) return run.up ? { ok: true, note: "On. Your phone can open it." } : { note: "Starting…" };
+  if (run?.pid && fresh) return !run.up ? { note: "Starting…" } : { here: { ok: true, note: "On, and your phone is connected to Tailscale." }, away: { note: "On, but your phone isn't connected. Open Tailscale on the phone and switch it on." } }[tailscale.phone]
+    ?? { note: "On, but no phone of yours is in this Tailscale network. Sign in on the phone with the same account as here." };
   return { note: { public: "Tailscale's Funnel makes this address public, so the page stays off. Switch Funnel off first.", busy: "Something else uses the page's place in Tailscale. Switch the page off and on again.", silent: "Tailscale didn't answer. Chatdeck tries again.",
     ended: "Tailscale stopped sharing it" + (run?.said ? ": " + run.said.slice(-160) : ".") + " Chatdeck tries again." }[run?.why] ?? "Starting…" };
 }
