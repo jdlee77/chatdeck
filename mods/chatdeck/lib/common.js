@@ -622,6 +622,8 @@ export function iconBtn(t, id, icon, tip, onClick, size = 28) {
     .child(typeof icon === "string" && icon.endsWith(".svg") ? svg(icon).size(15) : icon);
 }
 export const ICON = (n) => MOD + "/icons/" + n + ".svg";
+/** How full something is: a track of w by h, filled up to pct. */
+export const meterBar = (w, h, pct, track, fill) => div().w(w).h(h).rounded(h / 2).bg(track).overflow_hidden().child(div().h_full().w(Math.round((w * Math.max(0, Math.min(100, pct))) / 100)).bg(fill));
 export function pill(t, text, fg, bg) { return div().flex_none().h(22).px(9).rounded_full().flex().items_center().text_size(11.5).text_color(fg).bg(bg).child(text); }
 export function sectionLabel(t, text, color) { return div().text_size(11).text_color(color ?? t.dim).child(text.toUpperCase()); }
 export function kv(t, k, v) { return h_flex().justify_between().gap(12).text_size(12.5).child(div().text_color(t.muted).child(k)).child(div().font_family(mono).text_size(12).text_color(t.foreground).child(String(v))); }

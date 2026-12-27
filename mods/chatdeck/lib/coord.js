@@ -1,12 +1,13 @@
 // Coordination: a lead in the middle, its long-lived workers around it, helpers further out.
 // Lines get thicker with the messages sent along them; click a count for those messages,
 // click a member for its chat on the right. The log on the far right folds away.
-import { View, div, svg, PathBuilder } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { resumableOf } from "./resumable.js";
 import { asShaped } from "../bin/qshape.mjs";
 import { closingOf } from "./keeps.js";
 import { openCopy } from "./copy.js";
+import { LINE, LEAD, followSize, onEllipse, boxAt, hits, clearSpot, lineWidth, line, count, leadNode, cardNode, pillNode } from "./map.js";
 import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
 import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
@@ -783,32 +784,27 @@ export class Coord extends View {
     const Rx = Math.max(L / 2 + half.w * 0.6, Math.min(W / 2 - half.w - 14, 300)), Ry = Math.max(L / 2 + half.h + 14, Math.min(H / 2 - half.h - 30, 280));
     const R2x = Math.min(W / 2 - 68, Rx + 150), R2y = Math.min(H / 2 - 22, Ry + 90);
     const clampP = ([x, y], hw = half.w, hh = half.h) => [Math.max(hw + 6, Math.min(W - hw - 6, x)), Math.max(hh + 6, Math.min(H - hh - 6, y))];
+    const boxOf = (m, p) => (m?.role === "lead" ? boxAt(p, L / 2, L / 2) : helpers.includes(m) ? boxAt(p, 66, 14) : boxAt(p, half.w, half.h + 2));
     const pos = new Map();
     if (lead) pos.set(lead.name, [cx0, cy0]);
-    workers.forEach((w, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, workers.length) + Math.PI / 4; pos.set(w.name, clampP([cx0 + Rx * Math.cos(a), cy0 + Ry * Math.sin(a)])); });
+    workers.forEach((w, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, workers.length) + Math.PI / 4; pos.set(w.name, clampP(onEllipse(cx0, cy0, Rx, Ry, a))); });
     helpers.forEach((h, i) => {
       const parent = ms.find((m) => m.address === h.parent);
       const pp = parent && pos.get(parent.name);
       const a = pp ? Math.atan2(pp[1] - cy0, pp[0] - cx0) + (i % 2 ? 0.25 : -0.25) : (2 * Math.PI * i) / Math.max(1, helpers.length);
       // Out past its parent; where that lands on another node (a small panel), the nearest clear spot around the ring.
       const base = pp ? Math.atan2((pp[1] - cy0) / Ry, (pp[0] - cx0) / Rx) : a;
-      const taken = [...pos.entries()].map(([n, [x, y]]) => { const m = ms.find((q) => q.name === n); const lead_ = m?.role === "lead", help = m && !workers.includes(m) && !lead_; const hw = lead_ ? L / 2 : help ? 66 : half.w, hh = lead_ ? L / 2 : help ? 14 : half.h + 2; return { x: x - hw, y: y - hh, w: hw * 2, h: hh * 2 }; });
+      const taken = [...pos.entries()].map(([n, p]) => boxOf(ms.find((q) => q.name === n), p));
       let spot = null;
       for (const d of [i % 2 ? 0.25 : -0.25, i % 2 ? -0.25 : 0.25, 0.55, -0.55, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8, 2.4, -2.4, Math.PI]) {
-        const p = clampP([cx0 + R2x * Math.cos(base + d), cy0 + R2y * Math.sin(base + d)], 66, 14);
+        const p = clampP(onEllipse(cx0, cy0, R2x, R2y, base + d), 66, 14);
         if (!spot) spot = p;
-        const r = { x: p[0] - 66, y: p[1] - 14, w: 132, h: 28 };
-        if (!taken.some((b) => r.x < b.x + b.w + 6 && b.x < r.x + r.w + 6 && r.y < b.y + b.h + 6 && b.y < r.y + r.h + 6)) { spot = p; break; }
+        if (!taken.some((b) => hits(boxAt(p, 66, 14), b, 6))) { spot = p; break; }
       }
       pos.set(h.name, spot);
     });
     // Where the nodes are, so a count is never drawn under one (or on another count).
-    const boxes = ms.map((m) => {
-      const [x, y] = pos.get(m.name) ?? [cx0, cy0];
-      const hw = m.role === "lead" ? L / 2 : helpers.includes(m) ? 66 : half.w, hh = m.role === "lead" ? L / 2 : helpers.includes(m) ? 14 : half.h + 2;
-      return { x: x - hw, y: y - hh, w: hw * 2, h: hh * 2 };
-    });
-    const hits = (r, q) => r.x < q.x + q.w + 5 && q.x < r.x + r.w + 5 && r.y < q.y + q.h + 5 && q.y < r.y + r.h + 5;
+    const boxes = ms.map((m) => boxOf(m, pos.get(m.name) ?? [cx0, cy0]));
     const counts = this.edgeCounts(ms);
     const sel = selOf(this.teamId());
     const layers = [], chips = [];
@@ -831,52 +827,35 @@ export class Coord extends View {
       if (!p1 || !p2) continue;
       const c = counts.find((x) => (x.a === l.a && x.b === l.b) || (x.a === l.b && x.b === l.a));
       const n = c?.n ?? 0;
-      const color = l.helper || l.sub ? "#4a4f57" : c?.via && !c?.direct && l.curve ? PURPLE : l.curve ? TEAL : c?.recent ? t.accent : "#4a5058";
-      let pb = PathBuilder.stroke(l.helper || l.sub ? 1 : 1 + Math.min(6, n * 0.45));
-      if (l.helper || l.sub || (l.curve && c?.via && !c?.direct)) pb = pb.dash_array([5, 4]);
-      pb = pb.move_to(p1[0], p1[1]);
-      const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2 - (l.curve ? 60 : 0);
-      pb = l.curve ? pb.curve_to(p2[0], p2[1], mx, my) : pb.line_to(p2[0], p2[1]);
-      layers.push(div().absolute().top(0).left(0).w(W2).h(H2).child(globalThis.window.paint_path(pb.build(), color)));
+      const color = l.helper || l.sub ? "#4a4f57" : c?.via && !c?.direct && l.curve ? PURPLE : l.curve ? TEAL : c?.recent ? t.accent : LINE;
+      const bend = l.curve ? [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2 - 60] : null;
+      layers.push(line(W2, H2, p1, p2, { width: l.helper || l.sub ? 1 : lineWidth(n), color, dashed: Boolean(l.helper || l.sub || (l.curve && c?.via && !c?.direct)), bend }));
       const sl = subLabel(l.a, l.b);
       if (n > 0 || sl) {
         const on = this.pair && this.pair.join() === [l.a, l.b].join();
         const label = (n > 0 ? (c.direct && l.curve && !l.sub ? c.direct + " direct" : c.via && l.curve && !l.sub ? c.via + " via lead" : String(n)) : "") + (sl ? (n > 0 ? " · " : "") + sl : "");
-        // The count sits on its line, at the first spot from the middle outward that is clear of every node.
-        const cw = Math.max(24, label.length * 6.8 + 16);
-        const at = (u) => l.curve ? [(1 - u) * (1 - u) * p1[0] + 2 * (1 - u) * u * mx + u * u * p2[0], (1 - u) * (1 - u) * p1[1] + 2 * (1 - u) * u * my + u * u * p2[1]] : [p1[0] + (p2[0] - p1[0]) * u, p1[1] + (p2[1] - p1[1]) * u];
-        let spot = null, least = Infinity;
-        const overlap = (r, b) => Math.max(0, Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x)) * Math.max(0, Math.min(r.y + r.h, b.y + b.h) - Math.max(r.y, b.y));
-        for (const u of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.2, 0.8]) {
-          const [x, y] = at(u);
-          const r = { x: x - cw / 2, y: y - 11, w: cw, h: 22 };
-          if (!boxes.some((b) => hits(r, b))) { spot = r; break; }
-          const o = boxes.reduce((s, b) => s + overlap(r, b), 0);
-          if (o < least) { least = o; spot = r; }
-        }
+        const spot = clearSpot(p1, p2, bend, label, boxes);
         boxes.push(spot);
-        chips.push(div().id("cnt-" + l.a + "-" + l.b).absolute().left(Math.round(spot.x)).top(Math.round(spot.y)).h(22).min_w(24).px(7).rounded_full().border(1).border_color(on ? t.accent : t.border).bg(t.background)
-          .font_family(mono).text_size(11).text_color(l.curve && c && !l.sub ? (c.direct ? TEAL : PURPLE) : t.muted).flex().items_center().justify_center().cursor_pointer()
+        chips.push(count(spot, label, { border: on ? t.accent : t.border, bg: t.background, color: l.curve && c && !l.sub ? (c.direct ? TEAL : PURPLE) : t.muted }).id("cnt-" + l.a + "-" + l.b).cursor_pointer()
           .tooltip((sl ? "Subtask " + sl + " (" + l.b + " works it for " + l.a + ")\n" : "") + "Show the messages between " + l.a + " and " + l.b)
-          .on_click((_e, cx) => { this.pair = on ? null : [l.a, l.b]; setS(S("coordNarrow", false) ? "coordLogN" : "coordLog", true); cx.notify(); }).child(label));
+          .on_click((_e, cx) => { this.pair = on ? null : [l.a, l.b]; setS(S("coordNarrow", false) ? "coordLogN" : "coordLog", true); cx.notify(); }));
       }
     }
     const node = (m) => {
-      const [x, y] = pos.get(m.name) ?? [cx0, cy0];
-      const on = sel === m.address, col = statusColor(t, m.status);
-      if (m.role === "lead") return v_flex().id("n-" + m.address).absolute().left(Math.round(x - L / 2)).top(Math.round(y - L / 2)).size(L).rounded_full().border(2).border_color(on ? t.accent : "#4c3f7a").bg(on ? t.raised : t.background)
-        .items_center().justify_center().gap(2).cursor_pointer().on_click((_e, cx) => this.select(m.address, cx))
+      const p = pos.get(m.name) ?? [cx0, cy0];
+      const on = sel === m.address, col = statusColor(t, m.status), look = { border: on ? t.accent : t.border, bg: on ? t.raised : t.background };
+      if (m.role === "lead") return leadNode(p, L, { ...look, border: on ? t.accent : LEAD }).id("n-" + m.address).gap(2).cursor_pointer().on_click((_e, cx) => this.select(m.address, cx))
         .child(dot(col, 9)).child(div().text_size(compact ? 13 : 15).font_semibold().text_color(t.foreground).child("lead")).when(!compact, (e) => e.child(div().max_w(L - 24).truncate().font_family(mono).text_size(10.5).text_color(t.dim).child(m.model + " · " + m.effort))).child(div().text_size(11).text_color(col).child(this.statusText(m)))
         .when(!compact && Boolean(this.memberInfo(m).ctxText), (e) => e.child(div().font_family(mono).text_size(10).text_color(this.memberInfo(m).big ? t.blocked : t.dim).child(this.memberInfo(m).ctxText + " ctx"))).tooltip(this.memberTip(m));
-      if (compact && !helpers.includes(m)) return h_flex().id("n-" + m.address).absolute().left(Math.round(x - 56)).top(Math.round(y - 15)).w(112).h(30).px(10).gap(6).items_center().rounded_full().border(1).border_color(on ? t.accent : t.border).bg(on ? t.raised : t.background).cursor_pointer()
+      if (compact && !helpers.includes(m)) return pillNode(p, 56, 15, look).id("n-" + m.address).w(112).h(30).cursor_pointer()
         .tooltip(m.name + " · " + this.statusText(m) + (this.longRun(m) ? ": " + this.longRun(m).what : "") + " · " + m.model + " · " + m.effort + "\n" + this.memberTip(m)).on_click((_e, cx) => this.select(m.address, cx)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu = this.cardMenu === m.name ? null : m.name; cx.notify(); })
         .when(this.cardMenu === m.name, (e) => e.child(this.convertMenu(t, m, 32)))
         .child(dot(col, 8)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(m.name));
-      if (helpers.includes(m)) return h_flex().id("n-" + m.address).absolute().left(Math.round(x - 60)).top(Math.round(y - 14)).h(28).px(10).gap(6).items_center().rounded_full().border(1).border_dashed().border_color("#4a4f57").bg(t.background).cursor_pointer()
+      if (helpers.includes(m)) return pillNode(p, 60, 14, { border: "#4a4f57", bg: t.background }).id("n-" + m.address).h(28).border_dashed().cursor_pointer()
         .tooltip(m.name + ": helper · " + m.model + " · " + m.effort).on_click((_e, cx) => this.select(m.address, cx)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu = this.cardMenu === m.name ? null : m.name; cx.notify(); })
         .when(this.cardMenu === m.name, (e) => e.child(this.convertMenu(t, m, 30)))
         .child(dot(col, 6)).child(div().text_size(11.5).text_color(t.muted).child(m.name)).child(div().text_size(11).text_color(t.dim).child(m.life === "short" ? "short-lived" : "long-lived"));
-      return v_flex().id("n-" + m.address).absolute().left(Math.round(x - 80)).top(Math.round(y - 22)).w(160).py(6).px(10).rounded(14).border(1).border_color(on ? t.accent : t.border).bg(on ? t.raised : t.background).shadow_lg().cursor_pointer()
+      return cardNode(p, 160, 22, look).id("n-" + m.address).py(6).px(10).shadow_lg().cursor_pointer()
         .tooltip(m.name + " · " + m.role + (this.longRun(m) ? " · " + this.longRun(m).label + ": " + this.longRun(m).what + " (messages to it wait until this ends)" : "") + (m.task ? " · " + m.task : "") + " · model and effort " + PICKED(m.picked) + "\n" + this.memberTip(m))
         .on_click((_e, cx) => this.select(m.address, cx)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu = this.cardMenu === m.name ? null : m.name; cx.notify(); })
         .when(this.cardMenu === m.name, (e) => e.child(this.convertMenu(t, m, 66)))
@@ -891,7 +870,7 @@ export class Coord extends View {
     // Ended members on offer: any of them, and whether some ended on their own (then Resume team is the main action).
     const any = this.resumable(ms).length > 0, own = this.resumable(ms).length > this.stoppedNames(ms).size;
     return div().id("graph").size_full().relative().overflow_hidden()
-      .on_size_change((s, cx) => { const z = Number(settings().zoom) || 1; const w = s.width / z, h = s.height / z; if (Math.abs(w - this.size.width) > 2 || Math.abs(h - this.size.height) > 2) { this.size = { width: w, height: h }; cx.notify(); } })
+      .on_size_change(followSize(this))
       // Counts are drawn last so a node never hides one, even where a small panel leaves them no clear spot.
       .children(layers).children(ms.map(node)).children(chips)
       // Under an idle member: who it is waiting on, as a label outside the circle (the circle only says "waiting").

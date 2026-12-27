@@ -1,7 +1,7 @@
 // Night View (specs/night-view.md): what it shows (bin/nightview.mjs) and how it draws it (lib/nightview.js).
 import './lib-testenv.mjs'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -57,11 +57,15 @@ await t('one to four workers fit, clear of each other and of the Lead, on small 
     const lead = [p.cx - p.L / 2, p.cy - p.L / 2, p.cx + p.L / 2, p.cy + p.L / 2], hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; boxes.forEach((b, i) => { assert.ok(!hit(b, lead), where + ' on the Lead'); boxes.slice(i + 1).forEach((c) => assert.ok(!hit(b, c), where + ' on another')) })
   }
 })
+await t('the map has one set of parts, used by Coordination and Night View', async () => {
+  const lib = new URL('../mods/chatdeck/lib/', import.meta.url); for (const f of readdirSync(lib)) if (f.endsWith('.js') && f !== 'map.js') assert.ok(!/PathBuilder/.test(readFileSync(new URL(f, lib), 'utf8')), f + ' draws lines of its own')
+  const { boxAt, clearSpot, hits } = await ui.load('map.js'), a = [0, 0], b = [400, 0], node = boxAt([200, 0], 40, 20); assert.equal(clearSpot(a, b, null, '3', []).x, 188); assert.ok(!hits(clearSpot(a, b, null, '3', [node]), node, 0)); assert.ok(clearSpot(a, b, null, '3', [boxAt([200, 0], 400, 40)]), 'a spot even when none is clear')
+})
 await t('the ticker goes round', () => { assert.equal(tick([], 0), null); assert.deepEqual([0, 6000, 12000].map((x) => tick(['a', 'b'], x)), ['a', 'b', 'a']) })
 const sent = []; ui.host.set({ shared: { 'chatdeck.nightViewAt': 0 }, setShared() {}, settings: {}, appHome: () => '/a', openOverlay: (o) => { sent.push(o.props); return 'o' }, closeOverlay: () => { sent.push('closed') } })
 globalThis.window = { paint_path: () => 'path' }
 const v0 = look(S, [ev('checks', undefined, { when: 'start', results: [] }), ev('assign', 'T1'), ev('report', 'T1', { report: {} }), ev('accept', 'T1', { done: 'x' }), ev('assign', 'T2')], { T2: 'Running the tests' }, 12, { p: 12, used: 2, five: { p: 40, used: 5 } })
-const see = (v, o = {}) => { const tree = Object.assign(Object.create(NightView.prototype), { p: { overlay: 'o' }, v, size: { W: 1280, H: 820 }, shown: false, moved: 0, dim: { value: () => 70 } }, o).render(), x = ui.texts(tree); return { tree, text: x.out.join('\n'), on: (id) => Boolean(ui.find(tree, id)) } }
+const see = (v, o = {}) => { const tree = Object.assign(Object.create(NightView.prototype), { p: { overlay: 'o' }, v, size: { width: 1280, height: 820 }, shown: false, moved: 0, dim: { value: () => 70 } }, o).render(), x = ui.texts(tree); return { tree, text: x.out.join('\n'), on: (id) => Boolean(ui.find(tree, id)) } }
 await t('what is on screen, and that only the mouse brings up the controls', () => {
   const a = see(v0); assert.match(a.text, /worker 1[\s\S]*Task T2[\s\S]*Running the tests/); assert.match(a.text, /5-hour limit\n40%\nup 5% since the start\nWeekly limit\n12%/); assert.match(see({ ...v0, meters: null }).text, /not known yet/); assert.ok(!a.on('nv-controls')); const b = see(v0, { shown: true }); assert.ok(b.on('nv-dim') && b.on('nv-close') && !b.on('nv-brief')); assert.ok(!/\bStop\b/.test(b.text))
   for (const v of [null, { phase: 'starting' }, { phase: 'none' }]) see(v); assert.match(see({ phase: 'none', outcome: { why: 'Nope.' } }).text, /didn't start: Nope/)
@@ -75,7 +79,7 @@ await t('the screen goes black by itself, and a real move of the mouse brings it
 })
 await t('the end: said quietly, with Open briefing', () => {
   const o = { ...v0, phase: 'over', why: 'the time was up', dir: '/d' }, a = see(o); assert.match(a.text, /Shift finished: 1 done, 0 parked/); assert.ok(a.on('nv-brief') && a.on('nv-close')); assert.match(see({ ...o, why: 'something went wrong (x)' }).text, /broke off early/)
-  ui.calls(ui.find(a.tree, 'nv-brief'), 'on_click')[0][0]({}, {}); assert.deepEqual(sent.at(-1), { part: 'night', dir: '/d' }); assert.ok(sent.includes('closed'))
+  ui.calls(ui.find(a.tree, 'nv-brief'), 'on_click')[0][0]({}, { stop_propagation() {} }); assert.deepEqual(sent.at(-1), { part: 'night', dir: '/d' }); assert.ok(sent.includes('closed'))
 })
 await t('the briefing stays closed while Night View is open, and opens by itself otherwise', async () => {
   const st = { running: null, nights: [], outcome: { state: 'done', at: 5, dir: '/d' } }, open = async (at) => { sent.length = 0; ui.host.set({ shared: { 'chatdeck.nightViewAt': at }, setShared() {}, checking: false, appHome: () => '/a', readTextFile: async () => '{}', openOverlay: (o) => { sent.push(o.props); return 'o' }, closeOverlay() {}, exec: async () => ({ stdout: JSON.stringify(st) }) }); await pollNight(true); return sent.length }

@@ -12,6 +12,8 @@ export const TIPS = {
   "ni-close": "Closes this window. Nothing else changes.",
   "ni-stop": "Ends the shift early. The team stops, and the briefing is written.",
   "ni-view": "Shows the agents at work, full screen. You can dim it.",
+  "nv-brief": "Opens the Morning Briefing of this shift.",
+  "nv-close": "Leaves Night View. A running shift goes on without it.",
   "ni-copy": "Copies the whole briefing as text, to paste into a conversation.",
   "ni-discard": "Sets this work aside. Your project doesn't change, and you can bring it back for 30 days.",
   "ni-some": "Choose which finished tasks go into your project.",
