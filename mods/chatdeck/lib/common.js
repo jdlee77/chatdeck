@@ -25,8 +25,7 @@ export const setSelOf = (team, addr) => { const m = { ...(S("teamSels", null) ??
 export const patchS = (k, key, v) => { const o = { ...(S(k, {}) || {}) }; if (v === undefined) delete o[key]; else o[key] = v; setS(k, o); };
 
 // ---------- status colors ----------
-export const statusColor = (t, st) => st === "blocked" ? t.blocked : st === "working" ? t.working : st === "done" ? t.done : t.dim;
-export const statusWord = (st) => st === "blocked" ? "needs you" : st === "working" ? "working" : st === "done" ? "done" : "idle";
+export { statusColor, statusWord } from "../bin/looks.mjs";
 export const dot = (c, s = 8) => div().size(s).rounded_full().flex_none().bg(c);
 
 export function ago(ms) {

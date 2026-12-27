@@ -1,7 +1,7 @@
 # Phone page (spec)
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
-**Proposed 2026-12-27, not approved yet. Nothing is built.**
+Agreed 2026-12-27, with the four choices at the end as written. Built so far: phase 1.
 
 ## What it shows
 
@@ -59,13 +59,14 @@ No part is written twice, and each does one job:
 | Part | Its one job |
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
+| `phone/` | The page in the browser. Only draws, and always as text. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
 | `bin/phoneshare.mjs` | Tailscale: check, share, stop. Another way in could replace it alone. |
 | `lib/phone.js` | The window in Chatdeck. |
 
-- **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The state words and Night View's colours move to one
-  shared file that the app and the page both read.
+- **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The words, sentences and colours for a shift are in one
+  file, `bin/looks.mjs`, that the app and the page both read.
 - The current `state` and `view` jobs also tidy up after a shift that was cut off. The page must only read, so the reading is split from the tidying first.
 - Chatdeck writes the counts for **Now** to one small file. The conversation titles never enter it.
 - Briefings are written by an agent, so they are treated as untrusted text: shown as text, never run as part of the page. One is opened by its
@@ -91,7 +92,7 @@ To find out in phase 4, on Windows: that sharing really ends when Chatdeck is cl
 
 Notifications, buttons that do something, usage reports, several people, access without Tailscale.
 
-## To approve
+## The four choices
 
 1. **Task titles are shown.** They come from the backlog, not from a conversation. Otherwise: "worker 1: running the tests" without a title.
 2. **Space and team names are shown.** Otherwise: "Space 1", "Space 2".

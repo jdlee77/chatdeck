@@ -8,6 +8,7 @@ import { btn, tipped } from "./nighttips.js";
 import { openAwake, lookPower, sleepWarning } from "./awake.js";
 import { copyBtn } from "./copy.js";
 import { duration, profileLine } from "../bin/profiles.mjs";
+import { left } from "../bin/looks.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
 import { drawPlan, noticeOf, clock } from "./nightreset.js";
 import { openMany, drawMany, drawNext, drawRuns } from "./nightmany.js";
@@ -22,7 +23,7 @@ let viewId = null;
 export const openNightView = () => { for (const id of [openId, viewId]) if (id != null) { try { closeOverlay(id); } catch {} } openId = null; viewId = openOverlay({ mod: "chatdeck", props: { part: "nightview" }, kind: "dialog", modal: true, frame: "none", width: 1, height: 1 }); };
 const watched = () => Date.now() - S("nightViewAt", 0) < 10000;
 
-export const left = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min"; };
+export { left };
 // What the sidebar shows, from what nightdesk.mjs state says.
 export function summary(st, now = Date.now()) {
   if (!st) return null;

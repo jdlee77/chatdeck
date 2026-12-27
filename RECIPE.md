@@ -133,7 +133,7 @@ The window has no system title bar (`titlebar: none`, traffic lights at 14,12 on
   - `rail` (lib/rail.js)
   - `chat` (lib/chat.js); also `digest`, the floating card
   - `status` (lib/status.js)
-  - `coord` (lib/coord.js); its graph and Night View (lib/nightview.js) draw with the same parts, lib/map.js
+  - `coord` (lib/coord.js); its graph and Night View (lib/nightview.js) draw with the same parts, lib/map.js; Night View and the phone page (phone/, bin/phone.mjs, not finished) share their words and colours, bin/looks.mjs
   - overlays: `search` (lib/search.js), `pop` (status popups, lib/pop.js), `rowmenu` (lib/rowmenu.js), `copy` (the Copy menu, lib/copy.js), `setup` (the quick start, lib/setup.js with bin/setup.mjs), `awake` (keeping the computer awake, lib/awake.js) and `night` (the Night Shift window, lib/night.js with bin/nightdesk.mjs) and `nightview` (Night View, lib/nightview.js with bin/nightview.mjs, specs/night-view.md) and `skills` (the Skills window, lib/skills.js with bin/skills.mjs, specs/skills-window.md)
   - Night Shift (specs/night-shift.md): `bin/nightshift.mjs` runs a shift, started by the window or from a terminal; `nightmorning` keeps or sets aside its work; `nightguard`, `nightrepo`, `nightlead`, `nightstate`, `nightdocs`, `nightsample` and `nightdemo` beside it
 

@@ -6,10 +6,9 @@ import { props, closeOverlay } from "herdr";
 import { S, setS, mono, dot, statusColor, meterBar } from "./common.js";
 import { btn } from "./nighttips.js";
 import { LINE, LEAD, followSize, onEllipse, boxAt, clearSpot, lineWidth, line, count, leadNode, cardNode } from "./map.js";
-import { ask, left, openNight } from "./night.js";
+import { ask, openNight } from "./night.js";
+import { DARK as C, METERS, shiftNumbers, workerLook, leadStep, meterLook, noShift, shiftLine } from "../bin/looks.mjs";
 
-// Its own theme, with the names Herdr's have, so the parts of the other windows work with it: it is dark whatever the theme is.
-const C = { background: "#0b0d10", surface: "#15181c", hover: "#2a2f36", border: "#2a2f36", foreground: "#e8e9eb", muted: "#a9adb3", dim: "#7d838b", accent: "#3b82f6", working: "#e3b341", done: "#6ea8fe" };
 export const MIN = 25, LOW = 8000, CONTROLS = 4000, SLEEPS = [1, 2, 5, 10], SLEEP = 2;
 /** Minutes without the mouse until everything is black, so nothing can burn into the screen. There is no "never". */
 export const sleepAfter = (v) => (SLEEPS.includes(v) ? v : SLEEP);
@@ -29,7 +28,6 @@ export function places(n, W, H, k = 1) {
 }
 const WORD = { done: "Done", now: "Working on", parked: "Parked for you" };
 export const tick = (list, now) => (list?.length ? list[Math.floor(now / 6000) % list.length] : null);
-const STATE = { working: ["working", "working"], review: ["with the lead", "done"], free: ["waiting", "idle"] }; // what it says, and the status whose colour it has
 
 export class NightView extends View {
   init(_p, cx) {
@@ -86,42 +84,40 @@ export class NightView extends View {
     const stat = (n, name, color) => v_flex().items_center().gap(2).child(div().font_family(mono).text_size(26 * k).text_color(color ?? C.foreground).child(String(n))).child(div().text_size(12.5 * k).text_color(C.dim).child(name));
     const stats = h_flex().id("nv-stats").flex_none().h(TOP).pt(18 * k).pl(28 * k).gap(34 * k).items_start();
     if (v?.lead) {
-      if (v.phase !== "over") stats.child(stat(left(v.end - now), "left"));
-      stats.child(stat(v.done, "done", C.done)).when(v.phase !== "over", (e) => e.child(stat(v.working, "being worked on", C.working))).child(stat(v.parked, "parked for you"));
-      for (const [id, name] of [["five", "5-hour limit"], ["week", "Weekly limit"]]) stats.child(this.meter(id, name, v.meters?.[id], v.phase === "over", k));
+      for (const x of shiftNumbers(v, now)) stats.child(stat(x.n, x.name, x.status && statusColor(C, x.status)));
+      for (const [id, name] of METERS) stats.child(this.meter(id, name, v.meters?.[id], v.phase === "over", k));
     }
     all.child(stats);
-    if (v?.lead) all.child(this.map(v, now, W, h, k)); else all.child(v_flex().h(h).items_center().justify_center().child(div().text_size(16 * k).text_color(C.muted).child(!v ? "Looking…" : v.phase === "starting" ? "Checking the guard and running the project's tests…" : v.outcome?.why ? "The shift didn't start: " + v.outcome.why : "No Night Shift is running.")));
-    const say = v?.phase === "over" ? "Shift finished: " + v.done + " done, " + v.parked + " parked" + (/went wrong|cut off/.test(v.why ?? "") ? ". It broke off early; the briefing says why." : "") : v?.phase === "closing" ? "Clocking out: writing the briefing" : null, it = say ? null : tick(v?.ticker, now);
+    if (v?.lead) all.child(this.map(v, now, W, h, k)); else all.child(v_flex().h(h).items_center().justify_center().child(div().text_size(16 * k).text_color(C.muted).child(noShift(v))));
+    const say = shiftLine(v), it = say ? null : tick(v?.ticker, now);
     return all.child(h_flex().id("nv-ticker").flex_none().h(FOOT).px(28).gap(12).items_center().justify_center()
       .when(Boolean(say), (e) => e.child(div().text_size(17 * k).text_color(C.foreground).child(say ?? "")))
       .when(Boolean(it), (e) => e.child(div().flex_none().text_size(15 * k).text_color(it?.kind === "done" ? C.done : it?.kind === "now" ? C.working : C.dim).child(WORD[it?.kind] ?? "")).child(div().min_w(0).truncate().text_size(15 * k).text_color(C.muted).child(it?.title ?? ""))));
   }
   // How full a limit is, with a mark where this shift stops.
   meter(id, name, m, over, k) {
-    const w = 190 * k, near = m && m.stop != null && m.stop - m.p <= 5, color = near || (m && m.p >= 90) ? C.working : C.accent;
-    const note = !m ? "not known yet" : [m.up != null ? "up " + m.up + "% " + (over ? "in this shift" : "since the start") : null, m.stop != null && !over ? "stops at " + m.stop + "%" : null].filter(Boolean).join(", ");
+    const w = 190 * k, x = meterLook(m, over), color = x.near ? C.working : C.accent;
     return v_flex().id("nv-" + id).flex_none().w(w).gap(6 * k).pt(5 * k)
-      .child(h_flex().items_center().child(div().flex_1().text_size(12.5 * k).text_color(C.dim).child(name)).child(div().font_family(mono).text_size(14 * k).text_color(C.foreground).child(m ? m.p + "%" : "–")))
+      .child(h_flex().items_center().child(div().flex_1().text_size(12.5 * k).text_color(C.dim).child(name)).child(div().font_family(mono).text_size(14 * k).text_color(C.foreground).child(x.text)))
       .child(div().relative().child(meterBar(w, 6 * k, m?.p ?? 0, C.border, color))
-        .when(m?.stop != null && !over, (e) => e.child(div().absolute().left(Math.max(0, Math.round((w * m.stop) / 100) - 1)).top(-3 * k).w(2).h(12 * k).bg(C.foreground))))
-      .when(Boolean(note), (e) => e.child(div().truncate().text_size(11 * k).text_color(C.dim).child(note)));
+        .when(x.stop != null, (e) => e.child(div().absolute().left(Math.max(0, Math.round((w * x.stop) / 100) - 1)).top(-3 * k).w(2).h(12 * k).bg(C.foreground))))
+      .when(Boolean(x.note), (e) => e.child(div().truncate().text_size(11 * k).text_color(C.dim).child(x.note)));
   }
   map(v, now, W, H, k) {
     const p = places(v.workers.length, W, H, k), el = div().relative().w(W).h(H), lead = [p.cx, p.cy], nodes = [], counts = [];
     const boxes = [boxAt(lead, p.L / 2, p.L / 2), ...p.at.map((q) => boxAt(q, p.box.w / 2, p.box.h / 2))];
     v.workers.forEach((w, i) => {
-      const lit = v.phase !== "over" && now - w.last < LOW, [word, status] = STATE[w.state], color = statusColor(C, status);
+      const lit = v.phase !== "over" && now - w.last < LOW, { word, status } = workerLook(w, v.phase === "over"), color = statusColor(C, status);
       el.child(line(W, H, lead, p.at[i], { width: lineWidth(w.passes, 1.5 * k), color: lit ? C.accent : LINE }));
       if (w.passes) counts.push(count(clearSpot(lead, p.at[i], null, String(w.passes), boxes, k), String(w.passes), { border: lit ? C.accent : C.border, bg: C.background, color: C.muted }, k));
       nodes.push(cardNode(p.at[i], p.box.w, p.box.h / 2, { border: w.state === "working" ? "#5b6470" : C.border, bg: C.surface }).id("nv-w" + (i + 1)).h(p.box.h).px(14 * k).py(11 * k).gap(4 * k)
-        .child(h_flex().gap(8).items_center().child(dot(color, 8 * k)).child(div().text_size(14.5 * k).font_semibold().text_color(C.foreground).child(w.name)).child(div().text_size(12.5 * k).text_color(color).child(v.phase === "over" ? "finished" : word)).child(div().flex_1()).child(div().font_family(mono).text_size(11 * k).text_color(C.dim).child(w.model)))
+        .child(h_flex().gap(8).items_center().child(dot(color, 8 * k)).child(div().text_size(14.5 * k).font_semibold().text_color(C.foreground).child(w.name)).child(div().text_size(12.5 * k).text_color(color).child(word)).child(div().flex_1()).child(div().font_family(mono).text_size(11 * k).text_color(C.dim).child(w.model)))
         .when(Boolean(w.title), (e) => e.child(div().h(38 * k).overflow_hidden().text_size(13 * k).line_height(1.45).text_color(C.muted).child(w.title ?? "")))
         .when(Boolean(w.step), (e) => e.child(div().truncate().text_size(12.5 * k).text_color(color).child(w.step ?? ""))));
     });
     nodes.push(leadNode(lead, p.L, { border: LEAD, bg: C.surface }).id("nv-lead").gap(4)
       .child(dot(v.lead.busy ? C.working : C.dim, 9 * k)).child(div().text_size(17 * k).font_semibold().text_color(C.foreground).child("lead")).child(div().font_family(mono).text_size(11 * k).text_color(C.dim).child(v.lead.model))
-      .child(div().w(p.L - 28 * k).text_center().text_size(12 * k).line_height(1.35).text_color(v.lead.busy ? C.working : C.dim).child(v.lead.step ?? (v.phase === "over" ? "finished" : v.phase === "work" ? "waiting for the workers" : "getting ready"))));
+      .child(div().w(p.L - 28 * k).text_center().text_size(12 * k).line_height(1.35).text_color(v.lead.busy ? C.working : C.dim).child(leadStep(v))));
     return el.children(nodes).children(counts);
   }
 }

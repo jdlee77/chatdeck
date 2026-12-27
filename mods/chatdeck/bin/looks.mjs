@@ -1,0 +1,32 @@
+// The words and colours of "how is it going", in one place: read by the app (lib/common.js, lib/night.js, lib/nightview.js) and, as it is, by the phone
+// page in a browser (phone/page.js). PURE: it imports nothing.
+/** Night View's own theme, with the names Herdr's have: dark whatever the theme is. */
+export const DARK = { background: '#0b0d10', surface: '#15181c', hover: '#2a2f36', border: '#2a2f36', foreground: '#e8e9eb', muted: '#a9adb3', dim: '#7d838b', accent: '#3b82f6', working: '#e3b341', done: '#6ea8fe', blocked: '#f0716a' }
+
+export const STATUSES = ['blocked', 'working', 'done', 'idle'] // what matters most first
+export const statusWord = (st) => (st === 'blocked' ? 'needs you' : st === 'working' ? 'working' : st === 'done' ? 'done' : 'idle')
+/** t: a theme with Herdr's names. */
+export const statusColor = (t, st) => (st === 'blocked' ? t.blocked : st === 'working' ? t.working : st === 'done' ? t.done : t.dim)
+export const left = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min' }
+
+// ---- a Night Shift, as bin/nightview.mjs describes it ----
+const WORKER = { working: ['working', 'working'], review: ['with the lead', 'done'], free: ['waiting', 'idle'] }
+/** What a worker's state is called, and the status whose colour it has. */
+export const workerLook = (w, over) => { const [word, status] = WORKER[w.state] || WORKER.free; return { word: over ? 'finished' : word, status } }
+export const leadStep = (v) => v.lead.step ?? (v.phase === 'over' ? 'finished' : v.phase === 'work' ? 'waiting for the workers' : 'getting ready')
+/** The numbers of a shift: [{ n, name, status }]. */
+export const shiftNumbers = (v, now) => [
+  ...(v.phase === 'over' ? [] : [{ n: left(v.end - now), name: 'left' }]), { n: v.done, name: 'done', status: 'done' },
+  ...(v.phase === 'over' ? [] : [{ n: v.working, name: 'being worked on', status: 'working' }]), { n: v.parked, name: 'parked for you' }]
+export const METERS = [['five', '5-hour limit'], ['week', 'Weekly limit']]
+/** near: close to where the shift stops, or nearly full. */
+export function meterLook(m, over) {
+  const note = !m ? 'not known yet' : [m.up != null ? 'up ' + m.up + '% ' + (over ? 'in this shift' : 'since the start') : null, m.stop != null && !over ? 'stops at ' + m.stop + '%' : null].filter(Boolean).join(', ')
+  return { text: m ? m.p + '%' : '–', note, near: Boolean(m) && ((m.stop != null && m.stop - m.p <= 5) || m.p >= 90), stop: m && !over ? m.stop ?? null : null }
+}
+/** What is said instead of the picture when there is no shift to show (v.lead isn't there). */
+export const noShift = (v) => (!v ? 'Looking…' : v.phase === 'starting' ? 'Checking the guard and running the project\'s tests…' : v.outcome?.why ? 'The shift didn\'t start: ' + v.outcome.why : 'No Night Shift is running.')
+/** One line about where a shift is, when there is something to say. */
+export const shiftLine = (v) => (v?.phase === 'over' ? 'Shift finished: ' + v.done + ' done, ' + v.parked + ' parked' + (/went wrong|cut off/.test(v.why ?? '') ? '. It broke off early; the briefing says why.' : '') : v?.phase === 'closing' ? 'Clocking out: writing the briefing' : null)
+/** What became of a night's work (the states of bin/nightmorning.mjs reviewOf). */
+export const nightWord = (state) => ({ waiting: 'to review', empty: 'nothing changed', kept: 'kept', some: 'partly kept', aside: 'set aside', undone: 'taken out again' })[state] || ''
