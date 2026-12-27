@@ -40,18 +40,6 @@ if ($Update) {
   if (Test-Path $backup) { Write-Host "The previous files are in $backup" }
   return
 }
-# Matt Pocock's agent skills (grilling, specs, TDD, code review): someone else's plugin, which updates itself, so only when you say yes.
-# Not asked where nobody can answer (input redirected; -Update returned above) or without Claude Code on PATH. A failure here never fails Chatdeck's install.
-$skills = 'claude plugin install mattpocock-skills@claude-plugins-official'
-if ((Get-Command claude -ErrorAction SilentlyContinue) -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
-  Write-Host "Optional: Matt Pocock's skills for Claude Code (https://github.com/mattpocock/skills). They are made by a third party and update themselves."
-  if ((Read-Host "Install them? [y/N]") -match '^\s*y(es)?\s*$') {
-    $ok = $false
-    try { & claude plugin install mattpocock-skills@claude-plugins-official; $ok = $LASTEXITCODE -eq 0 } catch { Write-Host $_ -ForegroundColor Yellow }
-    if (-not $ok) { Write-Host "The skills were not installed. Chatdeck is fine; to try again: $skills" -ForegroundColor Yellow }
-  }
-  Write-Host ""
-}
 Write-Host "In Herdr, switch layouts with ctrl-shift-l until you see Chatdeck. Its setup does the rest. By hand instead (see README.md):"
 Write-Host " 1. Add the keys in keys.json to $app\keys.json"
 Write-Host " 2. Set Claude Code's status line to Chatdeck's bridge in $claude\settings.json"

@@ -8,6 +8,7 @@ export const TIPS = {
   "ni-last": "Opens the newest Morning Briefing.",
   "ni-profiles": "Named sets of choices for how a shift runs: workers, time and limits.",
   "ni-lists": "Small tasks your conversations prepare for a shift. You approve them first.",
+  "ni-awake": "Shows whether this computer sleeps, and where to change that. The monitor may turn off.",
   "ni-close": "Closes this window. Nothing else changes.",
   "ni-stop": "Ends the shift early. The team stops, and the briefing is written.",
   "ni-view": "Shows the agents at work, full screen. You can dim it.",

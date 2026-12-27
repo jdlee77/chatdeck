@@ -55,7 +55,7 @@ git clone https://github.com/jdlee77/chatdeck ~/chatdeck
 sh ~/chatdeck/install.sh
 ```
 
-Then switch to the layout with **ctrl-shift-l** (Mac: **cmd-shift-l**). A setup opens, detects your system, and walks you through the rest. The installers never overwrite existing files.
+Then switch to the layout with **ctrl-shift-l** (Mac: **cmd-shift-l**). The setup opens for your system: press **Start**, pick a project folder, and your first conversation opens. The installers never overwrite existing files.
 
 <details>
 <summary>By hand instead</summary>
@@ -142,7 +142,7 @@ Do this once before your first Night Shift. When the monitor is off the team kee
 | Mac | **System Settings > Lock Screen** | **Battery > Options** (MacBook) or **Energy**: prevent automatic sleeping when the display is off |
 | Linux (GNOME) | **Settings > Power**: Screen Blank | The same page: Automatic Suspend off for Plugged In |
 
-In a virtual machine, keep the computer that runs it awake as well. On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Set up Chatdeck** (in the command palette, type "set up") shows the same for your system, reads what it is set to now, and opens the settings.
+In a virtual machine, keep the computer that runs it awake as well. On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Keep the computer awake…** in the Night Shift form shows the same for your system, reads what it is set to now, and opens the settings. The form warns you when the computer would go to sleep.
 
 ## Copying code and text
 
@@ -162,13 +162,9 @@ None of these deletes anything, and search still finds everything.
 
 ## Matt Pocock's skills (optional)
 
-[His skills](https://github.com/mattpocock/skills) for Claude Code cover grilling a plan, writing specs, test-driven development and code review. They are a third-party plugin that updates itself. `install.ps1` offers to install it; on macOS and Linux, or later:
+[His skills](https://github.com/mattpocock/skills) for Claude Code cover grilling a plan, writing specs, test-driven development and code review. They are a third-party plugin that updates itself. To add them, click **Skills** at the bottom of the sidebar and press **Install** under **Suggested**.
 
-```bash
-claude plugin install mattpocock-skills@claude-plugins-official
-```
-
-To see what you have, click **Skills** at the bottom of the sidebar: turn a plugin on or off, update it or remove it. You can add these skills there too, or search Anthropic's official list for others. A new plugin starts switched off, so you can see what's inside before you turn it on.
+The same window shows what you have: turn a plugin on or off, update it or remove it, or search Anthropic's official list for others. A new plugin starts switched off, so you can see what's inside before you turn it on.
 
 ## Micro tools
 

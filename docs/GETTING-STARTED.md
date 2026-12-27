@@ -75,7 +75,7 @@ git clone https://github.com/jdlee77/chatdeck "$HOME\chatdeck"
 powershell -ExecutionPolicy Bypass -File "$HOME\chatdeck\install.ps1"
 ```
 
-It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
+It lists what it added and never overwrites anything.
 
 ### 3. Open Chatdeck
 
@@ -133,7 +133,7 @@ git clone https://github.com/jdlee77/chatdeck ~/chatdeck
 sh ~/chatdeck/install.sh
 ```
 
-It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
+It lists what it added and never overwrites anything.
 
 ### 3. Open Chatdeck
 
@@ -203,7 +203,7 @@ git clone https://github.com/jdlee77/chatdeck ~/chatdeck
 sh ~/chatdeck/install.sh
 ```
 
-It lists what it added and never overwrites anything. If it asks about Matt Pocock's skills, that's an optional extra: press Enter to skip it.
+It lists what it added and never overwrites anything.
 
 ### 3. Open Chatdeck
 
@@ -211,19 +211,20 @@ In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashbo
 
 ## Follow the setup
 
-From here on, everything happens in Chatdeck. The setup opens by itself, and it already knows which system you're on:
+The setup opens by itself. It is one screen, written for the system you're on:
 
-1. **Confirm your system.** Chatdeck detects it, and the later steps show only its instructions. Press **Yes, continue**. If it's wrong, press **Choose another system**.
-2. **Check what's installed.** For anything missing, it shows the command for your system with a **Copy** button.
-3. **Connect Chatdeck.** One button adds the keys and connects the status bar, and keeps a copy of each file it changes. If you already have a status line in Claude Code, yours stays unless you choose **Replace it**.
-4. **Keep the computer awake.** Only for Night Shift. It shows what your computer is set to now, where it can read that, and opens the right settings. It changes nothing itself.
-5. **Start your first conversation.** Pick a project folder.
+1. **If something is missing,** it shows the command to install it, with a **Copy** button. Otherwise it says **Ready**.
+2. **Press Start.** This adds Chatdeck's keys and status bar to your settings, and keeps a copy of each file it changes. Then you pick a project folder, and your first conversation opens.
 
-You can skip a step or close the setup at any time: **Set up Chatdeck** stays at the bottom of the sidebar until you finish. Later, open the command palette and type "set up".
+If you already have a status line in Claude Code, yours stays unless you choose **Replace it**.
+
+That's all you need. Skills, Reports, Night Shift and teams are in the sidebar for when you want them; the rest of this guide explains them.
+
+If you close the setup, **Set up Chatdeck** stays at the bottom of the sidebar until you're done. Later, open the command palette and type "set up".
 
 ## Your first five minutes
 
-If the setup already started your first conversation, go to step 3.
+The setup already did steps 1 and 2 for your first project.
 
 1. **Add a space.** Click **+** next to **Spaces** and pick the folder of a project. A space is one project.
 2. **Start a conversation.** Click **+** next to the space, then type what you want in the box at the bottom. The first time in a folder, Claude Code asks whether you trust it. If the chat stays empty, choose **Terminal** at the top right, answer there, and go back to **Chat**.
@@ -302,7 +303,7 @@ These are two different things. When the **monitor** is off, the team keeps work
 2. Set **Screen Blank** to 5 or 10 minutes.
 3. Turn **Automatic Suspend** off for **Plugged In**.
 
-**Check it:** open the command palette, type "set up", and go to step 4. **Sleep** and **Screen** should each have a ✓. On Linux it can only read this in GNOME.
+**Check it:** click **Night Shift**, then **Keep the computer awake…** in the form. **Sleep** and **Screen** should each have a ✓. If the computer would go to sleep, a red line at the top of the form says so. On Linux it can only read this in GNOME.
 
 **In a virtual machine,** follow the steps for the system inside it, and also keep the computer that runs it awake: if that one sleeps, the shift stops too.
 

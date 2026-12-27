@@ -5,6 +5,7 @@ import { h_flex, v_flex, InputState, Input, Textarea, TextareaState, TextView } 
 import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checking } from "herdr";
 import { BIN, DATA, S, setS, waiting, mono, readJson } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
+import { openAwake, lookPower, sleepWarning } from "./awake.js";
 import { copyBtn } from "./copy.js";
 import { duration, profileLine } from "../bin/profiles.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
@@ -56,6 +57,15 @@ export const dayPrompt = (n) => "Good morning. You are the Day Shift Lead. Read 
   + (n.state === "waiting" ? "The night's work is not in the main branch yet; I still have to choose whether to keep it." : n.state === "kept" ? "I kept the night's work: it is in the main branch." : n.state === "some" ? "I kept only these tasks, now in the main branch: " + (n.kept ?? []).join("; ") + "." : n.state === "undone" ? "I kept the night's work and then took it out again; it is not in the project now." : n.state === "aside" ? "I set the night's work aside; it is not in the main branch." : "");
 const same = (a, b) => String(a ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() === String(b ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
+// Whether this computer stays awake for a shift: at the top of a start form when it wouldn't, else in the lines under it.
+const awakeBtn = (t) => h_flex().child(btn(t, "ni-awake", "Keep the computer awake…", () => openAwake()));
+const sleeps = () => sleepWarning(S("power", null)?.power);
+export function drawSleep(t, body, text) { if (sleeps()) body.child(text(sleeps(), t.blocked)).child(awakeBtn(t)); }
+/** Under every start form: what a team can never do. */
+export function drawRules(t, body, text) {
+  body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));
+  if (!sleeps()) body.child(awakeBtn(t));
+}
 export class Night extends View {
   init(_p, cx) {
     this.p = props() ?? {};
@@ -64,6 +74,7 @@ export class Night extends View {
     this.until = inp("7:00"); this.more = inp("Another command, e.g. npm run lint"); this.off = inp("Folders or files to leave alone, separated by commas");
     this.notes = TextareaState.new({ placeholder: "Focus on…, don't touch…" }); this.menu = false; profileInputs(this); listInputs(this);
     if (this.p.repos) this.repos = this.p.repos;
+    cx?.spawn(async () => { await lookPower(); });
     cx?.spawn(async (cx) => { if (this.p.many) await openMany(this, this.p.many, Boolean(this.p.after), cx); else if (this.p.runs) this.showRuns(this.p.runs, cx); else if (this.p.card || this.p.cards) await openCards(this, cx); else if (this.p.list) await openList(this, this.p.list, cx); else await this.look(cx); });
     cx?.timer?.every?.(1000, (cx) => { if (this.mode === "plan" || (this.mode === "list" && this.list?.writing.length)) cx.notify(); }); // the time until it starts, or how long it has been writing
     cx?.timer?.every?.(5000, (cx) => { if (["card", "list"].includes(this.mode) && !this.busy) cx.spawn(async (cx) => { await tickLists(this, cx); }); });
@@ -196,6 +207,7 @@ export class Night extends View {
     const tick = (id, on, name, go, face) => h_flex().id(id).gap(9).items_center().h(24).cursor_pointer().on_click(go).child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐")).child(div().flex_1().min_w(0).text_size(13).when(Boolean(face), (e) => e.font_family(mono).text_size(12)).text_color(t.foreground).child(name));
     const list = spaces().filter((s) => s.folder && !s.machine), p = this.pr;
     body.child(text("A team works on one project while you're away, on a separate copy. Your project doesn't change until you say so."));
+    drawSleep(t, body, text);
     if (this.after) { this.drawAfter(t, body, foot, text, label, box, tick); return; }
     if (this.folder && !list.some((s) => same(s.folder, this.folder))) list.push({ folder: this.folder }); // a list's project whose space is another folder of it
     if (!list.length) body.child(text("Add a project first: click + beside Spaces and choose its folder."));
@@ -226,7 +238,7 @@ export class Night extends View {
     body.child(label("Notes for this shift (optional)", box(Textarea.new(this.notes).h(54))));
     body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
     body.child(label("Leave alone (optional)", box(Input.new(this.off))));
-    body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));
+    drawRules(t, body, text);
   }
   // The same choices as the start form, for a shift that starts by itself.
   drawAfter(t, body, foot, text, label, box, tick) {

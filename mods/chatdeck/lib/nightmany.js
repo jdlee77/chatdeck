@@ -6,7 +6,7 @@ import { hc } from "herdr";
 import { BIN, waiting } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
 import { duration } from "../bin/profiles.mjs";
-import { ask } from "./night.js";
+import { ask, drawRules, drawSleep } from "./night.js";
 import { openCards, openList } from "./nightlists.js";
 
 const some = (n, w) => n + " " + w + (n === 1 ? "" : "s"), clock = (ms) => new Date(ms).toTimeString().slice(0, 5), inp = (placeholder) => InputState.new({ placeholder });
@@ -37,6 +37,7 @@ export function drawMany(v, t, body, foot, text) {
   const l = v.many, small = (x, c) => div().text_size(12).line_height(1.45).text_color(c ?? t.dim).child(x), link = (id, name, go) => tipped(div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name), id);
   const label = (x, el, note) => v_flex().flex_none().gap(5).child(small(x)).child(el).when(Boolean(note), (e) => e.child(small(note))), box = (el) => div().w_full().px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
   body.child(text("One team works on these projects one after another, each on a separate copy and each with its own briefing. Your projects don't change until you say so."));
+  drawSleep(t, body, text);
   if (!l) { body.child(waiting(t, "Looking at the projects…")); foot.push(btn(t, "nm-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await openCards(v, cx); }); }), null); return; }
   const run = going(v), five = l.find((x) => x.pr.five)?.pr.five;
   if (v.after) body.child(five ? text("They start by themselves at " + clock(five.resets + 5 * 60000) + ", 5 minutes after your 5-hour limit resets.") : text("Your 5-hour usage isn't known right now, so there's no reset to wait for. Send a message in a conversation first.", t.blocked));
@@ -59,7 +60,7 @@ export function drawMany(v, t, body, foot, text) {
         .child(box(Input.new(x.more))).child(box(Input.new(x.off))).child(box(Input.new(x.notes)))))
       .child(links));
   });
-  body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));
+  drawRules(t, body, text);
   foot.push(btn(t, "nm-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await openCards(v, cx); }); }), null);
   if (run.length && prof && (five || !v.after)) foot.push(btn(t, "nm-start", (v.after ? "Start after the reset" : "Start") + (run.length > 1 ? " (" + run.length + " projects)" : ""), (_e, cx) => start(v, cx), "primary"));
 }

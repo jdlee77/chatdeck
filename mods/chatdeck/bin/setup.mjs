@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Setting Chatdeck up from inside it (lib/setup.js draws the steps). Each change is one file, made only when its button is pressed,
 // after a copy of that file goes to chatdeck-data/backups/setup-<time>. A file that can't be read as JSON is never changed.
-//   node setup.mjs status             what is there: { node, claude, git, team, keys, bar, system, pm, gnome, power }
+//   node setup.mjs status             what is there: { node, claude, keys, bar, system }
+//   node setup.mjs power              whether this computer sleeps while plugged in: { system, gnome, power }
 //   node setup.mjs connect [--replace] both of the next two; a status line you already have stays, unless --replace
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
 //   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
@@ -69,7 +70,6 @@ export function paths(env = process.env) {
 }
 // On Windows a program can be a .cmd, which only the shell starts; the names here are fixed words.
 const version = (name) => { const r = spawnSync(name, ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32', windowsHide: true }); return r.status === 0 ? (/\d+(\.\d+)+/.exec(r.stdout || '') || [true])[0] : null }
-const onPath = (name) => spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], { stdio: 'ignore', windowsHide: true }).status === 0
 
 // The computer's own times while plugged in, in seconds (0: never, null: not told). Nothing is changed.
 // Windows: powercfg's words are in the computer's language, so only the numbers are read: the last two are plugged in and on battery.
@@ -94,8 +94,9 @@ export const power = (platform = process.platform, query = askPower) => (platfor
 
 export function status(p = paths()) {
   const k = readJson(p.keys), s = readJson(p.settings)
-  return { node: process.versions.node, claude: version('claude'), git: version('git'), team: onPath('team'), system: process.platform, pm: process.platform === 'linux' ? ['apt', 'dnf', 'pacman', 'zypper'].find(onPath) || null : null, gnome: isGnome(), power: powerNow(), keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
+  return { node: process.versions.node, claude: version('claude'), system: process.platform, keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
 }
+export const powerStatus = () => ({ system: process.platform, gnome: isGnome(), power: powerNow() })
 export function addKeys(p = paths()) {
   const k = readJson(p.keys)
   if (k.error) return { ok: false, error: 'keys.json ' + k.error }
@@ -119,6 +120,6 @@ export function connect(p = paths(), replace = false, platform = process.platfor
 if (process.argv[1] && (() => { try { return fileURLToPath(import.meta.url) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
   const [cmd, ...rest] = process.argv.slice(2)
   let out
-  try { out = cmd === 'status' ? status() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : cmd === 'connect' ? connect(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | connect [--replace] | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }
+  try { out = cmd === 'status' ? status() : cmd === 'power' ? powerStatus() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : cmd === 'connect' ? connect(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | power | connect [--replace] | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }
   console.log(JSON.stringify(out))
 }

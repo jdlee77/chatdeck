@@ -52,13 +52,5 @@ if command -v node >/dev/null 2>&1; then
 fi
 case ":$PATH:" in *":$bin:"*) ;; *) echo "$bin isn't on your PATH. Only Coordination teams need it; the guide says how to add it." ;; esac
 
-# Matt Pocock's agent skills: someone else's plugin, which updates itself, so only when you say yes, and only where someone can answer.
-if command -v claude >/dev/null 2>&1 && [ -t 0 ] && [ -t 1 ]; then
-  echo "Optional: Matt Pocock's skills for Claude Code (https://github.com/mattpocock/skills). They are made by a third party and update themselves."
-  printf 'Install them? [y/N] '; read -r yes || yes=
-  case "$yes" in
-    [yY] | [yY][eE][sS]) claude plugin install mattpocock-skills@claude-plugins-official || echo "The skills were not installed. Chatdeck is fine; to try again: claude plugin install mattpocock-skills@claude-plugins-official" ;;
-  esac
-fi
 if [ -n "$mac" ]; then k='Cmd+Shift+L'; else k='Ctrl+Shift+L'; fi
 echo "Now open Herdr and press $k until you see Chatdeck. Its setup does the rest."
