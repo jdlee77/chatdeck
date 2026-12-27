@@ -7,20 +7,11 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, 
 import { join, resolve, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
-import { git } from './nightrepo.mjs'
-import { realPlace } from './nightguard.mjs'
 import { nightHome, projectHome, readJson, writeJson, events, standing, listId } from './nightstate.mjs'
 import { openShift, reviewOf } from './nightmorning.mjs'
 
 export const MAX_TASKS = 5, WAIT_MS = 2 * 3600000
 const FILE = 'reset-list.json', arr = (x) => (Array.isArray(x) ? x : []), str = (x) => (typeof x === 'string' ? x.trim() : ''), same = (x) => str(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-/** The project a folder belongs to: for a second folder of the same project (a git worktree), the main one. null outside git. */
-export function projectOf(folder) {
-  try {
-    const top = realPlace(git(resolve(folder), ['rev-parse', '--show-toplevel']).out.trim()), common = realPlace(resolve(top, git(top, ['rev-parse', '--git-common-dir']).out.trim()))
-    return { top, repo: basename(common) === '.git' ? dirname(common) : top }
-  } catch { return null }
-}
 export function readList(repo, env = process.env) {
   const l = readJson(join(projectHome(repo, env), FILE)); if (!l?.id) return { id: null, repo, next: 1, tasks: [], questions: [], asked: [], approved: null }
   return { id: l.id, repo, next: Number(l.next) || 1, tasks: arr(l.tasks), questions: arr(l.questions), asked: arr(l.asked), approved: l.approved?.text ? l.approved : null }

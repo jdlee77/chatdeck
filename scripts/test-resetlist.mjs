@@ -11,7 +11,8 @@ import { stubUi } from './lib-stubui.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
-import { add, readList, approvedList, projectOf } from '../mods/chatdeck/bin/resetlist.mjs'
+import { add, readList, approvedList } from '../mods/chatdeck/bin/resetlist.mjs'
+import { projectOf } from '../mods/chatdeck/bin/project.mjs'
 import { dataHome, projectHome, nightHome, readJson, writeJson } from '../mods/chatdeck/bin/nightstate.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'resetlist-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), tool = fileURLToPath(new URL('../mods/chatdeck/bin/resetlist.mjs', import.meta.url))
@@ -78,7 +79,7 @@ await t('speaking up: at the profile\'s percentage, once per 5 hours, only for p
 await t('unsaved files, another branch and a second folder of the project', async () => {
   writeFileSync(join(y, 'new.txt'), 'x'); let r = (await look()).rows.find((z) => z.name === 'y'); assert.deepEqual([r.files, r.branch, r.main], [1, null, 'main']); rmSync(join(y, 'new.txt'))
   g(y, 'checkout', '-q', '-b', 'side'); assert.equal((await look()).rows.find((z) => z.name === 'y').branch, null); writeFileSync(join(y, 'new.txt'), 'x'); g(y, 'add', '-A'); g(y, 'commit', '-qm', 'x'); assert.equal((await look()).rows.find((z) => z.name === 'y').branch, 'side'); g(y, 'checkout', '-q', 'main')
-  const w = join(root, 'y-second'); g(y, 'worktree', 'add', '-q', w, 'side'); assert.equal(projectOf(w).repo, projectOf(y).repo); sess('b', w); r = (await look()).rows.filter((z) => z.name.startsWith('y')); assert.equal(r.length, 1); assert.equal(r[0].branch, 'side'); sess('b', y)
+  const w = join(root, 'y-second'); g(y, 'worktree', 'add', '-q', w, 'side'); assert.equal(projectOf(w).repo, projectOf(y).repo); assert.equal((await desk('project', { folder: w })).repo, projectOf(y).repo); sess('b', w); r = (await look()).rows.filter((z) => z.name.startsWith('y')); assert.equal(r.length, 1); assert.equal(r[0].branch, 'side'); sess('b', y)
 })
 await t('a weekly limit that is nearly full, and figures that are out of date', async () => { sess('b', y, { p5: 85, w: 96, at: now + 1000 }); assert.equal((await look()).weekFull, true); for (const a of ['a', 'b', 'c']) rmSync(join(dataHome(), 'sessions', a + '.json')); const r = await look(); assert.equal(r.five, null); assert.equal((await look({ auto: true })).show, false) })
 

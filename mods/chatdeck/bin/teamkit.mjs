@@ -20,7 +20,7 @@ export const now = () => new Date().toISOString()
 export { codeStamp }
 export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
-export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
+export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'limits.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
 export const helperCode = () => codeStamp(HELPER_FILES)
 
 // A call that does not answer in HC_TIMEOUT_MS is killed and counts as failed: a stuck hc must not freeze the watchdog

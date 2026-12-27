@@ -6,18 +6,18 @@ import { join, resolve, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { git, mainBranch, waitingNights } from './nightrepo.mjs'
-import { badApproval, realPlace } from './nightguard.mjs'
-import { nightHome, projectHome, readJson, writeJson, events, standing, weekUsed, docOf } from './nightstate.mjs'
+import { badApproval } from './nightguard.mjs'
+import { nightHome, projectHome, readJson, writeJson, events, standing, limitsNow, weekFull, docOf } from './nightstate.mjs'
 import { suggestCommands, recover, WAITING_MAX, runningFile, outcomeFile } from './nightshift.mjs'
 import { FIRST_PROFILES, profileTrouble, cleanProfile, freeName } from './profiles.mjs'
 import { statusText } from './nightlead.mjs'
 import { viewOf, shiftNow } from './nightview.mjs'
-import { askFor, lookList, approve, approvedList, readList, projectOf } from './resetlist.mjs'
-import { look, mayAsk, limitsNow } from './resetcard.mjs'
+import { askFor, lookList, approve, approvedList, readList } from './resetlist.mjs'
+import { projectOf } from './project.mjs'
+import { look, mayAsk } from './resetcard.mjs'
 import { makePlan, changePlan, lookPlan, canWait, planned, lookQueue, cutQueue, endQueue, NOTICE } from './resetplan.mjs'
 import { openShift, allShifts, toShow, SHOWN, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 
-const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--show-toplevel']).out.trim()) } catch { return null } }
 const about = ({ s, review }) => ({ dir: s.dir, project: basename(s.repo), repo: s.repo, name: s.night.name, start: s.start0, ...review, handoff: docOf(s, 'handoff') })
 
 // ---- profiles ----
@@ -61,12 +61,12 @@ const resetProfile = (set, env) => { const l = profiles(env); return l.find((p) 
 const FIRST = ['npm test', 'npm run build', 'npm run lint']
 /** What the form needs to know about a project. `fresh`: suggestions the person hasn't had on a form for it yet. */
 export function project(folder, env = process.env) {
-  const repo = repoOf(folder); if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
+  const repo = projectOf(folder)?.repo; if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
   try { mainBranch(repo) } catch { return { folder, repo, bad: 'This project has no main branch with work on it yet.' } }
-  const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, week = weekUsed(env)
+  const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, { five, week } = limitsNow(env)
   const profile = profileFor(repo, set, env), l = readList(repo, env)
-  return { folder, repo, name: basename(repo), settings: set, list: { tasks: (l.approved?.tasks || l.tasks).length, approved: Boolean(l.approved) }, five: limitsNow(env).five, profile, resetProfile: resetProfile(set, env).id, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
-    bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : week != null && week >= 95 ? 'Your weekly usage limit is nearly used up (' + Math.round(week) + '%).' : null }
+  return { folder, repo, name: basename(repo), settings: set, list: { tasks: (l.approved?.tasks || l.tasks).length, approved: Boolean(l.approved) }, five, profile, resetProfile: resetProfile(set, env).id, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
+    bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : weekFull(week) ? 'Your weekly usage limit is nearly used up (' + week.p + '%).' : null }
 }
 /** Minutes until an end time such as "7:00", "07.30" or "7 am"; null when it can't be read. */
 export function minutesTo(text, now = new Date()) {

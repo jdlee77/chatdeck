@@ -27,6 +27,6 @@ export function meterLook(m, over) {
 /** What is said instead of the picture when there is no shift to show (v.lead isn't there). */
 export const noShift = (v) => (!v ? 'Looking…' : v.phase === 'cut' ? 'The shift was cut off. Open Night Shift in Chatdeck to get its briefing.' : v.phase === 'refused' ? 'The last shift didn\'t start. Night Shift in Chatdeck says why.' : v.phase === 'starting' ? 'Checking the guard and running the project\'s tests…' : v.outcome?.why ? 'The shift didn\'t start: ' + v.outcome.why : 'No Night Shift is running.')
 /** One line about where a shift is, when there is something to say. */
-export const shiftLine = (v) => (v?.phase === 'over' ? 'Shift finished: ' + v.done + ' done, ' + v.parked + ' parked' + (/went wrong|cut off/.test(v.why ?? '') ? '. It broke off early; the briefing says why.' : '') : v?.phase === 'closing' ? 'Clocking out: writing the briefing' : null)
+export const shiftLine = (v) => (v?.phase === 'over' ? 'Shift finished: ' + v.done + ' done, ' + v.parked + ' parked' + (v.broke ? '. It broke off early; the briefing says why.' : '') : v?.phase === 'closing' ? 'Clocking out: writing the briefing' : null)
 /** What became of a night's work (the states of bin/nightmorning.mjs reviewOf). */
 export const nightWord = (state) => ({ waiting: 'to review', empty: 'nothing changed', kept: 'kept', some: 'partly kept', aside: 'set aside', undone: 'taken out again' })[state] || ''

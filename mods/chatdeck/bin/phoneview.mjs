@@ -12,7 +12,7 @@ export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(gro
 export function pickShift(v) {
   if (!v) return null
   if (!v.lead) return { phase: text(v.phase) } // not why it didn't start: that can name folders and commands
-  return { phase: text(v.phase), end: num(v.end), why: (/went wrong|cut off/.exec(v.why) || [null])[0], done: num(v.done), working: num(v.working), parked: num(v.parked), meters: { five: meter(v.meters?.five), week: meter(v.meters?.week) },
+  return { phase: text(v.phase), end: num(v.end), broke: v.broke === true, done: num(v.done), working: num(v.working), parked: num(v.parked), meters: { five: meter(v.meters?.five), week: meter(v.meters?.week) },
     lead: { model: text(v.lead.model), busy: v.lead.busy === true, step: text(v.lead.step) },
     workers: list(v.workers).map((w) => ({ name: text(w.name), model: text(w.model), state: text(w.state), title: text(w.title), step: text(w.step) })) }
 }

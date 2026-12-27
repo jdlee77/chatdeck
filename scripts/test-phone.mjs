@@ -29,7 +29,7 @@ const all = { made: false, dir: S, now: spy({ at: 5, spaces: [spy({ name: 'Bill'
 await t('only what is named gets on the page', () => {
   const out = JSON.stringify([pickNow(all.now), pickShift(all.shift), pickNights(all.nights), pickBriefing(all.nights[0])]); assert.ok(!out.includes(S), out)
   assert.deepEqual(pickNow(all.now).spaces, [{ name: 'Bill', counts: { blocked: 0, working: 1, done: 0, idle: 0 } }]); assert.equal(pickShift(all.shift).workers[0].title, 'Round'); assert.equal(pickNights(all.nights).length, 14)
-  for (const x of [undefined, null, {}, { spaces: 'x' }]) assert.deepEqual(pickNow(x).spaces, []); assert.equal(pickShift(null), null); assert.deepEqual(pickNights(null), []); assert.deepEqual(pickShift({ phase: 'refused', outcome: { why: S } }), { phase: 'refused' }); assert.equal(pickShift({ ...all.shift, why: 'something went wrong (' + S + ')' }).why, 'went wrong')
+  for (const x of [undefined, null, {}, { spaces: 'x' }]) assert.deepEqual(pickNow(x).spaces, []); assert.equal(pickShift(null), null); assert.deepEqual(pickNights(null), []); assert.deepEqual(pickShift({ phase: 'refused', outcome: { why: S } }), { phase: 'refused' }); const bad = pickShift({ ...all.shift, broke: true, why: 'something went wrong (' + S + ')' }); assert.equal(bad.broke, true); assert.ok(!JSON.stringify(bad).includes(S))
 })
 // ---- the lock ----
 const PIN = '481516', MIN = 60000

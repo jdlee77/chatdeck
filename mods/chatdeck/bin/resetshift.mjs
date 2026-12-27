@@ -6,9 +6,8 @@ import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { nightHome, readJson, writeJson, events, standing } from './nightstate.mjs'
+import { nightHome, readJson, writeJson, events, standing, limitsNow } from './nightstate.mjs'
 import { runningFile, outcomeFile, recover } from './nightshift.mjs'
-import { limitsNow } from './resetcard.mjs'
 import { request, profiles } from './nightdesk.mjs'
 import { readPlan, imWaiting, takePlan, planned, lookQueue, writeQueue, endQueue, isCut, LATE } from './resetplan.mjs'
 
@@ -45,11 +44,11 @@ export async function runAll(p, { env = process.env, say = console.log, start, s
     say('\nProject ' + (i + 1) + ' of ' + all.length + ': ' + x.name); Object.assign(it, { state: 'running', at: Date.now() }); save()
     await start(r.file)
     const o = readJson(outcomeFile(env)), dir = o?.dir, st = dir && standing(events(dir)), u = dir && readJson(join(dir, 'usage.json'))
-    if (o?.state !== 'done') { Object.assign(it, { state: 'refused', why: o?.why || 'It broke off before it began.' }); if (o?.full || /^Stopped before/.test(o?.why || '')) halt = o.full ? 'The limit was used up.' : 'You stopped it.'; save(); continue }
+    if (o?.state !== 'done') { Object.assign(it, { state: 'refused', why: o?.why || 'It broke off before it began.' }); halt = { limit: 'The limit was used up.', stopped: 'You stopped it.' }[o?.how] ?? null; save(); continue }
     Object.assign(it, { state: 'done', dir, why: st.ended?.why, done: st.tasks.filter((k) => k.state === 'done').length, parked: st.tasks.filter((k) => k.state === 'parked').length }); save()
     used.week += u?.used || 0; used.five += u?.five?.used || 0
-    if (st.ended?.why === 'you stopped it') halt = 'You stopped it.'
-    else if (/ limit\b/.test(st.ended?.why || '') || prof.week - used.week < 1 || (prof.five != null && (p.tonight ? prof.five - used.five < 1 : u?.five?.p >= prof.five))) halt = 'The limit these projects share was used up.'
+    if (st.ended?.how === 'stopped') halt = 'You stopped it.'
+    else if (st.ended?.how === 'limit' || prof.week - used.week < 1 || (prof.five != null && (p.tonight ? prof.five - used.five < 1 : u?.five?.p >= prof.five))) halt = 'The limit these projects share was used up.'
   }
   finish(items, env); return items
 }

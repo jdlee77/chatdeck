@@ -1,10 +1,11 @@
 // What a Night Shift remembers: one folder per shift with its settings (shift.json) and everything that happened (events.jsonl, only ever added to).
 // Also the project's checks (its approved test, type check, build and lint commands). Agents can't write here; they report through nightlead.mjs.
-import { appendFileSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join, basename, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { newestLimits } from './limits.mjs'
 
 export const dataHome = (env = process.env) => join(env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app'), 'chatdeck-data')
 export const nightHome = (env) => join(dataHome(env), 'night-shift')
@@ -50,7 +51,7 @@ export function standing(evs) {
     else if (e.kind === 'phase') s.phase = e.phase
     else if (e.kind === 'checks') { s.checks[e.when] = e.results; if (e.when === 'start') s.latest = e.results }
     else if (e.kind === 'closing') s.closing = e.words
-    else if (e.kind === 'end') s.ended = e
+    else if (e.kind === 'end') s.ended = e // { why: words for the person, how: 'limit', 'stopped' or 'broke' where the program acts on it }
   }
   s.open = s.tasks.filter((x) => x.state !== 'done' && x.state !== 'parked')
   return s
@@ -108,27 +109,18 @@ export function worse(before = [], now = []) {
 }
 
 // ---- usage ----
-/** The newest use of the weekly limit the status bar knows, in percent, or null. Only conversations with a window write it, never the night's own agents. */
-export function weekUsed(env = process.env, now = Date.now()) {
-  const dir = join(dataHome(env), 'sessions'); let best = null
-  let names = []; try { names = readdirSync(dir) } catch {}
-  for (const n of names) {
-    if (!n.endsWith('.json')) continue
-    const f = join(dir, n); let at; try { at = statSync(f).mtimeMs } catch { continue }
-    if (now - at > 6 * 3600000 || (best && at <= best.at)) continue
-    const w = readJson(f)?.rate_limits?.seven_day, p = w?.used_percentage; if (Number.isFinite(p) && !(w.resets_at * 1000 <= now)) best = { at, p }
-  }
-  return best ? best.p : null
+/** The account's limits as the status bars last told them: { five, week }, each { p: percent, resets: ms } or null. Within one period use only goes up, so an old reading holds until its reset. Only conversations with a window write it, never the night's own agents. */
+export function limitsNow(env = process.env, now = Date.now()) {
+  const l = newestLimits(join(dataHome(env), 'sessions'))?.rate_limits, say = (w) => (Number.isFinite(w?.used_percentage) && w.resets_at * 1000 > now ? { p: Math.round(w.used_percentage), resets: w.resets_at * 1000 } : null)
+  return { five: say(l?.five_hour), week: say(l?.seven_day) }
 }
-/** The use of the weekly limit in what Claude Code tells during a run (rate_limit_info), { p: percent, resets: seconds }, or null. It tells it at the start of a run and again when it changes. Older versions told it only near the limit. */
-export function weekOf(info = {}) {
-  const w = info.unifiedWindows?.seven_day; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
-  return info.rateLimitType === 'seven_day' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
-}
-/** The same for the 5-hour limit. */
-export function fiveOf(info = {}) {
-  const w = info.unifiedWindows?.five_hour; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
-  return info.rateLimitType === 'five_hour' && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
+export const NEARLY_UP = 95
+/** Whether so little is left of the weekly limit that no shift starts. */
+export const weekFull = (week) => Boolean(week && week.p >= NEARLY_UP)
+/** The use of a limit ('seven_day' or 'five_hour') in what Claude Code tells during a run (rate_limit_info), { p: percent, resets: seconds }, or null. It tells it at the start of a run and again when it changes. Older versions told it only near the limit. */
+export function useOf(kind, info = {}) {
+  const w = info.unifiedWindows?.[kind]; if (Number.isFinite(w?.utilization)) return { p: Math.round(w.utilization * 1000) / 10, resets: w.resetsAt ?? null }
+  return info.rateLimitType === kind && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
 }
 /** Counts how much of the weekly limit (or, the same way, the 5-hour one) went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, resets, used }, or null before the first reading. */
 export function weekWatch() {

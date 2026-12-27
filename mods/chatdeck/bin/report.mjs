@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url'
 import { dataHome, nightHome, readJson, writeJson, events, standing } from './nightstate.mjs'
 import { allShifts } from './nightmorning.mjs'
 import { realPlace } from './nightguard.mjs'
-import { git } from './nightrepo.mjs'
+import { projectOf } from './project.mjs'
+import { limitReports } from './limits.mjs'
 import { usageCost } from './prices.mjs'
 import { completedTasks, archivedTasks } from './stats.mjs'
 
@@ -52,8 +53,7 @@ export function placeOf(cwd, env = process.env) {
     return { ...(s?.repo ? { key: keyOf(s.repo), name: basename(s.repo) } : { key: p[0], name: p[0].replace(/-[0-9a-f]{6}$/, '') }), shift: keyOf(dir), task }
   }
   let at = resolve(cwd); while (!existsSync(at) && dirname(at) !== at) at = dirname(at) // a working copy that was removed since
-  const common = git(at, ['rev-parse', '--git-common-dir'], { ok: true }).out.trim()
-  const repo = common ? (basename(resolve(at, common)) === '.git' ? dirname(resolve(at, common)) : resolve(at, common)) : resolve(cwd)
+  const repo = projectOf(at)?.repo ?? resolve(cwd)
   return { key: keyOf(repo), name: basename(repo) || repo }
 }
 /** Brings the kept counts up to date: only new and changed files are read. */
@@ -80,7 +80,7 @@ export function limitWeek(env = process.env, now = Date.now()) {
   let best = null; const see = (at, p, resets) => { if (Number.isFinite(p) && Number.isFinite(resets) && at && (!best || at > best.at)) best = { at, p, resets: resets * 1000 } }
   const f = join(home(env), 'weeks.json'), kept = readJson(f, []), hour = 3600000
   const readings = []; const add = (at, p, r) => { see(at, p, r); if (Number.isFinite(p) && Number.isFinite(r)) readings.push([r * 1000, p]) }
-  for (const e of ls(join(dataHome(env), 'sessions'))) if (e.name.endsWith('.json')) { const j = readJson(join(dataHome(env), 'sessions', e.name)), w = j?.rate_limits?.seven_day; if (w) add(Date.parse(j.at), w.used_percentage, w.resets_at) }
+  for (const j of limitReports(join(dataHome(env), 'sessions'))) { const w = j.rate_limits.seven_day; if (w) add(Date.parse(j.at), w.used_percentage, w.resets_at) }
   for (const p of ls(nightHome(env))) if (p.isDirectory()) for (const s of ls(join(nightHome(env), p.name, 'shifts'))) { const u = readJson(join(nightHome(env), p.name, 'shifts', s.name, 'usage.json')); if (u) add(Date.parse(u.at), u.p, u.resets) }
   let dirty = false
   for (const [r, p] of readings) { const k = kept.find((x) => Math.abs(x.to - r) < 6 * hour); if (!k) { if (now - r < KEEP) { kept.push({ to: r, p }); dirty = true } } else if (p > k.p) { k.p = p; dirty = true } }

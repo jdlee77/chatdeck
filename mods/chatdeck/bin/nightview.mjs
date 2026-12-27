@@ -1,6 +1,6 @@
 // What Night View shows (specs/night-view.md), worked out from a shift's records. Titles and plain words only: no code, no file names.
 import { join } from 'node:path'
-import { readJson, writeJson, events, standing, weekUsed, alive, runningFile } from './nightstate.mjs'
+import { readJson, writeJson, events, standing, limitsNow, alive, runningFile } from './nightstate.mjs'
 
 const LEAD = { assign: 'Handing out a task', accept: 'Testing finished work', sendback: 'Sending work back', park: 'Parking a task', decision: 'Noting a decision', finish: 'Wrapping up', closing: 'Writing the briefing', status: 'Checking on the workers', report: 'Reporting to the Lead', stuck: 'Asking the Lead for help' }
 /** One step of an agent in plain words. */
@@ -46,13 +46,13 @@ export function look(s, evs, steps = {}, week = null, usage = null) {
   const done = by('done'), parked = by('parked'), open = st.open
   return {
     dir: s.dir, end: s.end, phase: over ? 'over' : st.phase === 'closing' ? 'closing' : st.checks.start ? 'work' : 'starting', done: done.length, working: open.length, parked: parked.length, week: Number.isFinite(week) ? Math.round(week) : null, meters: meters(s, usage, week),
-    why: over ? st.ended.why : null, lead: { model: models.lead || 'opus', busy: !over && Boolean(steps.lead), step: over ? null : steps.lead || null },
+    why: over ? st.ended.why : null, broke: st.ended?.how === 'broke', lead: { model: models.lead || 'opus', busy: !over && Boolean(steps.lead), step: over ? null : steps.lead || null },
     workers: seats(evs, s.workers).map((x, i) => { const t = over ? null : open.find((y) => y.id === x.task); return { name: 'worker ' + (i + 1), model: models.worker || 'sonnet', state: !t ? 'free' : t.state === 'working' ? 'working' : 'review', title: t?.title || null, step: t?.state === 'working' ? steps[t.id] || 'Starting' : t ? 'Waiting for the lead' : null, passes: x.passes, last: x.last } }),
     ticker: [...open.map((t) => ({ kind: 'now', title: t.title })), ...done.slice(-6).reverse().map((t) => ({ kind: 'done', title: t.title })), ...parked.slice(-4).reverse().map((t) => ({ kind: 'parked', title: t.title }))],
   }
 }
 export function viewOf(dir, env = process.env) {
-  const s = dir && readJson(join(dir, 'shift.json')), u = dir && readJson(join(dir, 'usage.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, u?.p ?? weekUsed(env), u) : null
+  const s = dir && readJson(join(dir, 'shift.json')), u = dir && readJson(join(dir, 'usage.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, u?.p ?? limitsNow(env).week?.p, u) : null
 }
 /** The shift that runs now, or null. It only reads: one whose program is gone is 'cut', and finishing its papers is for nightshift.mjs recover. */
 export function shiftNow(env = process.env) {

@@ -78,7 +78,7 @@ await t('the screen goes black by itself, and a real move of the mouse brings it
   const c = see(v0, { shown: true }); assert.match(c.text, /Black after\n1\n2\n5\n10\nmin/); assert.ok(c.on('nv-sleep-5'))
 })
 await t('the end: said quietly, with Open briefing', () => {
-  const o = { ...v0, phase: 'over', why: 'the time was up', dir: '/d' }, a = see(o); assert.match(a.text, /Shift finished: 1 done, 0 parked/); assert.ok(a.on('nv-brief') && a.on('nv-close')); assert.match(see({ ...o, why: 'something went wrong (x)' }).text, /broke off early/)
+  const o = { ...v0, phase: 'over', why: 'the time was up', dir: '/d' }, a = see(o); assert.match(a.text, /Shift finished: 1 done, 0 parked/); assert.ok(a.on('nv-brief') && a.on('nv-close')); assert.match(see({ ...o, broke: true }).text, /broke off early/)
   ui.calls(ui.find(a.tree, 'nv-brief'), 'on_click')[0][0]({}, { stop_propagation() {} }); assert.deepEqual(sent.at(-1), { part: 'night', dir: '/d' }); assert.ok(sent.includes('closed'))
 })
 await t('the briefing stays closed while Night View is open, and opens by itself otherwise', async () => {
