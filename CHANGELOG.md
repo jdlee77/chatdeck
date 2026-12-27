@@ -4,6 +4,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **Answer a team's questions from the phone.** Pick a choice or write your own, look at it once more, and send. Off until you choose Read and answer in the Phone page window; it asks for the PIN again, and the window lists what was answered. Questions that read like a permission stay on the computer.
 - **Read what your agents say, on the phone.** Tap a team member for its conversation, or the line between two for their messages. Off until you choose Read in the Phone page window. Code, commands and output are left out, and what looks like a password or key is hidden.
 - **Your teams as a universe on the phone.** The phone page opens on one map in 3D with every team at work, and a running Night Shift. Turn it, zoom in and tap a team to fly to it. A team that needs you glows red. Everything else is in a drawer at the bottom.
 - **A tidier phone page.** In the drawer, what needs you comes first. Now, Teams, Night Shift and Morning Briefings open and close with a tap; a closed one says in one line how it is.

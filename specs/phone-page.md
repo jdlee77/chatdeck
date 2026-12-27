@@ -1,6 +1,6 @@
 # Phone page (spec)
 
-A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
+A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows, unless you allow answering a team's questions.
 Agreed 2026-12-27, with the four choices at the end as written. All five phases are built. Tried on Windows with a real phone; not on a Mac.
 The team map was agreed on the same day; it comes in three phases of its own, further down.
 
@@ -21,7 +21,7 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    - Code between backticks and names of files and folders are taken out of every task title, a Night Shift's too: "Fix a file". It goes by how a name looks, so an unusual one can slip through.
 5. **What a team asks you:** the question, why, and the choices, as on the card in Coordination, in the drawer when the team is open. Someone who can't go on without your answer shows as
    needs you, and the team says it is stopped when nobody works. Added on 2026-12-27 at your request; questions are shown as they were written, so they can name code and files.
-   A question's Details stay on the computer, and so does answering.
+   A question's Details stay on the computer.
 
 **The drawer** at the bottom of the screen is low, half or high: drag its handle or tap it. The handle says how many things need you. Inside it starts with **Needs you**: teams with questions, waiting conversations (only counted), a Night Shift that was cut off or didn't start, and briefings to review. Then Now, Teams,
 Night Shift and Morning Briefings, each opened and closed with a tap. A closed one says in one line how it is. The phone keeps which are open, by the names of the sections only.
@@ -46,10 +46,22 @@ the conversations are isn't made.
 - Only members of a team that is on the page. Not your ordinary conversations, and not the workers of a Night Shift.
 - The newest 20 turns, or 60 messages between two. Nothing is kept on the phone, and Lock clears it.
 
+## Answering a team's questions
+
+Off until you choose **Read and answer** in the same place.
+
+- Open a team, tap **Answer** at a question, and pick a choice, or write your own when the question takes one answer. You see it once more before you send it.
+- **The PIN once more** before the first answer each time the page is opened. Wrong ones count toward the same lockout. What proves it is only in that page's memory, so opening the page again or Lock ends it.
+- It goes in as an answer in Coordination does (`team answer`), with a mark that it came from the phone. The lead is told that it gives no permission.
+- **Never from the phone:** a question that reads like a permission. The list of words is in `bin/qshape.mjs`: allow, approve, push, merge, release, publish, install, delete and the like, in the question, its details or a choice.
+  The same goes for what you type. `team answer` checks it again itself. It goes by words, so an innocent question with such a word waits for the computer too, and one that hides what it asks for can slip through.
+- Only a question that is still open, once, and only of a team that is on the page.
+- **The list:** what was answered from the phone is written down on the computer before it is sent (`phone/answered.jsonl`); the window shows the last five. When it isn't certain that an answer arrived, both say so.
+
 ## What it can't do
 
-There is no Start, Stop, Keep, Discard, answer or typing, apart from the PIN. Reading a conversation only shows it. The program behind it has no code for them, so a mistake in the page
-can't cause one.
+There is no Start, Stop, Keep or Discard, no new instruction to an agent, and no setting. The page's program has no code for them, so a mistake in the page can't cause one. The one thing it can change is in
+`bin/phoneanswer.mjs`.
 
 ## Who can reach it
 
@@ -87,13 +99,14 @@ No part is written twice, and each does one job:
 | Part | Its one job |
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
+| `bin/phoneanswer.mjs` | Gives an answer to a team, and writes it in the list first. The only part that changes anything. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. While reading is allowed, also which file has whose conversation; that list stays on the computer. |
 | `bin/hide.mjs` | Takes passwords and keys out of a text. `team check` hides the same keys with it. |
-| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
+| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer, `phone/answer.js` the steps of an answer. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
-| `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
+| `bin/phone.mjs` | The small web server: the page, the PIN, the picked data, and an answer handed on when that is allowed. |
 | `bin/phonerun.mjs` | Runs that server with the real data while Chatdeck is open. |
 | `bin/phonedesk.mjs` | What the window asks for: look, on, new PIN, off. |
 | `bin/qr.mjs` | The code to scan. |
@@ -126,13 +139,14 @@ The team map, the same way:
 
 ## Next: agreed 2026-12-27
 
-Until phase 4 is built, what this spec says above holds: the page can't do anything. Each phase is shown working before the next starts.
+Each phase is shown working before the next starts.
 
 1. **A tidy main page.** Built; not yet seen on a real phone.
 2. **The universe,** full screen, with the rest of the page in a drawer. Drag to turn, pinch to zoom, two fingers to move, tap a team to fly to it. **Center** brings the view back. Names face you; a team that
    needs you glows red. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`. Built; seen with made-up teams, not yet on a real phone.
-3. **Read what agents say.** Built, see above. Tried with a real conversation on Linux; not yet on a real phone.
-4. **Answer a team's questions,** the same way as on the computer, with a confirmation.
+3. **Read what agents say.** Built, see above. Tried with a real conversation on Linux.
+4. **Answer a team's questions,** with a confirmation. Built, see above. Tried with a real team's question on Linux up to the answer being recorded; that the lead gets it was only tested with a stand-in for Herdr. Not yet on a real phone.
+5. **Chat with a team's lead.** Asked for on 2026-12-27; to be agreed first.
 
 The choices:
 
@@ -155,7 +169,7 @@ page stops and `tailscale serve status` says nothing is shared. A crash and a fo
 
 ## Not in this version
 
-Notifications, buttons that do something, usage reports, several people, access without Tailscale.
+Notifications, usage reports, several people, access without Tailscale.
 
 ## The four choices
 

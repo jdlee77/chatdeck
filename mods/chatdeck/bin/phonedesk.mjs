@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto'
 import { readJson, writeJson } from './store.mjs'
 import { phoneLock, fileStore } from './phonelock.mjs'
 import { RULES, LEVELS, levelOf } from './phonerules.mjs'
-import { lockFile, shareFile, runFile, padFile, mayFile } from './phonedata.mjs'
+import { lockFile, shareFile, runFile, padFile, mayFile, answeredLately } from './phonedata.mjs'
 import { tailscaleNow, sharedNow, freePort, portUse, addressOf } from './phoneshare.mjs'
 import { qr } from './qr.mjs'
 import { isMain } from './program.mjs'
@@ -16,7 +16,7 @@ export function desk(word, given, env = process.env) {
   const lock = phoneLock(fileStore(lockFile(env))), share = readJson(shareFile(env)), save = (f, x) => writeJson(f, x, PRIVATE)
   if (word === 'look') {
     const about = lock.about(), on = Boolean(share?.owner && about.pin && about.why !== 'off'), url = on ? addressOf(share.name, share.port) : null, { owner, ...ts } = tailscaleNow(env)
-    return { ok: true, may: levelOf(readJson(mayFile(env))?.level), tailscale: ts, on, lock: about, url, code: url && qr(url), run: on ? readJson(runFile(env)) : null }
+    return { ok: true, may: levelOf(readJson(mayFile(env))?.level), tailscale: ts, on, lock: about, url, code: url && qr(url), run: on ? readJson(runFile(env)) : null, answered: answeredLately(env) }
   }
   // The PIN comes as an argument, which other programs can see. So the window adds these digits to it first, and they are used once.
   if (word === 'pad') { const pad = Array.from({ length: RULES.digits }, () => randomInt(10)).join(''); save(padFile(env), { pad }); return { ok: true, pad } }

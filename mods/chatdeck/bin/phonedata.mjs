@@ -9,6 +9,7 @@ import { shiftNow, viewOf } from './nightview.mjs'
 import { readTranscript } from './transcript.mjs'
 import { isBetween } from './teammap.mjs'
 import { levelOf } from './phonerules.mjs'
+import { asShaped } from './qshape.mjs'
 import { shiftFolders, reviewOf, toShow, SHOWN } from './nightmorning.mjs'
 
 const home = (env) => join(dataHome(env), 'phone')
@@ -24,6 +25,10 @@ export const nowFile = (env = process.env) => join(home(env), 'now.json')
 export const mayFile = (env = process.env) => join(home(env), 'may.json')
 /** Written by lib/phonenow.js while reading is allowed: { team: { member: the file with its conversation } }. It never leaves the computer. */
 export const talkFile = (env = process.env) => join(home(env), 'talk.json')
+/** What was answered from the phone, one line each, written by bin/phoneanswer.mjs before it is sent: { t, team, id, q, answer }, and { t, failed } when it may not have arrived. */
+export const answeredFile = (env = process.env) => join(home(env), 'answered.jsonl')
+/** The newest of them. */
+export function answeredLately(env = process.env, n = 5) { const all = lines(answeredFile(env)), bad = new Set(all.filter((x) => x.failed).map((x) => x.t)); return all.filter((x) => x.id).slice(-n).reverse().map((x) => ({ ...x, failed: bad.has(x.t) })) }
 const TURNS = '20', MESSAGES = 60
 const RECENT = 12 * 3600e3, ASK_GIT = 60000
 const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 16)
@@ -65,6 +70,8 @@ export function phoneData(env = process.env, clock = Date.now) {
       const file = join(dataHome(env), 'teams', id, 'log.jsonl'); let size = 0; try { size = statSync(file).size } catch {} if (have && have === size) return { same: true }
       const all = lines(file).filter((e) => isBetween(e) && ((e.from === a && e.to === b) || (e.from === b && e.to === a))); return { size, earlier: all.length > MESSAGES, items: all.slice(-MESSAGES) }
     },
+    /** A question as it is now, while it is open and its team is on the page: { team: its name, q }, or null. */
+    asked(id, qid) { const x = inTeam(id), q = x && readJson(join(dataHome(env), 'teams', id, 'questions.json'), []).find((y) => y.id === qid && y.status === 'open'); return q ? { team: x.name, q: asShaped(q) } : null },
     data() { now = readJson(nowFile(env)) || now; return { now, shift: shift(), nights: nights() } }, // half a file: the last whole one
     /** Only one that is in the list. */
     briefing(id) { nights(); const s = places.get(id); if (!s) return null; let text = null; try { text = readFileSync(docOf(s, 'briefing'), 'utf8') } catch {} return { id, text } },

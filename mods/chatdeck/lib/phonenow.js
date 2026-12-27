@@ -6,7 +6,7 @@ import { S, setS, BIN, DATA, runNode, readJson, convos, hiddenNow, listTeams, op
 import { visibility } from "./hiding.js";
 import { STATUSES } from "../bin/looks.mjs";
 import { countMessages } from "../bin/teammap.mjs";
-import { asShaped } from "../bin/qshape.mjs";
+import { asShaped, deskOnly } from "../bin/qshape.mjs";
 import { shownTitle } from "../bin/phoneview.mjs";
 import { LEVELS, levelOf } from "../bin/phonerules.mjs";
 
@@ -19,7 +19,7 @@ function waiting(tm, ms) {
 }
 /** An open question as it is on the card in Coordination, without its Details. */
 const asked = (q0) => { const q = asShaped(q0), best = q.style === "card" ? [q.default] : String(q.default ?? "").split(" + ");
-  return { id: q.id, from: q.from || "lead", at: Date.parse(q.at) || null, q: q.q, why: q.why, many: q.style !== "card", more: Boolean(q.details), options: (q.options || []).map((name, i) => ({ name, note: q.notes?.[i], best: best.includes(name) })) }; };
+  return { id: q.id, from: q.from || "lead", at: Date.parse(q.at) || null, q: q.q, why: q.why, many: q.style !== "card", more: Boolean(q.details), desk: deskOnly(q), undo: q.reversible === true, options: (q.options || []).map((name, i) => ({ name, note: q.notes?.[i], best: best.includes(name) })) }; };
 /** The people on a team's map and the messages between them. A member is known by its name; its address stays here. */
 function mapOf(tm, members, now) {
   const tasks = tm.board?.tasks || [], names = new Set(members.map((m) => m.name)), has = (m, st) => tasks.find((x) => x.owner === m.name && x.status === st);

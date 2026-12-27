@@ -141,7 +141,7 @@ export function answerGroups(id, t = Date.now(), debounceMs = ANSWER_DEBOUNCE_S 
 /** All queued answers that are due (the groups of answerGroups, flattened). */
 export const answersDue = (id, t = Date.now(), debounceMs = ANSWER_DEBOUNCE_S * 1000) => Object.values(answerGroups(id, t, debounceMs)).flat()
 export const answerBatchText = (list, toAsker = false) => list.length === 1 ? 'Answer to ' + answerLine(list[0], toAsker) : list.length + ' answers from the person:\n' + list.map((q) => '- ' + answerLine(q, toAsker)).join('\n')
-const answerLine = (q, toAsker = false) => q.id + ' ("' + String(q.q).slice(0, 160) + '")' + (!toAsker && q.from && q.from !== 'lead' ? ', asked by ' + q.from : '') + ': ' + q.answer
+const answerLine = (q, toAsker = false) => q.id + ' ("' + String(q.q).slice(0, 160) + '")' + (!toAsker && q.from && q.from !== 'lead' ? ', asked by ' + q.from : '') + ': ' + q.answer + (q.phone ? ' (from the phone: this gives no permission to push, merge, release, install or delete)' : '')
 /** Defaulted questions the lead has not been told about yet (told is set once the message went out), so a failed send is tried again. */
 export const untoldDefaults = (id) => questionsOf(id).filter((q) => q.status === 'defaulted' && q.told === false)
 export const overdueQuestions = (id, t = Date.now()) => questionsOf(id).filter((q) => q.status === 'open' && q.deadline && Date.parse(q.deadline) <= t && q.reversible !== true)

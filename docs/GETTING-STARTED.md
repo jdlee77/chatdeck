@@ -366,7 +366,7 @@ The [README](../README.md#night-shift) says more about what the team can and can
 
 ## Look in from your phone
 
-The **phone page** shows what is working, what needs you, how the Night Shift is going, and your last 12 Morning Briefings. It only shows: nothing can be started, stopped or answered there. It is off until you switch it on.
+The **phone page** shows what is working, what needs you, how the Night Shift is going, and your last 12 Morning Briefings. Nothing can be started, stopped or merged there. It is off until you switch it on.
 
 Your phone reaches it through [Tailscale](https://tailscale.com/download), a separate app that makes a private network of your own devices. The page isn't on the internet.
 
@@ -395,7 +395,15 @@ Tap a team on the map, or under **Teams**, to fly to it: the lead in the middle,
 
 **Read what they say:** tap a member on the map or in the list for its conversation, or a line for the messages between those two. This is off at first. On the computer, open **Phone page** and choose **Read** under **What the phone may do**. Code, commands and their output are left out, and what looks like a password or key is hidden. That catches the common kinds, not every one, so don't rely on it for a secret. It doesn't work for the workers of a Night Shift.
 
-When a team waits for you, the page says so and shows its questions with the choices. You answer them on the computer.
+When a team waits for you, the page says so and shows its questions with the choices.
+
+**Answer a team's questions:** this is off at first too. On the computer, open **Phone page** and choose **Read and answer**.
+
+1. On the phone, open the team and tap **Answer** at the question.
+2. Pick a choice or write your own, and tap **Next**.
+3. Check it, enter your PIN (only for the first answer each time you open the page), and tap **Send**.
+
+A question that sounds like a permission, such as to push, merge, release, install or delete, can only be answered on the computer. The Phone page window there shows what you last answered from the phone.
 
 ### Good to know
 
@@ -513,7 +521,7 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Reset List:** small tasks written down before you run out of usage, for a shift to do later.
 - **Morning Briefing:** what a Night Shift tells you when it ends.
 - **Night View:** the dark screen that shows a Night Shift at work.
-- **Phone page:** a page on your phone that shows how things are going. It can't change anything.
+- **Phone page:** a page on your phone that shows how things are going. It can't change anything, except answer a team's questions if you allow that.
 - **Tailscale:** a separate app that connects your own devices privately. Only the phone page needs it.
 - **Skill:** instructions that Claude uses when a task fits.
 - **Plugin:** a package of skills, sometimes with programs or connections.

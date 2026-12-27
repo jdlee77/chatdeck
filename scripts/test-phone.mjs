@@ -12,6 +12,10 @@ import { RULES } from '../mods/chatdeck/bin/phonerules.mjs'
 import { sample, SAMPLES } from '../mods/chatdeck/bin/phonesample.mjs'
 import { spawnSync } from 'node:child_process'
 import { hide, HIDDEN } from '../mods/chatdeck/bin/hide.mjs'
+import { answering } from '../mods/chatdeck/phone/answer.js'
+import { phoneAnswer, answerOf } from '../mods/chatdeck/bin/phoneanswer.mjs'
+import { deskOnly } from '../mods/chatdeck/bin/qshape.mjs'
+import { answeredLately } from '../mods/chatdeck/bin/phonedata.mjs'
 import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { stubUi } from './lib-stubui.mjs'
 import { createHash } from 'node:crypto'
@@ -40,7 +44,7 @@ const space = await import('../mods/chatdeck/phone/space.js')
 const shown = (d) => ({ now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) })
 await t('what needs you comes first, and leads to where it is', () => {
   const need = (kind) => home.needs(shown(sample(kind).data()))
-  assert.deepEqual(need('work'), [{ name: 'Checkout redesign', what: '2 questions for you', go: 'team/checkout' }, { name: 'Bill splitter', what: '1 conversation needs you', go: null }, { name: 'Bill splitter', what: 'Morning Briefing to review', go: 'briefing-n1' }])
+  assert.deepEqual(need('work'), [{ name: 'Checkout redesign', what: '2 questions for you', go: 'team/checkout' }, { name: 'Everything at once', what: '1 question for you', go: 'team/big' }, { name: 'Bill splitter', what: '1 conversation needs you', go: null }, { name: 'Bill splitter', what: 'Morning Briefing to review', go: 'briefing-n1' }])
   assert.deepEqual(need('quiet'), []); const d = shown(sample('work').data()); d.now.teams = []; d.now.spaces[0].counts.blocked = 2; d.nights[1].state = 'waiting'; d.shift = { phase: 'cut' }
   assert.deepEqual(home.needs(d).map((x) => [x.what, x.go]), [['2 conversations need you', null], [looks.noShift({ phase: 'cut' }), null], ['2 to review', 'open-nights']])
 })
@@ -74,7 +78,7 @@ await t('it asks again after 15 minutes without a tap and after 12 hours, and a 
   assert.ok(['12345', '1234567', 'abcdef', '111111', '123456', '987654', 123456, null].every(badPin)); assert.equal(badPin(PIN), null)
 })
 // ---- the server ----
-let port, reads = 0, data = all, level = 'status'; const talks = { may: () => level, talk: (id, who, have) => { reads++; return id === 't' && who === 'api' ? { talk: have === 7 ? { same: true } : { size: 7, cwd: S, title: S, items: [{ k: 'text', text: 'Hello' }] }, who: { name: 'api', role: 'worker' }, names: ['api'] } : null }, between: (id, a, b) => { reads++; return id === 't' && a === 'lead' && b === 'a/b' ? { size: 3, items: [{ from: 'lead', text: 'Hi', route: { why: S } }] } : null } }; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ source: { ...talks, data: () => { reads++; if (data instanceof Error) throw data; return data }, briefing: (id) => { reads++; return data.nights.slice(0, 12).find((x) => x.id === id) } }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
+let port, reads = 0, data = all, level = 'status'; const got = [], talks = { may: () => level, answer: async (...a) => { got.push(a); return { ok: true, secret: S } }, talk: (id, who, have) => { reads++; return id === 't' && who === 'api' ? { talk: have === 7 ? { same: true } : { size: 7, cwd: S, title: S, items: [{ k: 'text', text: 'Hello' }] }, who: { name: 'api', role: 'worker' }, names: ['api'] } : null }, between: (id, a, b) => { reads++; return id === 't' && a === 'lead' && b === 'a/b' ? { size: 3, items: [{ from: 'lead', text: 'Hi', route: { why: S } }] } : null } }; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ source: { ...talks, data: () => { reads++; if (data instanceof Error) throw data; return data }, briefing: (id) => { reads++; return data.nights.slice(0, 12).find((x) => x.id === id) } }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
@@ -128,7 +132,33 @@ await t('the camera: a finger holds what it touches, and a flight ends where it 
   const to = { yaw: 6.5, pitch: 0.4, dist: 300, at: [0, 0, 0] }, end = space.between(cam, to, 1); near(Math.sin(end.yaw), Math.sin(6.5)); near(end.dist, 300); assert.equal(space.between(cam, to, 0).dist.toFixed(6), '900.000000'); assert.equal(space.project([0, 0, 0], { yaw: 0, pitch: 0, dist: 10, at: [0, 0, 0] }, view), null)
 })
 await t('a team in the universe says what it wants, and a shift that ended is not there', () => {
-  const at = (kind) => home.clusters(shown(sample(kind).data())).map((x) => [x.id, x.needs, x.line]); assert.deepEqual(at('work').slice(0, 2), [['team/checkout', true, '2 questions for you'], ['team/big', false, '4 working, 3 done']]); assert.equal(at('work')[2][0], 'shift'); assert.equal(at('over').length, 2); assert.deepEqual(at('quiet'), [])
+  const at = (kind) => home.clusters(shown(sample(kind).data())).map((x) => [x.id, x.needs, x.line]); assert.deepEqual(at('work').slice(0, 2), [['team/checkout', true, '2 questions for you'], ['team/big', true, '1 question for you']]); assert.equal(at('work')[2][0], 'shift'); assert.equal(at('over').length, 2); assert.deepEqual(at('quiet'), [])
+})
+await t('an answer needs the level, the PIN once more, and goes no further than that', async () => {
+  const post = (f, b, more) => ask(f, { method: 'POST', body: JSON.stringify(b), ...more }), said = async (...a) => JSON.parse((await post(...a)).body)
+  for (const l of ['status', 'read']) { level = l; for (const f of ['/again', '/answer']) assert.equal((await post(f, { pin: PIN })).code, 403) }
+  level = 'answer'; for (const f of ['/again', '/answer']) { assert.equal((await post(f, {}, { as: '' })).code, 401); assert.equal((await ask(f)).code, 404) }
+  for (const pass of [undefined, null, '', 'x', {}]) assert.deepEqual(await said('/answer', { pass, team: 't', q: 'Q1', picks: [1] }), { ok: false, why: 'pin' }); assert.equal(got.length, 0)
+  assert.deepEqual(await said('/again', { pin: '000001' }), { ok: false, why: 'wrong', left: 4 }); const { ok, pass } = await said('/again', { pin: PIN }); assert.equal(ok, true)
+  assert.deepEqual(await said('/answer', { pass, team: 't', q: 'Q1', picks: [1] }), { ok: true }); assert.deepEqual(got[0], ['t', 'Q1', { picks: [1], text: undefined }]); assert.equal((await post('/answer', { pass, text: 'x'.repeat(9000) })).code, 400)
+  const later = (await said('/again', { pin: PIN })).pass; assert.equal((await said('/answer', { pass })).why, 'pin', 'the page that was opened before asks again'); assert.equal((await said('/answer', { pass: later })).ok, true); level = 'read'; assert.equal((await post('/answer', { pass: later })).code, 403); level = 'status'
+})
+await t('what reads like a permission is only answered at the computer', () => {
+  for (const q of ['May I push the work?', 'Merge it into main?', 'Release 1.2?', 'Install feat/x?', 'Delete the old files?', 'Allow standing permission?', 'Shall I open a PR?', 'Do you approve?', 'Go live tonight?']) assert.ok(deskOnly({ q }), q)
+  assert.ok(deskOnly({ q: 'Go ahead?', options: ['Yes', 'Yes, and publish it'] })); assert.ok(deskOnly({ q: 'Go ahead?', details: 'Then I run git push.' })); assert.ok(deskOnly({ q: 'Which?', ship: {} }))
+  for (const q of ['Where should the total go?', 'Which cards do you want?', 'Blue or green?', 'Print the prices?']) assert.ok(!deskOnly({ q }), q)
+})
+await t('an answer fits its question, and is given once', async () => {
+  const card = { style: 'card', options: ['A', 'B, or c'] }, list = { style: 'checklist', options: ['A', 'B', 'C'] }
+  assert.deepEqual(answerOf(card, { picks: [2] }), { say: 'B, or c', words: 'B, or c' }); assert.deepEqual(answerOf(list, { picks: [3, 1, 3] }), { say: '1,3', words: 'A; C' }); assert.equal(answerOf(list, { picks: [] }).say, 'none'); assert.equal(answerOf(card, { text: ' a\x00b\r\nc ' }).say, 'a b\nc')
+  for (const x of [{ picks: [] }, { picks: [1, 2] }, { picks: [0] }, { picks: [3] }, { picks: ['1'] }, { text: ' ' }, { text: 'x'.repeat(1001) }, { text: 5 }, {}, null]) assert.equal(answerOf(card, x), null, JSON.stringify(x)); assert.equal(answerOf(list, { text: 'A' }), null)
+})
+await t('answering in the page: choose, look again, the PIN once, send', async () => {
+  const q = { id: 'Q1', options: [{ name: 'A' }, { name: 'B' }], many: false }, out = []; let pass = false, next = { ok: true }, drawn = 0
+  const make = (q) => answering(q, { mayType: !q.many, passed: () => pass, again: async (p) => { if (p !== PIN) return { ok: false, why: 'wrong', left: 4 }; pass = true; return { ok: true } }, send: async (x) => { out.push(x); return next }, changed: () => drawn++ })
+  let a = make(q); a.check(); assert.equal(a.now().step, 'pick'); a.pick(1); a.pick(2); a.check(); assert.deepEqual([a.now().step, a.now().words, a.now().pin], ['check', ['B'], true]); await a.send('1'); assert.deepEqual([a.now().step, a.now().why.why, out.length], ['check', 'wrong', 0]); await a.send(PIN); assert.equal(a.now().step, 'sent'); assert.deepEqual(out, [{ picks: [2] }]); await a.send(PIN); assert.equal(out.length, 1); a.gone(); assert.equal(a.now().step, 'sent')
+  a = make(q); a.write(); const n = drawn; assert.equal(a.type('  '), false); assert.equal(a.type(' My own '), true); assert.equal(drawn, n); next = { ok: false, why: 'desk' }; a.check(); assert.equal(a.now().pin, false); await a.send(); assert.deepEqual([a.now().step, a.now().text], ['pick', ' My own ']); assert.deepEqual(out.at(-1), { text: 'My own' }); a.gone(); assert.equal(a.now().step, 'over')
+  a = make({ ...q, many: true }); a.pick(1); a.pick(2); a.pick(1); a.check(); assert.deepEqual(a.now().words, ['B']); a.back(); a.pick(2); a.check(); assert.deepEqual(a.now().words, ['None of them']); next = { ok: false, why: 'unsure' }; await a.send(); assert.equal(a.now().step, 'over')
 })
 await t('of a conversation only what was written gets out: no code, no commands, no output, no passwords', () => {
   const F = '```', tool = (icon) => ({ k: 'tool', icon, verb: S, what: S, detail: S, result: S, name: S }), u = (text) => ({ k: 'user', ts: '2026-12-27T10:00:00Z', text }), a = (text) => ({ k: 'text', text, id: S }), who = { name: 'api', role: 'worker' }
@@ -227,7 +257,7 @@ await t('the window\'s helper: a PIN that is covered on the way, on, changed and
   const give = (word, pin) => { const { pad } = desk('pad', null, e); return desk(word, covered(pin, pad), e) }
   assert.equal(desk('look', null, e).on, false); assert.equal(desk('on', '481516', e).ok, false, 'not without its one-time digits'); assert.match(give('on', '111111').why, /easy/); assert.equal(give('on', '48151').ok, false); assert.equal(desk('look', null, e).on, false)
   assert.equal(give('on', '481516').ok, true); const l = desk('look', null, e); assert.equal(l.on, true); assert.equal(l.url, 'https://pc.t.ts.net/'); assert.equal(l.code.length, 25); assert.ok(!JSON.stringify(l).includes('example.invalid'))
-  assert.equal(l.may, 'status'); assert.equal(desk('may', 'control', e).ok, false); assert.equal(desk('may', 'read', e).ok, true); assert.equal(desk('look', null, e).may, 'read')
+  assert.equal(l.may, 'status'); assert.equal(desk('may', 'control', e).ok, false); assert.equal(desk('may', 'read', e).ok, true); assert.equal(desk('look', null, e).may, 'read'); assert.deepEqual(desk('look', null, e).answered, [])
   const real = () => phoneLock(fileStore(join(home, 'chatdeck-data', 'phone', 'lock.json'))); assert.equal(real().enter('481516').ok, true); const { pad } = desk('pad', null, e); assert.equal(desk('pin', covered('604218', pad), e).ok, true); assert.equal(desk('pin', covered('604218', pad), e).ok, false, 'used once'); assert.equal(real().enter('481516').ok, false); assert.equal(real().enter('604218').ok, true)
   assert.equal(desk('off', null, e).ok, true); assert.equal(desk('look', null, e).on, false); assert.equal(real().enter('604218').why, 'off'); state = 'Stopped'; say(); assert.match(give('on', '481516').why, /Tailscale/)
   for (const f of ['lock.json', 'share.json']) assert.equal(statSync(join(home, 'chatdeck-data', 'phone', f)).mode & 0o77, 0); rmSync(home, { recursive: true, force: true })

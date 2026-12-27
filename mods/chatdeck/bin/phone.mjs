@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The phone page's small web server (specs/phone-page.md). It only answers questions: nothing here starts, stops, keeps or
-// changes anything. The two things it can be told are a PIN and "lock", for bin/phonelock.mjs.
+// The phone page's small web server (specs/phone-page.md). It shows, and nothing here starts, stops, keeps or
+// changes anything. What it can be told: a PIN and "lock", for bin/phonelock.mjs, and, only when the computer allows that, the answer to a team's question, for bin/phoneanswer.mjs.
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -12,20 +12,20 @@ import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
-const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/home.js': ['../phone/home.js', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
+const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
 // Nothing from elsewhere, nothing kept by the browser, not inside another page.
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')
 const keyOf = (req) => (new RegExp('(?:^|; )' + COOKIE + '=([0-9a-f]{64})(?:;|$)').exec(req.headers.cookie || '') || [])[1] || ''
 const plain = (x) => { try { return decodeURIComponent(x) } catch { return '' } }
-/** The small JSON a page sends, or null: too long, not JSON, or sent from another website. */
-async function sent(req) {
+/** The small JSON a page sends, of at most `most` characters, or null: too long, not JSON, or sent from another website. */
+async function sent(req, most = 200) {
   if (!/^application\/json\b/.test(req.headers['content-type'] || '') || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) return null
-  let b = ''; for await (const c of req) { b += c; if (b.length > 200) return null }
+  req.setEncoding('utf8'); let b = ''; for await (const c of req) { b += c; if (b.length > most) return null }
   try { const x = JSON.parse(b); return x && typeof x === 'object' ? x : null } catch { return null }
 }
 
-/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have) } (bin/phonedata.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
+/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have) } (bin/phonedata.mjs), and answer(team, question, given) (bin/phoneanswer.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
  * owner: the Tailscale account that is let in. Tailscale says who asks, and takes away what a visitor claims about that. Without one, only this computer can come (sample). */
 export function phoneServer({ source, lock, hosts, owner = null }) {
   return http.createServer(async (req, res) => {
@@ -39,6 +39,14 @@ export function phoneServer({ source, lock, hosts, owner = null }) {
         const x = await sent(req); if (!x) return no(400, 'Not like that.')
         if (path === '/lock') { lock.leave(key); return json({ ok: true }, { 'set-cookie': cookie('', 0, owner) }) }
         const { key: made, ...answer } = lock.enter(x.pin); return json(answer, made && { 'set-cookie': cookie(made, RULES.longest / 1000, owner) })
+      }
+      if (req.method === 'POST' && (path === '/again' || path === '/answer')) {
+        if (!lock.inside(key, true)) return no(401, 'The PIN first.')
+        if (source.may() !== 'answer') return no(403, 'Answering is off.')
+        const x = await sent(req, 8 * RULES.answer); if (!x) return no(400, 'Not like that.')
+        if (path === '/again') { const { ok, why, pass, left, ms } = lock.again(key, x.pin); return json({ ok, why, pass, left, ms }) }
+        if (!lock.passed(key, x.pass)) return json({ ok: false, why: 'pin' })
+        const { ok, why } = await source.answer(String(x.team), String(x.q), { picks: x.picks, text: x.text }); return json({ ok, why })
       }
       if (req.method !== 'GET') return no(405, 'This page only shows.')
       const file = Object.hasOwn(FILES, path) && FILES[path]
