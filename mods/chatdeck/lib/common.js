@@ -279,13 +279,15 @@ export function isClaudeTerm(addr) {
 // The session log for an agent: from the status bridge. Before the bridge has written anything, the
 // newest log in its folder, but never one that belongs to another live conversation or that was last
 // written before this terminal started (several conversations often share a folder).
+/** The folder a conversation works in, or null. */
+const termOf = (addr) => terminals().find((x) => x.address === addr);
+export const folderOf = (addr) => { const t = termOf(addr); return t?.foreground?.cwd || t?.cwd || null; };
 export async function transcriptPath(addr) {
   if (isPast(addr)) return pastOf(addr)?.path ?? null;
   const b = await bridge(addr);
   if (b?.transcript_path) return b.transcript_path;
   if (!isClaudeTerm(addr)) return null;
-  const t = terminals().find((x) => x.address === addr);
-  const cwd = t?.foreground?.cwd || t?.cwd;
+  const t = termOf(addr), cwd = folderOf(addr);
   if (!cwd) return null;
   const k = "tp:" + addr;
   if (cache.has(k) && Date.now() - cache.get(k).at < 15000) return cache.get(k).v;
@@ -460,9 +462,9 @@ const lastSent = {}; // addr -> { text, at }: the last message handed to the ter
 export const clearSending = (addr, id) => { if (S("sending", {})[addr]?.id === id) patchS("sending", addr, undefined); };
 export { inTranscript };
 export const lastSentOf = (addr) => lastSent[addr] || null;
-// Herdr has no setTimeout: a wait is cx.sleep of a live task context. The newest cx seen (any click or timer) is kept for the send flow.
+// Herdr has no setTimeout: a wait is cx.sleep. A click's or key's cx ends with that call and can't be kept for the send flow; a task's can.
 let napCx = null;
-export const useCx = (cx) => { if (cx && typeof cx.sleep === "function") napCx = cx; };
+export const useCx = (cx) => { if (!napCx) cx?.spawn?.(async (task) => { napCx = task; }); };
 const napFor = (ms) => (napCx ? napCx.sleep(ms) : Promise.resolve());
 export function sendMessage(addr, text, opts = {}) {
   if (!addr || !text) return;
@@ -484,6 +486,11 @@ export function sendMessage(addr, text, opts = {}) {
     }
   })();
 }
+/** What you typed for a conversation: sent now, or kept for when its turn ends. true when it was sent. */
+export function sendOrQueue(addr, text) {
+  if (!["working", "blocked"].includes(statusOf(addr))) { sendMessage(addr, text); return true; }
+  patchS("queue", addr, [...(S("queue", {})[addr] || []), { id: String(Date.now()), text }]); return false;
+}
 /** The key the person has for a command, as words ("Ctrl+Shift+P"), or null. */
 export const shortcutOf = (action) => { const k = (keys() ?? []).find((x) => x.section === "global" && x.action === action)?.keys; return k ? k.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("+") : null; };
 /** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
@@ -492,6 +499,8 @@ export const runNode = (name, args, cwd) => hc(["run", "--bg", "--name", name, .
 export const askNode = async (file, args, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/" + file, ...args], { timeout })).stdout); } catch { return null; } };
 /** The same for a program that takes a word and an object with it. */
 export const askWord = (file, ms) => (word, o, timeout = ms) => askNode(file, [word, ...(o ? [JSON.stringify(o)] : [])], timeout);
+/** Puts a text into a box to go on typing after it: a box of several lines leaves the cursor at the start by itself. */
+export function putText(input, text) { input.set_value(text); input.set_selected_range({ start: text.length, end: text.length }); input.focus(); }
 /** The frame around a text field. */
 export const fieldBox = (t, el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
 export const keysTo = (addr, ...k) => hc(["keys", addr, ...k]);

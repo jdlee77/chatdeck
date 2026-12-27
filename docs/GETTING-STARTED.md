@@ -254,6 +254,8 @@ Click **Skills** at the bottom of the sidebar:
 
 A change counts from your next new conversation. While a Night Shift runs, you can look but not change anything.
 
+**Use a skill.** Type `/` at the start of a message, in a conversation, a team member's chat or **Message the lead…**. The list shows the skills and commands you can use there and narrows as you type: `/grill` finds `/mattpocock-skills:grill-with-docs`. Click one, or use the arrow keys and Enter, to put it in the box. Nothing is sent until you send it. Esc closes the list.
+
 ## See what it costs and what it brings
 
 Click **Reports** at the bottom of the sidebar. The first time, counting can take a minute or two.

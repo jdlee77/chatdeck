@@ -3,12 +3,14 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, ScrollHandle, TextView } from "gpui-base";
 import { theme, props, agents, spaces, terminals, hc, run, checking, pickFiles, window, notify, settings, closeOverlay, watchFolder } from "herdr";
-import { loadCmds, cmdMenu, cmdRows, cmdModalView } from "./cmds.js";
+import { loadCmds, cmdMenu, cmdModalView, runCmd } from "./cmds.js";
+import { SlashList } from "./slash.js";
 import { artifactsFold, readArtifacts, readTeamArtifacts } from "./artifacts.js";
 import { splitBlocks, fenced, copyBtn, copyWith, fullText, fullBlock, fullStep, stepLabel } from "./copy.js";
-import { filterCmds, merge as mergeCmds } from "../bin/commands.mjs";
-import { useCx, sendMessage, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
-import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, rawDialog, looksLikeDialog, recordDialogMiss, noteStatus, answerDialog, noteDialog, resolvedElsewhere, setView, openConvo,
+import { merge as mergeCmds } from "../bin/commands.mjs";
+import { ownRows } from "../bin/slash.mjs";
+import { useCx, putText, sendMessage, sendOrQueue, statusOf, folderOf, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
+import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, rawDialog, looksLikeDialog, recordDialogMiss, answerDialog, noteDialog, resolvedElsewhere, setView, openConvo,
   statusColor, statusWord, btn, iconBtn, ICON, effortName, mono, hhmm, isClaudeTerm, nameOf, digestFloats, dot, onScreen } from "./common.js";
 
 // Markdown drops anything shaped like an HTML tag, so placeholders such as "<answer>" or "<title>" in agents' and team
@@ -44,11 +46,6 @@ const plainMd = (text) => String(text ?? "").replace(/\r\n?/g, "\n").split(/(htt
 // Links open in the system browser. open_url takes only absolute http(s) addresses, so anything else is ignored.
 const openLink = (url, cx) => { if (/^https?:\/\/[^\s]+$/i.test(String(url))) cx.open_url(String(url)); };
 
-const SLASH = [
-  ["/rewind", "Pick a point in this chat to go back to"], ["/compact", "Summarize the chat to free up context"], ["/model", "Switch the model for this conversation"],
-  ["/frugal stats", "Frugal's numbers for this session"], ["/frugal off", "Pause Frugal for this session"], ["/clear", "Start a fresh conversation here"],
-  ["/cost", "What this session has cost"], ["/review", "Review the current changes"], ["/init", "Write a CLAUDE.md for this project"],
-];
 const GEN = String(Math.random()).slice(2, 10);
 // The chat draws its latest turns; "Show earlier" adds more. Each one drawn costs render time, and Herdr stops a
 // render that runs past its limit (long team chats did, more often on a busy machine).
@@ -84,7 +81,8 @@ export class Chat extends View {
     this.input = TextareaState.new({ placeholder: "Reply…", rows: 1 });
     this.input.set_auto_grow(1, 8);
     this.input.set_soft_wrap(true);
-    this.input.on("change", (_e, cx) => { this.saveDraft(); cx.notify(); });
+    this.slash = new SlashList(this.input, { folder: () => (isClaudeTerm(this.addr) ? folderOf(this.addr) : null), more: () => ownRows(this.cmds || mergeCmds([])), own: (c, cx) => runCmd(this, c, cx) });
+    this.input.on("change", (_e, cx) => { this.saveDraft(); this.slash.changed(cx); cx.notify(); });
     this.input.on("submit", (e, cx) => {
       if (e?.shift) return;
       // A multi-line box puts the newline in before telling us: take it back out.
@@ -138,14 +136,7 @@ export class Chat extends View {
   }
 
   addrNow() { return this.p.addr ?? currentAddress(); }
-  status() {
-    const c = convos().find((x) => x.address === this.addr);
-    if (c) return c.status;
-    const tm = terminals().find((x) => x.address === this.addr && x.state === "live");
-    const w = typeof tm?.status === "string" ? tm.status : tm?.status?.state;
-    noteStatus(w);
-    return w === "error" ? "blocked" : ["working", "blocked", "done", "idle"].includes(w) ? w : null;
-  }
+  status() { return statusOf(this.addr); }
 
   saveDraft() {
     if (!this.addr) return;
@@ -316,15 +307,7 @@ export class Chat extends View {
     this.input.set_value("");
     this.chips = [];
     this.saveDraft();
-    const st = this.status();
-    if (st === "working" || st === "blocked") {
-      const q = [...(S("queue", {})[this.addr] || []), { id: String(Date.now()), text: msg }];
-      patchS("queue", this.addr, q);
-    } else {
-      sendMessage(this.addr, msg);
-      this.stick = true;
-      this.toBottom = 3;
-    }
+    if (sendOrQueue(this.addr, msg)) { this.stick = true; this.toBottom = 3; }
     cx.notify();
   }
 
@@ -334,7 +317,7 @@ export class Chat extends View {
     if (i < 0) return;
     if (op === "remove") q.splice(i, 1);
     if (op === "up" && i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]];
-    if (op === "edit") { this.input.set_value(q[i].text); q.splice(i, 1); this.input.focus(); }
+    if (op === "edit") { putText(this.input, q[i].text); q.splice(i, 1); }
     if (op === "now") {
       const [item] = q.splice(i, 1);
       const st = this.status();
@@ -569,7 +552,7 @@ export class Chat extends View {
       .child(h_flex().flex_wrap().justify_end().gap(6).items_center().min_h(28)
         .when(showActs, (e) => e.child(h_flex().p(2).gap(0).rounded(8).border(1).border_color(t.border).bg(t.surface)
           .child(act("rw-", "rewind", "Rewind", (_e, cx) => { this.rewindFor = { id: it.id, item: it }; cx.notify(); }))
-          .child(act("ed-", "edit", "Edit", (_e, cx) => this.rewind(it, "chat", () => { this.input.set_value(it.text); this.input.focus(); }, cx)))
+          .child(act("ed-", "edit", "Edit", (_e, cx) => this.rewind(it, "chat", () => putText(this.input, it.text), cx)))
           .child(act("fk-", "fork", "Fork", () => this.fork(it), "Fork: a new tab that continues this whole conversation from its latest point"))
           .child(act("cp-", "copy", this.copied?.key === "cp-" + it.id ? this.copied.word : "Copy", (_e, cx) => copyWith(this, "cp-" + it.id, (cx) => fullText(this.path, it, cx), cx)))))
         // Frugal's verdict for this message: effort, score and confidence, kept per message.
@@ -668,17 +651,10 @@ export class Chat extends View {
       .child(btn(t, "resume", "Resume", () => resumePast(past), "primary"));
     const val = this.input.value();
     const sug = !val && this.suggest && this.suggest.length < 400 ? this.suggest : null;
-    const slash = val.startsWith("/") && !val.includes(" ") ? SLASH.filter(([c]) => c.startsWith(val)) : [];
-    const ours = val.startsWith("/cd") && !val.includes(" ") ? filterCmds(this.cmds || mergeCmds([]), val) : []; // our own: /cd-<id>, never Claude Code's
     const st = this.status();
     const busy = st === "working" || st === "blocked";
-    return v_flex().relative().w_full()
-      .when(ours.length > 0, (e) => e.child(v_flex().id("cd-slash").absolute().left(0).bottom(64).w(420).max_h(300).overflow_y_scroll().p(6).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg().children(cmdRows(t, this, ours))))
+    return this.slash.around(t, v_flex().w_full()
       .when(this.cmdMenu, (e) => e.child(cmdMenu(t, this)))
-      .when(slash.length > 0, (e) => e.child(v_flex().absolute().left(0).bottom(64).w(380).p(6).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
-        .children(slash.map(([c, d]) => h_flex().id("sl-" + c).py(8).px(10).gap(12).rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-          .on_click((_e, cx) => { this.input.set_value(c + " "); this.input.focus(); cx.notify(); })
-          .child(div().w(110).flex_none().font_family(mono).text_size(12.5).text_color(t.foreground).child(c)).child(div().text_size(12).text_color(t.dim).child(d))))))
       // Claude Code's suggested next prompt: click to send it; Tab in the empty box puts it there to edit first.
       .when(Boolean(sug), (e) => e.child(h_flex().w_full().pb(8).gap(6).items_center()
         .child(h_flex().id("sug").flex_shrink_1().min_w(0).h(28).pl(10).pr(4).gap(8).items_center().rounded(14).border(1).border_color(t.border).bg(t.surface).cursor_pointer()
@@ -689,7 +665,7 @@ export class Chat extends View {
           .child(div().flex_shrink_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(sug))
           .child(div().flex_none().size(22).flex().items_center().justify_center().text_color(t.muted).child(svg(ICON("send")).size(12))))))
       .child(v_flex().id("composer").gap(8).py(8).px(12).rounded(12).border(1).border_color(t.border).bg(t.background)
-        .on_key_down((ev, cx) => { if (ev.key === "tab" && !this.input.value() && this.suggest) { this.input.set_value(this.suggest); cx.stop_propagation(); cx.notify(); } })
+        .on_key_down((ev, cx) => { if (ev.key === "tab" && !this.input.value() && this.suggest) { putText(this.input, this.suggest); cx.stop_propagation(); cx.notify(); } })
         .on_drop((ev, cx) => { for (const p of ev.paths ?? []) if (!this.chips.includes(p)) this.chips.push(p); cx.notify(); })
         .when(this.chips.length > 0, (e) => e.child(h_flex().flex_wrap().gap(6).children(this.chips.map((c) => h_flex().id("chip-" + c).h(24).px(8).gap(6).items_center().rounded(6).bg(t.raised).font_family(mono).text_size(12).text_color(t.muted)
           .child(c.replace(/\\/g, "/").split("/").pop()).child(div().id("chipx-" + c).text_color(t.dim).cursor_pointer().on_click((_e, cx) => { this.chips = this.chips.filter((x) => x !== c); cx.notify(); }).child("✕"))))))
@@ -703,7 +679,7 @@ export class Chat extends View {
             .child(busy ? "Queue" : "Send").child(svg(ICON("send")).size(13)))
           .when(st === "working", (e) => e.child(div().id("stop").flex_none().size(28).rounded(7).border(1).border_color(t.border).text_color(t.foreground).flex().items_center().justify_center().cursor_pointer()
             .hover((h) => h.bg(t.hover)).tooltip("Stop the agent").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => interrupt(this.addr))
-            .child(svg(ICON("stop")).size(14))))));
+            .child(svg(ICON("stop")).size(14)))))));
   }
 
   render(cx) {

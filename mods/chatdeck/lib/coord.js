@@ -10,9 +10,11 @@ import { openCopy } from "./copy.js";
 import { LEAD, HELPER, VIA as PURPLE, followSize, placeTeam, countMessages, tieTeam, toneColor, line, count, leadNode, cardNode, pillNode } from "./map.js";
 import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
+import { SlashList } from "./slash.js";
+import { isCommand } from "../bin/slash.mjs";
 import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
 import { deadlineLeft, unlockText } from "./deadline.js";
-import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, send, mono, hhmm, railFolded, span, openConvo, ago, liveMembers } from "./common.js";
+import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, send, mono, hhmm, railFolded, span, openConvo, ago, liveMembers, folderOf, sendOrQueue, useCx } from "./common.js";
 
 // Narrower than this (logical px) and Coordination shows one thing at a time: the team, a member's chat, or the log.
 const NARROW = 720;
@@ -63,6 +65,8 @@ export class Coord extends View {
     this.answerIn.on("submit", (_e, cx) => { if (cx && this.answering) this.answerQ(this.answering, this.answerIn.value().trim(), cx); });
     this.questions = []; this.holds = []; this.panel = null; this.cardMenu = null; this.resumeModal = null; this.qIns = {}; this.qPick = {}; this.qFold = {}; this.membersMenu = false; this.perms = null; this.permSel = new Set(); this.watched = {};
     this.msgIn.on("submit", (_e, cx) => this.sendMsg(cx));
+    this.slash = new SlashList(this.msgIn, { folder: () => { const l = this.lead(); return l ? folderOf(l.address) : null; } });
+    this.msgIn.on("change", (_e, cx) => { this.slash.changed(cx); cx.notify(); });
     // The team's billing project for ActivityWatch (bin/aw.mjs; set here or from the sidebar's team menu): free text, saved by `team aw project set`.
     this.billing = ""; this.billEdit = false; this.autoResume = false; this.autoLog = []; this.autoOn = true;
     this.billIn = InputState.new({ placeholder: "Billing project, e.g. Acme portal" });
@@ -504,7 +508,7 @@ export class Coord extends View {
       .child(div().text_size(12).line_height(1.5).text_color(t.dim).child(sub));
     const tag = (label, color) => div().flex_none().h(18).px(7).rounded(9).border(1).border_color(color).flex().items_center().text_size(10.5).text_color(color).child(label);
     if (this.panel === "more") {
-      const ms = this.members(), lead = ms.find((m) => m.role === "lead");
+      const ms = this.members(), lead = this.lead();
       return h_flex().flex_wrap().py(8).px(16).gap(6).items_center().border_b(1).border_color(t.border)
         // T221: Permissions moved here from the header; the panel it opens is unchanged.
         .child(btn(t, "pm", "Permissions", (_e, cx) => { this.panel = "perms"; this.loadPerms(cx); }))
@@ -713,9 +717,13 @@ export class Coord extends View {
       this.load(cx); cx.notify();
     });
   }
+  lead() { return this.members().find((m) => m.role === "lead"); }
   sendMsg(cx) {
     const text = this.msgIn.value().trim();
     if (!text) return;
+    // A command only starts when it is all the lead gets: in the team's envelope it would be words to read. Its chat opens to show it run.
+    const lead = isCommand(text) && this.lead();
+    if (lead) { useCx(cx); this.msgIn.set_value(""); sendOrQueue(lead.address, text); this.select(lead.address, cx, true); return; }
     const id = this.teamId();
     this.msgIn.set_value("");
     cx.spawn(async (cx) => { await exec("node", [BIN() + "/team.mjs", "send", "lead", text, "--team", id]).catch(() => {}); this.load(cx); });
@@ -992,7 +1000,7 @@ export class Coord extends View {
         .child(div().max_w(380).text_center().text_size(12.5).line_height(1.5).text_color(t.dim).child("A team is a lead session that plans the work and runs long-lived workers. You talk to the lead; the graph here shows who is messaging whom."))
         .when(!this.creating, (e) => e.child(div().pt(4).child(btn(t, "nt-empty", "New team", toggleForm, "primary")))))))
       .when(Boolean(team) && !selM && !form && !addForm, (e) => e.child(h_flex().py(8).px(12).gap(8).items_center().border_t(1).border_color(t.border)
-        .child(div().flex_1().min_w(0).child(field(t, Input.new(this.msgIn))))
+        .child(div().flex_1().min_w(0).child(this.slash.around(t, field(t, Input.new(this.msgIn)))))
         .child(btn(t, "lead-send", "Send", (_e, cx) => this.sendMsg(cx), "primary"))))
       // The legend is the first thing to go in a short window: the graph needs the height more.
       .when(ms.length > 0 && !form && !addForm && (this.fullH ?? 900) >= 560, (e) => e.child(div().id("graph-hint").py(8).px(16).border_t(1).border_color(t.border).text_size(11).text_color(t.dim).truncate()

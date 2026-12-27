@@ -6,7 +6,7 @@ Chatdeck runs on your machine inside Herdr, with your account's rights.
 
 **Programs it runs.** `node`, `hc` and `git`. Also, when you use the part that needs them:
 
-- `claude`: conversations, teams and Night Shift, and `claude plugin` to list, install and remove plugins in the Skills window. A plugin is other people's code: install only what you trust.
+- `claude`: conversations, teams and Night Shift, and `claude plugin` to list, install and remove plugins in the Skills window. When you type `/` in a message box, Claude Code is started for a moment to ask which commands the conversation has: without a message, hooks or connections. A plugin is other people's code: install only what you trust.
 - `gh`: Night Shift reads the project's open issues labelled `night-shift` once, when it starts. Teams can use the GitHub account you name for a project.
 - `tailscale`: the phone page.
 - Your system's own tools: to read the sleep settings, and to unpack and install an update.

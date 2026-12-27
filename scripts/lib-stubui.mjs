@@ -41,6 +41,7 @@ export async function stubUi() {
     if (n === 'View') return 'export class View {}'
     if (['InputState', 'TextareaState'].includes(n)) return 'export class ' + n + ' { static new(o) { let v = ""; return { value: () => v, set_value(x) { v = x }, placeholder: o?.placeholder } } }'
     if (n === 'PathBuilder') return 'const pb = () => new Proxy({}, { get: (_t, k) => (k === "build" ? () => "path" : () => pb()) }); export const PathBuilder = { stroke: pb, fill: pb }'
+    if (n === 'ScrollHandle') return 'export class ScrollHandle { static new() { return { scroll_to_item() {} } } }'
     if (n === 'SliderState') return 'export class SliderState { static new(o) { return { value: () => o.value, on() {} } } }'
     if (n === 'Input' || n === 'Textarea' || /^Slider/.test(n)) return 'export const ' + n + ' = { new: () => make() };'
     if (n === 'TextView') return 'export const TextView = { markdown: () => make(), html: () => make() };'

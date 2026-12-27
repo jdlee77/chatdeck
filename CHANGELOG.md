@@ -4,6 +4,9 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **Type `/` to see your skills and commands.** The list shows what the conversation can really use, plugins included, with a short description, and narrows as you type. Arrow keys and Enter, or a click, put one in the box. It is the same in every conversation, a team member's chat and the bar under a team's map.
+- Fixed: **a `/` command typed in the bar under a team's map now starts.** The lead used to get it as text to read.
+- Fixed: **"Sending…" no longer hangs.** The check whether a message arrived could stop halfway; after a `/` command it then held back your next message for up to 3 minutes.
 - Fixed: **the Morning Briefing says where prepared text is.** Under Parked it could say something was "ready below" when only the Shift Handoff had it.
 - **SECURITY.md lists everything Chatdeck runs and sends.** It named two programs and one network request; there are more. The phone page and Reports now use the same words for how a night ended.
 - Fixed: **Night Shift keeps approved commands in the night's own copy.** An approved command could be given another folder, as in `npm run build -C ../other`. Now nothing added to it may point outside the copy. Package lists of more kinds of project are protected (`requirements/`, Gradle, Deno and others), a project without tests really gets only documentation, research and tests, and the Lead leaves alone what a night waiting for your review already changed.

@@ -58,7 +58,7 @@ const { Coord } = await ui.load('coord.js')
 const coordView = async (team) => {
   shown = team; const v = Object.create(Coord.prototype)
   Object.assign(v, { teams: [{ id: team, name: team, goal: 'g' }], log: [], board: { tasks: [] }, dataTeam: null, watched: {}, loading: false, running: {}, ctxOf: {}, kits: {}, newReq: 0, creating: false, holds: [], heldReports: [], closing: [], requests: [], questions: [], size: { width: 1000, height: 700 }, full: 1000, chatW: 360, logW: 300 })
-  v.members = () => liveNames.map(live); v.syncChat = () => {}
+  v.members = () => liveNames.map(live); v.syncChat = () => {}; v.slash = { around: (_t, el) => el }
   v.load(cx); await settle(); return v
 }
 await t('Coordination: Resume members shows when only a stopped member ended', async () => {
