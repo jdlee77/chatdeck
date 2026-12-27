@@ -101,6 +101,7 @@ await t('messages are counted per pair, without you and without talking to onese
   const e = (from, to, more) => ({ kind: 'msg', from, to, t: new Date(0).toISOString(), ...more }); const [a, b, ...none] = countMessages([e('lead', 'x'), e('x', 'lead', { t: new Date(9e5).toISOString() }), e('you', 'x'), e('x', 'x'), { ...e('x', 'y'), kind: 'note' }, e('x', 'y', { route: { choice: 'direct' } })], 1e6)
   assert.deepEqual([a, b, none], [{ a: 'lead', b: 'x', n: 2, direct: 0, via: 0, recent: 1 }, { a: 'x', b: 'y', n: 1, direct: 1, via: 0, recent: 0 }, []])
 })
+await t('the drawing helper takes no room on the page', () => { const at = (f) => readFileSync(new URL('../mods/chatdeck/phone/' + f, import.meta.url), 'utf8'); assert.match(at('index.html'), /<svg id="pen">/); assert.match(at('page.css'), /#pen \{ display: none; \}/) })
 await t('the words are said for every kind of made-up data', () => {
   for (const k of SAMPLES) { const v = pickShift(sample(k).data().shift); if (v.lead) { assert.ok(looks.shiftNumbers(v, Date.now()).every((x) => x.name && x.n != null)); assert.ok(v.workers.every((w) => looks.workerLook(w, false).word)) } else assert.equal(looks.noShift(v), 'No Night Shift is running.') }
   for (const s of ['waiting', 'empty', 'kept', 'some', 'aside', 'undone']) assert.ok(looks.nightWord(s), s); assert.equal(looks.meterLook({ p: 76, up: 1, stop: 80 }).near, true); assert.equal(looks.meterLook(null).note, 'not known yet')
