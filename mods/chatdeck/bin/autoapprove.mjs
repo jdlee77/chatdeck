@@ -51,7 +51,9 @@ function readOnlyCmd(c) {
     return false
   }
   if (name === 'find') return !args.some((a) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(a))
-  if (name === 'sort') return !args.some((a) => a === '-o' || a.startsWith('--output'))
+  if (name === 'sort') return !args.some((a) => /^-[a-zA-Z]*o/.test(a) || a.startsWith('--o'))
+  if (name === 'uniq') return args.filter((a, i) => !a.startsWith('-') && !/^-[fsw]$/.test(args[i - 1] || '')).length < 2 // the second file is written
+  if (name === 'tree') return !args.some((a) => /^-[a-zA-Z]*o/.test(a) || a.startsWith('--output'))
   if (name === 'sed') return !args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place')) && !args.some((a) => /(^|;)\s*[wWe]\b|\/[wWe]\s/.test(a))
   if (name === 'git') {
     let i = 0; while (i < args.length && args[i].startsWith('-')) i += /^-[Cc]$/.test(args[i]) ? 2 : 1
@@ -62,7 +64,8 @@ function readOnlyCmd(c) {
     if (sub === 'stash') return rest[0] === 'list' || rest[0] === 'show'
     if (sub === 'worktree') return rest[0] === 'list'
     if (sub === 'tag') return rest.length === 0 || rest[0] === '-l' || rest[0] === '--list'
-    return GIT_RO.has(sub) && !(sub === 'diff' && rest.some((a) => a.startsWith('--output')))
+    if (sub === 'reflog' && /^(expire|delete|drop|write)$/.test(rest.find((a) => !a.startsWith('-')) || '')) return false
+    return GIT_RO.has(sub) && !rest.some((a) => a.startsWith('--output') && !/^--output-indicator/.test(a))
   }
   return RO.has(name)
 }

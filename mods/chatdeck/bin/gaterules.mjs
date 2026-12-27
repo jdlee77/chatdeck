@@ -222,7 +222,7 @@ export function simpleCommands(text, depth = 0, opts = {}) {
       const body = s.slice(from, e < 0 ? s.length : e); inner.push(...simpleCommands(c === '`' ? body.replace(/\\([`$\\])/g, '$1') : body, depth, opts))
       if (e >= 0) { cur += s.slice(i, e + 1); i = e; continue }
     }
-    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) { cur += s[++i] } else cur += c; continue }
+    if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) { const n = s[++i]; if (n !== '\n') cur += /[$`"\\]/.test(n) ? n : c + n } else cur += c; continue } // sh takes that backslash off only before these: "C:\x" keeps it
     if (c === '"' || c === "'") { q = c; has = true; if (qa < 0) qa = cur.length; continue }
     if (c === '\\' && i + 1 < s.length) { if (qa < 0) qa = cur.length; cur += s[++i]; has = true; continue }
     if (!has && commentAt(s, i)) { i = commentEnd(s, i, tick) - 1; continue }
@@ -460,9 +460,12 @@ function baseRules(tool, ti, ctx) {
       if (k >= 0 && args.slice(0, k).every((x, j) => x.startsWith('-') || /(^|\/)team\.mjs$/.test(x) || args[j - 1] === '--team') && args.includes('--prune') && !args.includes('--dry') && !args.includes('--dry-run')) { const r = hit('rm', 'ask', 'team branches --prune deletes local git branches: the person is asked before it runs (team branches --prune --dry only lists them).'); if (r) return r }
     }
     }
+    // (a redirect and its file are not arguments: the loop at the end reads those)
+    const at0 = raw.length - args.length, isRedir = args.map((a, i) => redirectAt(raw, at0 + i) || (/^\d?<(?![<(])/.test(a) ? [a, a.replace(/^\d?</, '')] : null))
+    const paths = args.filter((a, i) => !a.startsWith('-') && !isRedir[i] && !(i > 0 && isRedir[i - 1] && !isRedir[i - 1][1]))
     if (pass.rm && (cmd === 'rm' || cmd === 'rmdir' || cmd === 'Remove-Item')) {
       const recursive = args.some((a) => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a) || a === '--recursive' || /^-r(e(c(u(r(se?)?)?)?)?)?$/i.test(a))
-      const targets = args.filter((a) => !a.startsWith('-'))
+      const targets = paths
       if (cmd === 'rm' && recursive || cmd === 'Remove-Item' && recursive) {
         for (const t of targets) for (const s1 of subAll(t)) {
           const e = expand(s1, home, env)
@@ -478,12 +481,10 @@ function baseRules(tool, ti, ctx) {
     }
     if (!pass.other && !pass.redir) continue
     // Writes under the installed Chatdeck or ~/.local/bin: the target of cp/mv/install/ln is the last argument; the others write to every path they get.
-    // (a redirect and its file are not arguments: the loop below reads those)
-    const at0 = raw.length - args.length, isRedir = args.map((a, i) => redirectAt(raw, at0 + i) || (/^\d?<(?![<(])/.test(a) ? [a, a.replace(/^\d?</, '')] : null))
-    const paths = args.filter((a, i) => !a.startsWith('-') && !isRedir[i] && !(i > 0 && isRedir[i - 1] && !isRedir[i - 1][1]))
     const ti0 = args.findIndex((a) => /^(-t|--target-directory)$/.test(a)), intoDir = args.find((a) => a.startsWith('--target-directory=')), into = ti0 >= 0 ? args[ti0 + 1] : intoDir ? intoDir.slice(19) : null
     const writes = !pass.other ? [] : ['rm', 'rmdir', 'touch', 'mkdir', 'chmod', 'chown', 'tee', 'truncate', 'Set-Content', 'Add-Content', 'Out-File', 'Remove-Item', 'Copy-Item', 'Move-Item'].includes(cmd) ? paths
-      : ['cp', 'mv', 'install', 'ln', 'rsync'].includes(cmd) ? (into && cmd !== 'rsync' ? [into] : paths.slice(-1))
+      : cmd === 'mv' ? [...(into ? [into] : []), ...paths] // what is moved away is gone from there
+      : ['cp', 'install', 'ln', 'rsync'].includes(cmd) ? (into && cmd !== 'rsync' ? [into] : paths.slice(-1))
       : cmd === 'sed' && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === '--in-place') ? paths.slice(1)
       : []
     const redirects = []
@@ -496,7 +497,7 @@ function baseRules(tool, ti, ctx) {
       if (/^&(?:\d+|-)$/.test(target)) continue // 2> &1 (with a space after the >)
       redirects.push(target)
     }
-    for (const p of [...writes, ...redirects]) if (p && isProtected(p, cur)) { const r = hit('install', 'deny', 'Not run: this writes to ' + p + ', in the installed Chatdeck / the person\'s own bin folder, which a team session does not change.' + how('install'), targetOf(p, cur)); if (r) return r }
+    for (const p of [...writes, ...redirects].flatMap((x) => (x ? subAll(x) : []))) if (p && isProtected(p, cur)) { const r = hit('install', 'deny', 'Not run: this writes to ' + p + ', in the installed Chatdeck / the person\'s own bin folder, which a team session does not change.' + how('install'), targetOf(p, cur)); if (r) return r }
   }
   }
   return null
@@ -522,10 +523,12 @@ export function leadHeavy(text) {
       if ((sub === 'merge' || sub === 'rebase') && !args.some((a) => a === '--abort' || a === '--quit' || a === '-h')) return { kind: 'merge', what: 'git ' + sub }
       continue
     }
-    if (/^selftest\.mjs$/.test(wbase(w.find((x) => /selftest\.mjs$/.test(x)) || ''))) return { kind: 'tests', what: 'the selftest' }
+    // Run, not read: grep, wc and node --check of that file are a look at it.
+    if ((/^selftest\.mjs$/.test(b) || (/^(node|bash|sh|zsh)$/.test(b) && !rest.includes('--check') && !rest.includes('-c'))) && /^selftest\.mjs$/.test(wbase(w.find((x) => /selftest\.mjs$/.test(x)) || ''))) return { kind: 'tests', what: 'the selftest' }
     if (/^(for|node|bash|sh|zsh|xargs)$/.test(b) && w.some((x) => /test-\*/.test(x))) return { kind: 'tests', what: 'a test-suite loop' }
     if (/^(npm|pnpm|yarn)$/.test(b) && (/^(test|t|tst)$/.test(rest[0] || '') || (rest[0] === 'run' && /^test/.test(rest[1] || '')))) return { kind: 'tests', what: b + ' test' }
     if (b === 'node' && rest[0] === '--test') return { kind: 'tests', what: 'node --test' }
+    if (b === 'pytest') { const py = rest.filter((a) => /\.py(::.*)?$/.test(a) && !a.startsWith('-')); if (py.length === 1 && !rest.some((a) => !a.startsWith('-') && a !== py[0] && /\/|^tests?$|^\.$/.test(a))) continue } // one file is a spot check
     if (b === 'pytest' || (b === 'cargo' && rest[0] === 'test') || (b === 'go' && rest[0] === 'test')) return { kind: 'tests', what: b + ' test' }
     if (((/^(npm|pnpm|yarn)$/.test(b) && rest[0] === 'run' && /^build/.test(rest[1] || '')) || (b === 'cargo' && rest[0] === 'build') || b === 'xcodebuild' || b === 'make')) return { kind: 'build', what: 'a long build' }
   }
@@ -602,6 +605,7 @@ export function auditAllowed(decisions) {
   return on
 }
 const WRITE_VERBS = new Set(['create', 'update', 'delete', 'remove', 'add', 'post', 'send', 'edit', 'set', 'upload', 'write', 'move', 'assign', 'unassign', 'archive', 'close', 'merge', 'comment', 'reply', 'publish', 'patch', 'put', 'insert', 'modify', 'rename', 'invite', 'share', 'submit', 'transition', 'schedule', 'cancel', 'approve', 'reject', 'react', 'mark', 'link', 'attach', 'duplicate', 'restore', 'reopen', 'resolve', 'upsert', 'append', 'replace'])
+const READ_VERBS = new Set(['get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'query', 'count', 'view', 'show', 'lookup'])
 const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 /** For an audit/scan team: { kind: 'download' | 'external', action: 'deny', message } when the call downloads a file or writes to an external system, or null. */
@@ -611,6 +615,9 @@ export function auditRule(tool, ti, allowed = new Set()) {
   if (/^mcp__/.test(tool)) {
     const name = tool.split('__').slice(2).join('__') || tool, ws = wordsOf(name)
     if (DOWNLOAD_WORDS.test(name) || (ws.includes('file') && ws.some((w) => ['get', 'fetch', 'read', 'content', 'contents'].includes(w)))) return hit('download', tool + ' fetches a file or attachment')
+    // The first verb says what it does: get_link and list_marks read. "get_or_create" does both.
+    const verb = ws.find((w) => READ_VERBS.has(w) || WRITE_VERBS.has(w))
+    if (verb && READ_VERBS.has(verb) && !ws.includes('or') && !ws.includes('and')) return null
     if (ws.some((w) => WRITE_VERBS.has(w))) return hit('external', tool + ' changes an external system')
     return null
   }
@@ -623,10 +630,13 @@ export function auditRule(tool, ti, allowed = new Set()) {
     const redirect = raw.some((x, i) => { const m = redirectAt(raw, i); if (!m) return false; const t = m[1] || raw[i + 1] || ''; return !/^&|^\/dev\/null$/.test(t) })
     if (cmd === 'wget' && !args.includes('--spider')) { const r = hit('download', 'wget downloads files'); if (r) return r }
     if (cmd === 'curl') {
-      const method = (() => { const i = args.findIndex((a) => a === '-X' || a === '--request'); return i >= 0 ? String(args[i + 1] || '').toUpperCase() : (args.find((a) => /^-X\w+$/.test(a)) || '').slice(2).toUpperCase() })()
+      const method = (() => { const i = args.findIndex((a) => /^-[a-zA-Z]*X$/.test(a) || a === '--request'); return (i >= 0 ? String(args[i + 1] || '') : (/^(?:-[a-zA-Z]*?X|--request=)(\w+)$/.exec(args.find((a) => /^(?:-[a-zA-Z]*?X|--request=)\w+$/.test(a)) || '') || [])[1] || '').toUpperCase() })()
       const sends = args.some((a) => /^(-d|--data(-\w+)?|-F|--form(-string)?|-T|--upload-file|--json)$/.test(a) || /^-d./.test(a) || /^--data(-\w+)?=/.test(a))
       if ((method && method !== 'GET' && method !== 'HEAD') || sends) { const r = hit('external', 'curl sends data to (or changes) an external system'); if (r) return r }
-      if (args.some((a) => /^(-o|-O|--output|--remote-name(-all)?|-J|--remote-header-name|--output-dir)$/.test(a) || /^-[a-zA-Z]*[oO]$/.test(a) && !/^--/.test(a)) || redirect) { const r = hit('download', 'curl saves a download to a file'); if (r) return r }
+      // -o /dev/null (to read only the status) and -o - save nothing.
+      const outs = args.map((a, i) => (/^-[a-zA-Z]*o$/.test(a) && !/^--/.test(a) || a === '--output' ? args[i + 1] || '' : a.startsWith('--output=') ? a.slice(9) : null)).filter((x) => x !== null)
+      const nowhere = outs.length > 0 && outs.every((x) => x === '/dev/null' || x === '-') && !args.some((a) => /^-[a-zA-Z]*[OJ]/.test(a) || /^--remote-/.test(a))
+      if (!nowhere && args.some((a) => /^(-o|-O|--output|--remote-name(-all)?|-J|--remote-header-name|--output-dir)$/.test(a) || /^--output=/.test(a) || /^-[a-zA-Z]*[oO]$/.test(a) && !/^--/.test(a)) || redirect) { const r = hit('download', 'curl saves a download to a file'); if (r) return r }
     }
     if ((cmd === 'http' || cmd === 'https' || cmd === 'xh')) {
       if (args.includes('--download') || args.includes('-d')) { const r = hit('download', cmd + ' --download saves a file'); if (r) return r }
@@ -659,7 +669,7 @@ export function auditRule(tool, ti, allowed = new Set()) {
 // lead names (installed.json's commit, a pushed branch). The person can open it for a team: team decided "allow fetch". The lead is not held.
 export function memberRemoteRule(tool, ti, allowed = false) {
   if (allowed || (tool !== 'Bash' && tool !== 'PowerShell')) return null
-  const text = String(ti.command || ''); if (!/\b(fetch|pull|remote)\b/.test(text)) return null
+  const text = shellOf(tool, ti); if (!/\b(fetch|pull|remote)\b/.test(text)) return null
   for (const raw of withChecks(simpleCommands(text))) {
     const w = stripWrappers(raw); if (w[0] !== 'git' && !/\/git$/.test(w[0] || '')) continue
     const args = w.slice(1); let i = 0
@@ -700,7 +710,7 @@ function envDumpIn(w, depth = 0) {
     return j >= rest.length ? 'env with no command (it prints the environment)' : depth < 4 ? envDumpIn(rest.slice(j), depth + 1) : null
   }
   if (cmd === 'export' && (!rest.length || rest.some((a) => /^-[a-z]*p/.test(a)))) return 'export -p'
-  if ((cmd === 'declare' || cmd === 'typeset') && (!rest.length || rest.some((a) => /^-[a-zA-Z]*[px]/.test(a)))) return cmd + ' -p'
+  if ((cmd === 'declare' || cmd === 'typeset') && (!rest.length || rest.some((a) => /^-[a-zA-Z]*p/.test(a)) || (rest.some((a) => /^-[a-zA-Z]*x/.test(a)) && !rest.some((a) => !/^[-+]/.test(a))))) return cmd + ' -p' // declare -x NAME=1 only sets one
   if (cmd === 'set' && !rest.length) return 'set with no arguments'
   if (cmd === 'compgen' && rest.some((a) => /^-[a-z]*[ev]/.test(a))) return 'compgen -e'
   if (cmd === 'launchctl' && rest.some((a) => /^(?:getenv|export|print|procinfo|dumpstate|print-cache)$/.test(a))) return 'launchctl ' + rest.find((a) => /^[a-z]/.test(a))
@@ -708,6 +718,8 @@ function envDumpIn(w, depth = 0) {
     for (let k = 0; k < rest.length; k++) {
       const a = rest[k]
       if (PS_ARG_OPTS.test(a)) { k++; continue }
+      if (!/^--/.test(a) && !/^-[a-zA-Z]*E/.test(a) && /^-[a-zA-Z]*[opCuUtGgsqO]$/.test(a)) { k++; continue } // -eo etime, -fC name: the next word is its value
+      if (/^[a-df-zA-Z]*[oOUpt]$/.test(a)) { k++; continue } // ps axo etime
       if (a === '-E' || a === '--environment' || /^-[a-zA-Z]*E/.test(a)) return 'ps -E'
       if (!a.startsWith('-') && /^[a-zA-Z]*e[a-zA-Z]*$/.test(a)) return 'ps ' + a + ' (the e flag prints each process\'s environment)'
     }
@@ -726,14 +738,14 @@ export function keyRule(tool, ti) {
   if (KEY_HOST.test(text)) return deny('the command contacts api.anthropic.com')
   if (/\/proc\/[^\s'"`;|&]*\/environ\b|\/proc\/\S*\benviron\b/.test(text)) return deny('the command reads a process\'s environment')
   if (tool === 'REPL') return null
-  for (const raw of simpleCommands(text)) { const d = envDumpIn(raw); if (d) return deny('the command would print or reach the environment of Chatdeck\'s processes (' + d + ')') }
+  for (const raw of simpleCommands(shellOf(tool, ti))) { const d = envDumpIn(raw); if (d) return deny('the command would print or reach the environment of Chatdeck\'s processes (' + d + ')') }
   return null
 }
 // T211 item 4: git log -S/-G (pickaxe) over every branch walks the whole history of every ref; memguard killed two such runs at 4 GB. Refused
 // unless a path filter narrows it.
 export function pickaxeAllRule(tool, ti) {
   if (tool !== 'Bash' && tool !== 'PowerShell') return null
-  const text = String(ti.command || ''); if (!/\blog\b/.test(text) || !/(^|\s)-[SG]|--pickaxe|--all\b|--branches|--glob|--remotes/.test(text)) return null
+  const text = shellOf(tool, ti); if (!/\blog\b/.test(text) || !/(^|\s)-[SG]|--pickaxe|--all\b|--branches|--glob|--remotes/.test(text)) return null
   for (const raw of withChecks(simpleCommands(text))) {
     const w = stripWrappers(raw); if (w[0] !== 'git' && !/\/git$/.test(w[0] || '')) continue
     const args = w.slice(1); let i = 0
@@ -779,18 +791,23 @@ export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', h
       let i = 0; while (i < args.length && args[i].startsWith('-')) i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1
       const sub = args[i], rest = args.slice(i + 1)
       if (!RO_GIT.has(sub)) continue
-      if ((sub === 'branch' || sub === 'tag') && !rest.some((a) => !a.startsWith('-') || /^-(d|D|m|M|f|c|C)$|^--(delete|move|force|copy)$/.test(a))) continue // listing
+      // Listing: no name given, or one that --list, --contains, --merged and the like take.
+      if ((sub === 'branch' || sub === 'tag') && !rest.some((a) => /^-[a-zA-Z]*[dDmMfcCuFs]/.test(a) || /^--(delete|move|force|copy|set-upstream-to|unset-upstream|edit-description|annotate|sign|message|file|create-reflog)\b/.test(a))
+        && (!rest.some((a) => !a.startsWith('-')) || rest.some((a) => /^(-l|--list|--contains|--no-contains|--merged|--no-merged|--points-at)(=|$)/.test(a) || (sub === 'tag' && /^-n\d*$/.test(a))))) continue
       if (sub === 'stash' && (rest[0] === 'list' || rest[0] === 'show')) continue
       if (sub === 'worktree' && rest[0] === 'list') continue
       return deny('git ' + sub + ' was refused.')
     }
-    if ((cmd === 'sed' || cmd === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === '--in-place')) { const files = args.filter((a) => !a.startsWith('-') && a !== '').slice(1); if (!files.length || files.some((f) => !okPath(f))) return deny(cmd + ' -i (an in-place edit) was refused.') }
+    if ((cmd === 'sed' || cmd === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === '--in-place')) { const files = args.filter((a) => !a.startsWith('-') && a !== '').slice(1); if (!files.length || files.some((f) => /[$`]/.test(f) || (at === null ? !isAbsolute(expand(f, home, env)) || !okPath(f) : !okAt(f, at)))) return deny(cmd + ' -i (an in-place edit) was refused.') }
   }
   return null
 }
 // T211 item 9: the git commit commands in a shell line, with the folder each runs in (cd, pushd and -C followed) and whether -a/--all is given.
+// add: what git add names before it in the same line, and the paths the commit names itself (pathspecs): not in the index yet when the gate looks. force: git add -f.
+const COMMIT_VALUE = /^(-[a-zA-Z]*[mFCct]|--(message|file|author|date|template|reuse-message|reedit-message|fixup|squash|cleanup|trailer|pathspec-from-file))$/
 export function commitCalls(text, cwd = '/', home = homedir(), env = {}) {
-  const out = []; let cur = cwd
+  const out = [], added = []; let cur = cwd, forced = false
+  const spec = (a) => (/[$`]/.test(a) ? ':/' : expand(a, home, env)) // one we can't read: everything
   for (const raw of withChecks(simpleCommands(String(text || '')))) {
     const w = stripWrappers(raw); if (!w.length) continue
     const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
@@ -798,6 +815,11 @@ export function commitCalls(text, cwd = '/', home = homedir(), env = {}) {
     if (cmd !== 'git') continue
     let i = 0, dir = cur
     while (i < args.length && args[i].startsWith('-')) { if (args[i] === '-C') { dir = dir === null && !isAbsolute(args[i + 1] || '') ? null : resolve(dir || '/', expand(args[i + 1] || '.', home, env)); i += 2; continue } i += /^-c$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1 }
+    if ((args[i] === 'add' || args[i] === 'stage') && dir !== null) {
+      const r = args.slice(i + 1), ps = r.filter((a, k) => !a.startsWith('-') && !/^--(chmod|pathspec-from-file)$/.test(r[k - 1] || '')); if (r.some((a) => a === '--force' || /^-[a-zA-Z]*f/.test(a))) forced = true
+      for (const p of ps.length ? ps.map(spec) : r.some((a) => /^(-A|-u|--all|--update|--pathspec-from-file.*)$/.test(a)) ? [':/'] : []) added.push({ dir, p })
+      continue
+    }
     if (args[i] !== 'commit' || dir === null) continue
     const rest = args.slice(i + 1)
     const files = []
@@ -809,7 +831,9 @@ export function commitCalls(text, cwd = '/', home = homedir(), env = {}) {
       else if (/^-[a-zA-Z]*F$/.test(a)) f = rest[++k]
       if (f && f !== '-' && !/[$`]/.test(f)) files.push(resolve(dir || '/', expand(f, home, env)))
     }
-    out.push({ files, dir, all: rest.some((a) => a === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a) && !/^-[a-zA-Z]*[mFC]a/.test(a)) })
+    const add = added.filter((x) => inside(x.dir, dir) || inside(dir, x.dir)).map((x) => (x.dir === dir || x.p.startsWith(':') ? x.p : resolve(x.dir, x.p)))
+    for (let k = 0, only = false; k < rest.length; k++) { const a = rest[k]; if (a === '--') only = true; else if (!only && COMMIT_VALUE.test(a)) k++; else if ((only || !a.startsWith('-')) && !redirectAt(raw, raw.length - rest.length + k) && !/^\d?<|^&/.test(a) && !((m) => m && !m[1])(k > 0 && redirectAt(raw, raw.length - rest.length + k - 1))) add.push(spec(a)) }
+    out.push({ files, dir, ...(add.length ? { add, ...(forced ? { force: true } : {}) } : {}), all: rest.some((a) => a === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a) && !/^-[a-zA-Z]*[mFC]a/.test(a)) })
   }
   return out
 }

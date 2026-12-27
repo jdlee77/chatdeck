@@ -103,6 +103,16 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Changed: the Coordination log draws its newest 200 lines and the Done column its newest 40 cards, with a button for the rest.
 - Fixed: a member waiting at a permission prompt was told that its turn had ended without a report.
 - Fixed: the time you took to answer questions counted withdrawn questions, and time that has not passed yet.
+- Fixed: **the task gate missed commands** on a new line, after a pipe or `&`, or in `$( )`: they ran without a task when the line began with a team command, and `git switch` in a shared folder was not refused there.
+- Fixed: a write to the installed Chatdeck through a variable, or moving something out of it, was not refused. Neither was `>.claude/settings.json` written without a space.
+- Fixed: a commit in Chatdeck's repository is checked against the release denylist for what the same command adds (`git add x && git commit`), new files too.
+- Fixed: harmless commands were refused or asked about: reading Claude Code's settings with `2>/dev/null`, `rm -rf build 2> /dev/null`, `git branch --contains` and `git tag -l` in a read-only task, `ps -eo etime`, `declare -x NAME=1`, `curl -o /dev/null` and `get_link`-like tools for audit teams, `grep` on the selftest and one pytest file for the lead.
+- Fixed: `curl -sXDELETE` and `curl --output=file` were not seen by the audit rule, nor `sort -oX`, `uniq a b`, `tree -o`, `git log --output` and `git reflog expire` by auto-approve, which took them for reading.
+- Fixed: files with accents in their names were missed or counted twice in evidence, installs and code history; on Windows the code history stored other names than Git's, and paths in PowerShell commands lost their backslashes.
+- Fixed: a check was called stale after a commit when `core.autocrlf` is on and the file has Windows line ends.
+- Fixed: `status.showUntrackedFiles=no` hid new files from snapshots, and `diff.context=0` made restoring one fail.
+- Fixed: a task whose commit is the repository's first was never seen as installed.
+- Fixed: a long chat lost its title in the sidebar. `run-tests.mjs` could lose the last lines of a failing test.
 
 ## 0.1.24 (2026-12-19)
 

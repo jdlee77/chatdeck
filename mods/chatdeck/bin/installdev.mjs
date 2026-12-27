@@ -25,7 +25,7 @@ export function checkMod(dir, env = process.env) {
 
 /** Files under mods/ and layouts/ (T168: Herdr reads <home>/layouts/<name>.json) the branch changed since base: [{ status: 'A'|'M'|'D', path }]. */
 export function changedFiles(repo, base, branch) {
-  const r = git(repo, ['diff', '--name-status', '--no-renames', base, branch, '--', 'mods', 'layouts'])
+  const r = git(repo, ['-c', 'core.quotePath=false', 'diff', '--name-status', '--no-renames', base, branch, '--', 'mods', 'layouts'])
   if (r.code) throw new Error('git diff failed: ' + r.err)
   return r.out.split('\n').filter(Boolean).map((l) => { const [s, ...p] = l.split('\t'); return { status: s[0], path: p.join('\t') } })
 }
@@ -56,7 +56,7 @@ export function classify(repo, base, branch, home, files = changedFiles(repo, ba
 /** T227: files an older install left behind: under a mod or layouts folder the branch has, installed, not in the branch's tree, not in `files`,
  *  and byte-for-byte a version git once tracked at that path (so a generated or hand-made file is never touched). kind 'stale', deleted like removed. */
 export function staleFiles(repo, branch, home, files = []) {
-  const tree = git(repo, ['ls-tree', '-r', '--name-only', branch, '--', 'mods', 'layouts']).out.split('\n').filter(Boolean)
+  const tree = git(repo, ['-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', branch, '--', 'mods', 'layouts']).out.split('\n').filter(Boolean)
   const inTree = new Set(tree), listed = new Set(files.map((f) => f.path))
   const roots = [...new Set(tree.map((p) => p.startsWith('mods/') ? p.split('/').slice(0, 2).join('/') : 'layouts'))]
   const out = []
