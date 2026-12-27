@@ -7,6 +7,7 @@ A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations re
 - **Chat:** finished turns fold into one-line summaries, and compactions show as a single line you can open.
 - **Night Shift:** a team works on one project while you're away and leaves you a briefing. You choose what to keep.
 - **Reports:** what Claude used per week and project, whether Night Shift was worth it, and a budget per project.
+- **Phone page:** see from your phone what is working, what needs you and the Morning Briefings. View only, behind a PIN.
 - **Copy:** a button on every code block, reply and tool step, and one for the terminal's text.
 - **Status bar:** model, context and usage limits.
 - **Coordination:** teams of agents (a lead plus workers), with a "While you were away" digest. Members work from a shared task board, the lead collects questions only you can answer, and a watchdog keeps the team moving through idle stretches and usage limits.
@@ -143,6 +144,17 @@ Do this once before your first Night Shift. When the monitor is off the team kee
 | Linux (GNOME) | **Settings > Power**: Screen Blank | The same page: Automatic Suspend off for Plugged In |
 
 In a virtual machine, keep the computer that runs it awake as well. On a laptop, keep the charger in and the lid open. Let the screen turn off by itself: the power button can put the whole computer to sleep. **Keep the computer awake…** in the Night Shift form shows the same for your system, reads what it is set to now, and opens the settings. The form warns you when the computer would go to sleep.
+
+## Phone page
+
+A page for your own phone with the status of your spaces and teams, the Night Shift and the last 12 Morning Briefings. It is off until you choose a PIN under **Phone page** in the sidebar, and it needs [Tailscale](https://tailscale.com/download) on both devices. [How to switch it on](docs/GETTING-STARTED.md#look-in-from-your-phone).
+
+- **It only shows.** The page has no buttons that change anything, and the web server behind it can only read.
+- **Who gets in:** the server listens on this computer only. Tailscale Serve passes it on to your own network, and only the account that set it up is let in, with the PIN. Chatdeck never uses Funnel, which would make it public.
+- **What it leaves out:** messages, code, paths and conversation titles. The briefings are the exception: they are shown whole.
+- **It ends with Chatdeck:** when Herdr closes, sharing stops within a minute, also after a crash.
+
+The PIN protects the page, not the computer: a program running under your account can read the same records without it. The details are in [the spec](specs/phone-page.md).
 
 ## Copying code and text
 

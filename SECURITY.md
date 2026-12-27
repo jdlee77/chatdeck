@@ -2,6 +2,8 @@
 
 Chatdeck runs on your machine inside Herdr. It runs `node` and `hc`, reads Claude Code's logs in `~/.claude/projects`, and keeps its own state in `~/.config/herdr-app/chatdeck-data`. Its only network request is the optional Jev call, made only when `TYPESAFE_API_KEY` is set.
 
+The phone page is off until you switch it on. It then runs a read-only web server on 127.0.0.1, which Tailscale Serve shares with your own Tailscale account, behind a PIN. See `specs/phone-page.md`.
+
 ## Reporting a problem
 
 Please don't open a public issue for a security problem. Report it privately through GitHub: the **Security** tab → **Report a vulnerability**.

@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process'
 import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { stubUi } from './lib-stubui.mjs'
 import { createHash } from 'node:crypto'
-import { readStatus, portUse, freePort, addressOf, hostsOf } from '../mods/chatdeck/bin/phoneshare.mjs'
+import { readStatus, sharedNow, portUse, freePort, addressOf, hostsOf } from '../mods/chatdeck/bin/phoneshare.mjs'
 import { stopFor, FILES } from '../mods/chatdeck/bin/phonerun.mjs'
 import { desk } from '../mods/chatdeck/bin/phonedesk.mjs'
 import { qr } from '../mods/chatdeck/bin/qr.mjs'
@@ -127,6 +127,10 @@ await t('what Tailscale says about itself, and that only a person\'s computer wi
   assert.deepEqual(readStatus({ json: j }), { state: 'ready', name: 'my-pc.tail1.ts.net', owner: 'me@example.invalid' })
   assert.equal(readStatus({ missing: true, json: null }).state, 'missing'); assert.equal(st(null), 'stopped'); assert.equal(st({ BackendState: 'Stopped' }), 'stopped'); assert.equal(st({ BackendState: 'NeedsLogin' }), 'login')
   assert.equal(st({ ...j, Self: { ...j.Self, Tags: ['tag:x'] } }), 'tagged'); assert.equal(st({ ...j, User: {} }), 'tagged'); assert.equal(st({ ...j, CertDomains: null }), 'https')
+})
+await t('Tailscale is asked as a command, so a Mac doesn\'t open its window', () => {
+  const d = mkdtempSync(join(tmpdir(), 'phonets-')), f = join(d, 'ts.mjs'); writeFileSync(f, '#!' + process.execPath + '\nconsole.log(JSON.stringify({ cli: process.env.TAILSCALE_BE_CLI }))', { mode: 0o755 })
+  assert.deepEqual(sharedNow({ ...process.env, CHATDECK_TAILSCALE: f }), { cli: '1' }); rmSync(d, { recursive: true, force: true })
 })
 await t('it takes a place nobody uses, and never one that is public', () => {
   const mine = { TCP: { 443: { HTTPS: true } } }, inFront = { Foreground: { a: { TCP: { 443: { HTTPS: true } } } } }, open = { TCP: {}, AllowFunnel: { 'my-pc.tail1.ts.net:443': true } }

@@ -8,8 +8,10 @@ import { stopTree } from './nightstate.mjs'
 const PLACES = { win32: ['C:\\Program Files\\Tailscale\\tailscale.exe'], darwin: ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/local/bin/tailscale'] }
 /** Herdr may have started before Tailscale was installed, so its usual place is looked at first. */
 const tailscale = (env = process.env) => env.CHATDECK_TAILSCALE || (PLACES[process.platform] || []).find((f) => existsSync(f)) || 'tailscale'
+/** On a Mac the app and the command are one program, which opens the app's window unless it is told this. */
+const asCommand = (env = process.env) => ({ ...env, TAILSCALE_BE_CLI: '1' })
 const PORTS = [443, 8443, 10000] // the ones that need no other settings
-const ask = (args, env) => { const r = spawnSync(tailscale(env), args, { encoding: 'utf8', timeout: 10000, windowsHide: true, env }); let json = null; try { json = JSON.parse(r.stdout) } catch {} return { missing: r.error?.code === 'ENOENT', json } }
+const ask = (args, env) => { const r = spawnSync(tailscale(env), args, { encoding: 'utf8', timeout: 10000, windowsHide: true, env: asCommand(env) }); let json = null; try { json = JSON.parse(r.stdout) } catch {} return { missing: r.error?.code === 'ENOENT', json } }
 
 /** { state: 'missing' | 'stopped' | 'login' | 'tagged' | 'https' | 'ready', name, owner }. PURE. */
 export function readStatus({ missing, json: s }) {
@@ -43,7 +45,7 @@ export function share({ from, port, env = process.env, ended }) {
 }
 /** The keeper: a program of its own, so it is still there when the page's program is killed. Its input closes then, and that ends the sharing. */
 function hold(port, from) {
-  const c = spawn(tailscale(), ['serve', '--yes', '--https=' + port, 'http://127.0.0.1:' + from], { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'], detached: process.platform !== 'win32' })
+  const c = spawn(tailscale(), ['serve', '--yes', '--https=' + port, 'http://127.0.0.1:' + from], { env: asCommand(), windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'], detached: process.platform !== 'win32' })
   const done = () => { stopTree(c); process.exit(0) }; process.stdin.on('end', done).on('error', done).resume()
   c.on('error', (e) => { console.log(e.message); process.exit(1) }); c.on('exit', () => process.exit(1))
 }

@@ -13,7 +13,7 @@ Follow only the path for your own system. Each one is complete, and they all end
 
 To see which chip a Mac has, open the Apple menu and choose **About This Mac**. Herdr has no ready-made app for Macs with an Intel chip.
 
-Already set up? Go to [your first five minutes](#your-first-five-minutes), [skills](#add-skills), [Night Shift](#let-a-team-work-while-youre-away), [updating](#updating), [help](#if-something-isnt-right) or [removing it](#going-back-or-removing-it).
+Already set up? Go to [your first five minutes](#your-first-five-minutes), [skills](#add-skills), [Night Shift](#let-a-team-work-while-youre-away), [the phone page](#look-in-from-your-phone), [updating](#updating), [help](#if-something-isnt-right) or [removing it](#going-back-or-removing-it).
 
 ## What you're installing
 
@@ -317,7 +317,7 @@ These are two different things. When the **monitor** is off, the team keeps work
 
 1. Click **Night Shift** in the sidebar. Choose the project, a **profile** and the end time, and check the commands the team may run. Under **Leave alone**, name anything it mustn't touch.
 2. Press **Start**, and stay until the first tasks appear. The shift stops after using the share of your weekly allowance its profile allows (15% to begin with). If it can't read your usage, the window says so, and only the end time and **Stop** end it.
-3. Leave the computer plugged in, awake ([the settings](#keep-the-computer-awake-but-let-the-monitor-turn-off)), and open if it's a laptop. You can close Herdr. **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
+3. Leave the computer plugged in, awake ([the settings](#keep-the-computer-awake-but-let-the-monitor-turn-off)), and open if it's a laptop. You can close Herdr, unless you want to follow the shift [on your phone](#look-in-from-your-phone). **Stop** in the Night Shift window ends the shift early and still gives you a briefing.
 
 A **profile** is a named set of choices: how many workers, the longest time, how much of your weekly and 5-hour limits it may use, whether it may read the internet, and notes for every shift. **Overnight** is for a whole night, **After reset** for a few hours, **Light** for one hour with one worker. Press **Profiles** in the Night Shift window to change, copy or add one. Choices you made for a project before there were profiles are kept as a profile with the project's name.
 
@@ -361,6 +361,31 @@ The **Morning Briefing** opens by itself. It says what was done, what needs your
 After you keep a night, the briefing shows one command that takes all of it out again.
 
 The [README](../README.md#night-shift) says more about what the team can and can't do.
+
+## Look in from your phone
+
+The **phone page** shows what is working, what needs you, how the Night Shift is going, and your last 12 Morning Briefings. It only shows: nothing can be started, stopped or answered there. It is off until you switch it on.
+
+Your phone reaches it through [Tailscale](https://tailscale.com/download), a separate app that makes a private network of your own devices. The page isn't on the internet.
+
+### Switch it on
+
+1. **On the computer:** install Tailscale and sign in.
+2. **On your phone:** install Tailscale from the app store, sign in with the **same account**, and leave it connected.
+3. **In Chatdeck:** click **Phone page** near the bottom of the sidebar. If Tailscale still needs something, the window says what, usually with a button that takes you there.
+4. Choose a PIN of 6 digits and press **Switch on**. The first time, Tailscale may ask for your yes on its website; the window shows a button for that.
+5. When the window says **On**, point your phone's camera at the code, open the link and enter the PIN.
+6. **Keep it handy:** on an iPhone, tap **Share** and then **Add to Home Screen**. On Android, open the browser's menu and choose **Add to Home screen**.
+
+**About HTTPS:** the page needs it, and you switch it on once at Tailscale. This puts your computer's Tailscale name on a public list. Others still can't open the page, but if the name says something private, change it at Tailscale first.
+
+### Good to know
+
+- **Leave Herdr open** and the computer awake. A Night Shift carries on when you close Herdr, but the phone page stops within a minute.
+- The page asks for the PIN again after 15 minutes without a tap, and after 12 hours in any case. **Lock** does it right away.
+- After 5 wrong PINs it locks for 15 minutes. After 15 in a day it switches itself off; choose a new PIN on the computer to switch it on again.
+- **Change PIN** and **Switch off** are in the same window. Both sign every phone out. If you lose your phone, do one of them, and remove the phone at Tailscale.
+- It never shows your messages, code or the titles of conversations. A Morning Briefing is shown whole, so it can name files and commands.
 
 ## Updating
 
@@ -421,6 +446,10 @@ Herdr picks up the new version by itself.
 | There's no eye beside Night Shift | It's only there while a shift runs. |
 | A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
 | Ctrl+Shift+K and the other keys do nothing | The keys weren't added: open the command palette and choose **Set up Chatdeck**. |
+| The phone can't open the page | Look at **Phone page** in Chatdeck: it should say **On**. Then check that Tailscale is connected on the phone, with the same account. |
+| The phone says "This page is someone else's" | The phone is signed in to Tailscale with a different account than the computer. |
+| The phone page says Chatdeck isn't reporting | Herdr is closed or the computer is asleep. |
+| On Linux, **Phone page** says "Access denied" | Run `sudo tailscale set --operator=$USER` once. It lets your account use Tailscale without a password. |
 
 Still stuck? Start a conversation, describe what you see, and paste the output of `herdr-app status`.
 
@@ -465,6 +494,8 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Reset List:** small tasks written down before you run out of usage, for a shift to do later.
 - **Morning Briefing:** what a Night Shift tells you when it ends.
 - **Night View:** the dark screen that shows a Night Shift at work.
+- **Phone page:** a page on your phone that shows how things are going. It can't change anything.
+- **Tailscale:** a separate app that connects your own devices privately. Only the phone page needs it.
 - **Skill:** instructions that Claude uses when a task fits.
 - **Plugin:** a package of skills, sometimes with programs or connections.
 - **Terminal:** the text window underneath the chat. Anything the chat can't show is there.
