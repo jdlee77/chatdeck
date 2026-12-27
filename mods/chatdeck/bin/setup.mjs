@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Setting Chatdeck up from inside it (lib/setup.js draws the steps). Each change is one file, made only when its button is pressed,
 // after a copy of that file goes to chatdeck-data/backups/setup-<time>. A file that can't be read as JSON is never changed.
-//   node setup.mjs status             what is there: { node, claude, keys, bar, system }
+//   node setup.mjs status             what is there: { node, git, claude, keys, bar, system }
 //   node setup.mjs power              whether this computer sleeps while plugged in: { system, gnome, power }
 //   node setup.mjs connect [--replace] both of the next two; a status line you already have stays, unless --replace
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
@@ -94,7 +94,7 @@ export const power = (platform = process.platform, query = askPower) => (platfor
 
 export function status(p = paths()) {
   const k = readJson(p.keys), s = readJson(p.settings)
-  return { node: process.versions.node, claude: version('claude'), system: process.platform, keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
+  return { node: process.versions.node, git: version('git'), claude: version('claude'), system: process.platform, keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
 }
 export const powerStatus = () => ({ system: process.platform, gnome: isGnome(), power: powerNow() })
 export function addKeys(p = paths()) {

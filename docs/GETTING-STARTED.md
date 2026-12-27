@@ -213,8 +213,8 @@ In Herdr, press **Ctrl+Shift+L** until you see Chatdeck: a sidebar with **Dashbo
 
 The setup opens by itself. It is one screen, written for the system you're on:
 
-1. **If something is missing,** it shows the command to install it, with a **Copy** button. Otherwise it says **Ready**.
-2. **Press Start.** This adds Chatdeck's keys and status bar to your settings, and keeps a copy of each file it changes. Then you pick a project folder, and your first conversation opens.
+1. **Check the list.** Node.js, Git, Claude Code, Chatdeck's keys and the status bar each have a ✓ when they're there and an ✕ when they aren't. Under a missing program is the command to install it, with a **Copy** button, or the page to get it from. Then close Herdr and open it again.
+2. **Press Start.** This adds the keys and the status bar for you, and keeps a copy of each file it changes. Then you pick a project folder, and your first conversation opens.
 
 If you already have a status line in Claude Code, yours stays unless you choose **Replace it**.
 

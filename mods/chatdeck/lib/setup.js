@@ -1,5 +1,5 @@
 // The quick start (part "setup"): one screen, written for the system Chatdeck runs on (bin/systems.mjs), with links to the guide for the others.
-// It shows only what is missing; Start connects the keys and the status bar and opens a first conversation. Everything else (Night Shift, Skills,
+// It lists what Chatdeck needs, each with a check mark or a cross and how to get it; Start connects the keys and the status bar and opens a first conversation. Everything else (Night Shift, Skills,
 // Reports) explains itself when it is opened. bin/setup.mjs makes the changes. It opens by itself once, when something is missing; a row at
 // the bottom of the sidebar stays until that is done ("setupLeft"). It is in the palette too.
 import { View, div } from "gpui-kit";
@@ -9,7 +9,7 @@ import { BIN, S, setS, btn, mono } from "./common.js";
 import { SYSTEMS, systemOf, installLine, guideFor } from "../bin/systems.mjs";
 
 let openId = null; // one at a time: opening it again replaces it
-export const openSetup = () => { if (openId != null) closeOverlay(openId); openId = openOverlay({ mod: "chatdeck", props: { part: "setup" }, kind: "popup", at: "top", offset: 40, width: 540, height: 420 }); };
+export const openSetup = () => { if (openId != null) closeOverlay(openId); openId = openOverlay({ mod: "chatdeck", props: { part: "setup" }, kind: "popup", at: "top", offset: 40, width: 540, height: 520 }); };
 export const askSetup = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/setup.mjs", ...args], { timeout: 60000 })).stdout); } catch { return null; } };
 
 // What still needs doing, from setup.mjs status (null: node didn't run). A status line of your own is a choice, not something open.
@@ -19,7 +19,18 @@ export const need = {
   check: (s) => !s || !s.claude || oldNode(s),
   connect: (s) => Boolean(s && (keysOpen(s) || s.keys?.error || ["none", "error"].includes(s.bar))),
 };
-const isOpen = (s) => need.check(s) || need.connect(s);
+const isOpen = (s) => need.check(s) || need.connect(s) || !s.git;
+/** The list in the window: [{ id, name, ok, optional, note, get: the page it can also come from }]. ok null: not known without Node.js. PURE. */
+export function checklist(s) {
+  const none = "Checked once Node.js is there.", keys = s?.keys;
+  return [
+    { id: "node", name: "Node.js", ok: Boolean(s) && !oldNode(s), note: !s ? "Not found." : oldNode(s) ? s.node + " is too old. Chatdeck needs 18 or newer." : "Installed (" + s.node + ").", get: "nodejs.org" },
+    { id: "git", name: "Git", ok: s ? Boolean(s.git) : null, note: !s ? none : s.git ? "Installed" + (s.git === true ? "." : " (" + s.git + ").") : "Not found. Night Shift and updates need it.", get: "git-scm.com" },
+    { id: "claude", name: "Claude Code", ok: s ? Boolean(s.claude) : null, note: !s ? none : s.claude ? "Installed" + (s.claude === true ? "." : " (" + s.claude + ").") : "Not found.", get: "code.claude.com" },
+    { id: "keys", name: "Keys", ok: s ? !keysOpen(s) && !keys?.error : null, note: !s ? none : keys?.error ? "keys.json " + keys.error + "." : keysOpen(s) ? "Not added yet. Start adds them." : "Added." },
+    { id: "bar", name: "Status bar", ok: s ? s.bar === "on" || (s.bar === "other" ? null : false) : null, note: !s ? none : s.bar === "on" ? "Connected." : s.bar === "other" ? "You have your own, and it stays." : s.bar === "error" ? "Claude Code's settings.json " + s.error + "." : "Not connected yet. Start connects it." },
+  ];
+}
 // Once per computer, and only when something is open. Seen is written first, so closing it is an answer.
 export async function offerSetup() {
   if (checking() || S("setupSeen", false)) return;
@@ -79,20 +90,19 @@ export class Setup extends View {
     const missing = !this.busy && need.check(s);
     let main = null;
     if (this.busy) body.child(text(s === undefined ? "Looking at what's installed…" : "Working…"));
-    else if (missing) {
-      if (!s) body.child(mark(t, false, "Node.js", "Not found.")).child(get("node", "nodejs.org"));
-      else if (oldNode(s)) body.child(mark(t, false, "Node.js", s.node + " is too old. Chatdeck needs 18 or newer.")).child(get("node", "nodejs.org"));
-      if (s && !s.claude) body.child(mark(t, false, "Claude Code", "Not found.")).child(get("claude", "code.claude.com"));
-      body.child(text("Then close Herdr and open it again."));
-      main = btn(t, "su-again", "Check again", (_e, cx) => this.again(cx), "primary");
-    } else {
-      body.child(mark(t, true, "Ready", "Everything Chatdeck needs is installed."));
-      if (need.connect(s) && !this.tried) body.child(text("Start adds Chatdeck's keys and status bar to your settings and keeps a copy of each file it changes. " + (spaces().length ? "Then it opens Claude Code in the space you're in." : "Then you pick a project folder, and Claude Code opens in it.")));
-      else body.child(text(spaces().length ? "Start opens Claude Code in the space you're in." : "Press Start and pick a project folder. Claude Code opens in it."));
-      if (s.bar === "other") body.child(text("You already have a status line in Claude Code, and it stays. To see usage limits at the bottom of Chatdeck, replace it:")).child(code(s.command)).child(h_flex().child(btn(t, "su-replace", "Replace it", (_e, cx) => { cx.spawn(async (cx) => { const done = this.change(["bar", "--replace"]); cx.notify(); await done; cx.notify(); }); })));
-      body.child(text("If the chat stays empty, choose Terminal at the top right: Claude Code may be asking whether you trust the folder."))
-        .child(text("Night Shift, Skills and Reports are in the sidebar for when you want them."));
-      main = btn(t, "su-start", this.tried ? "Start anyway" : "Start", (_e, cx) => this.start(cx), "primary");
+    else {
+      const rows = checklist(s);
+      for (const r of rows) { body.child(mark(t, r.ok === true, r.name, r.note, r.ok === null)); if (r.ok === false && r.get) body.child(get(r.id, r.get)); }
+      if (rows.some((r) => r.ok === false && r.get)) body.child(text("After installing, close Herdr and open it again."));
+      if (missing) main = btn(t, "su-again", "Check again", (_e, cx) => this.again(cx), "primary");
+      else {
+        if (need.connect(s) && !this.tried) body.child(text("Start adds Chatdeck's keys and status bar to your settings and keeps a copy of each file it changes. " + (spaces().length ? "Then it opens Claude Code in the space you're in." : "Then you pick a project folder, and Claude Code opens in it.")));
+        else body.child(text(spaces().length ? "Start opens Claude Code in the space you're in." : "Press Start and pick a project folder. Claude Code opens in it."));
+        if (s.bar === "other") body.child(text("To see usage limits at the bottom of Chatdeck, replace your status line:")).child(code(s.command)).child(h_flex().child(btn(t, "su-replace", "Replace it", (_e, cx) => { cx.spawn(async (cx) => { const done = this.change(["bar", "--replace"]); cx.notify(); await done; cx.notify(); }); })));
+        body.child(text("If the chat stays empty, choose Terminal at the top right: Claude Code may be asking whether you trust the folder."))
+          .child(text("Night Shift, Skills and Reports are in the sidebar for when you want them."));
+        main = btn(t, "su-start", this.tried ? "Start anyway" : "Start", (_e, cx) => this.start(cx), "primary");
+      }
     }
     if (this.msg) body.child(text(this.msg));
     const link = (id) => div().id("su-guide-" + id).flex_none().text_size(12).text_color(t.accent).cursor_pointer().tooltip("Opens the guide for " + SYSTEMS[id].name + " in your browser.").on_click((_e, cx) => cx.open_url(guideFor(id))).child(SYSTEMS[id].name);

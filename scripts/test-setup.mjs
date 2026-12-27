@@ -9,7 +9,7 @@ import { stubUi } from './lib-stubui.mjs'
 import * as su from '../mods/chatdeck/bin/setup.mjs'
 const ui = await stubUi()
 import { systemOf, guideFor, SYSTEMS } from '../mods/chatdeck/bin/systems.mjs'
-const { Setup, need, offerSetup } = await ui.load('setup.js'), { Awake, powerRows, sleepWarning } = await ui.load('awake.js')
+const { Setup, need, offerSetup, checklist } = await ui.load('setup.js'), { Awake, powerRows, sleepWarning } = await ui.load('awake.js')
 let passed = 0
 const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const fresh = () => { const d = mkdtempSync(join(tmpdir(), 'chatdeck-setup-')); return { app: d, data: join(d, 'data'), keys: join(d, 'keys.json'), settings: join(d, 'claude', 'settings.json') } }
@@ -40,7 +40,7 @@ await t('the command on Windows and elsewhere', () => {
   assert.equal(su.barCommand('C:\\h\\herdr-app', 'win32'), 'node "C:/h/herdr-app/mods/chatdeck/bin/statusline.mjs"')
   assert.equal(su.barCommand('/h/herdr-app', 'darwin'), 'bash "/h/herdr-app/mods/chatdeck/bin/chatdeck-hook" statusline')
 })
-const ready = { node: '22.1', claude: '2.1', system: 'win32', keys: { missing: [], other: [] }, bar: 'on' }, keysMissing = { missing: ['a'], other: [] }
+const ready = { node: '22.1', git: '2.4', claude: '2.1', system: 'win32', keys: { missing: [], other: [] }, bar: 'on' }, keysMissing = { missing: ['a'], other: [] }
 await t('what is still open; a status line of your own is not', () => {
   assert.equal(need.check(null), true); assert.equal(need.check({ ...ready, node: '16.20' }), true); assert.equal(need.check({ ...ready, claude: null }), true); assert.equal(need.check(ready), false)
   for (const x of [{ keys: keysMissing }, { keys: { error: 'x' } }, { bar: 'none' }, { bar: 'error' }]) assert.equal(need.connect({ ...ready, ...x }), true); assert.equal(need.connect(ready), false); assert.equal(need.connect({ ...ready, bar: 'other' }), false)
@@ -66,10 +66,15 @@ await t('the detected system is taken: no question, its own words, and links to 
   assert.deepEqual(['macos', 'windows', 'linux', 'freebsd', undefined, 'darwin'].map(systemOf), ['darwin', 'win32', 'linux', 'linux', 'linux', 'darwin'])
   const guide = readFileSync(new URL('../docs/GETTING-STARTED.md', import.meta.url), 'utf8'); for (const id of Object.keys(SYSTEMS)) assert.ok(guide.split('\n').some((l) => l.startsWith('## ') && l.slice(3).toLowerCase().replace(/ /g, '-') === guideFor(id).split('#')[1]), id)
 })
-await t('only what is missing is shown, and Start waits for it', async () => {
-  host(); let s = look(view(null)); assert.match(s.text, /Node\.js[\s\S]*winget install OpenJS/); assert.ok(s.on('su-again') && !s.on('su-start') && !/Claude Code/.test(s.text))
-  s = look(view({ ...ready, node: '16.1' })); assert.match(s.text, /too old/); assert.ok(s.on('su-again')); s = look(view({ ...ready, claude: null })); assert.ok(!/Node\.js/.test(s.text) && s.on('su-again') && !s.on('su-start')); await s.press('su-copy-claude'); assert.deepEqual(calls, [['copied', 'irm https://claude.ai/install.ps1 | iex']])
-  s = look(view(ready)); assert.match(s.text, /Ready/); assert.ok(s.on('su-start') && !s.on('su-again') && !s.on('su-replace')); s = look(view({ ...ready, bar: 'other', command: 'mine' })); assert.match(s.text, /it stays[\s\S]*mine/); assert.ok(s.on('su-replace') && s.on('su-start'))
+await t('the list: a check mark for what is there, a cross for what is not, and neither for what isn\'t known', () => {
+  const marks = (s) => checklist(s).map((r) => (r.ok === true ? 'y' : r.ok === false ? 'x' : '-')).join(''); assert.deepEqual(checklist(ready).map((r) => r.name), ['Node.js', 'Git', 'Claude Code', 'Keys', 'Status bar'])
+  assert.equal(marks(ready), 'yyyyy'); assert.equal(marks(null), 'x----'); assert.equal(marks({ ...ready, node: '16.1' }), 'xyyyy'); assert.equal(marks({ ...ready, git: null, claude: null }), 'yxxyy'); assert.equal(marks({ ...ready, keys: keysMissing, bar: 'none' }), 'yyyxx'); assert.equal(marks({ ...ready, keys: { error: 'x' }, bar: 'error' }), 'yyyxx'); assert.equal(marks({ ...ready, bar: 'other' }), 'yyyy-')
+  host(); const s = look(view({ ...ready, git: null })); assert.match(s.text, /winget install Git\.Git/); assert.ok(s.on('su-start'), 'the chat works without Git')
+})
+await t('how to get what is missing is shown, and Start waits for what the chat needs', async () => {
+  host(); let s = look(view(null)); assert.match(s.text, /Node\.js[\s\S]*winget install OpenJS/); assert.ok(s.on('su-again') && !s.on('su-start') && !/claude\.ai/.test(s.text))
+  s = look(view({ ...ready, node: '16.1' })); assert.match(s.text, /too old/); assert.ok(s.on('su-again')); s = look(view({ ...ready, claude: null })); assert.ok(!/OpenJS/.test(s.text) && s.on('su-again') && !s.on('su-start')); await s.press('su-copy-claude'); assert.deepEqual(calls, [['copied', 'irm https://claude.ai/install.ps1 | iex']])
+  s = look(view(ready)); assert.match(s.text, /Installed \(22\.1\)/); assert.ok(!s.on('su-copy-git') && s.on('su-start') && !s.on('su-again') && !s.on('su-replace')); s = look(view({ ...ready, bar: 'other', command: 'mine' })); assert.match(s.text, /it stays[\s\S]*mine/); assert.ok(s.on('su-replace') && s.on('su-start'))
 })
 await t('Start connects, asks for a folder and opens the first conversation', async () => {
   host(); await look(view({ ...ready, keys: keysMissing, bar: 'none' })).press('su-start')
@@ -82,7 +87,7 @@ await t('what can\'t be connected is said once, and the next press starts anyway
   const v = view(bad); await look(v).press('su-start'); assert.ok(!calls.some((c) => c[0] === 'run')); assert.match(look(v).text, /Not done: keys\.json has a mistake[\s\S]*Start anyway/); await look(v).press('su-start'); assert.ok(calls.some((c) => c[1] === 'tab.new'))
 })
 await t('it opens by itself once, and only when something is open', async () => {
-  for (const [s, open] of [[ready, false], [{ ...ready, bar: 'other' }, false], [{ ...ready, bar: 'none' }, true]]) { host(); st = s; await offerSetup(); assert.equal(calls.some((c) => c[0] === 'open'), open); assert.equal(shared['chatdeck.setupLeft'], open); const n = calls.length; await offerSetup(); assert.equal(calls.length, n) }
+  for (const [s, open] of [[ready, false], [{ ...ready, bar: 'other' }, false], [{ ...ready, bar: 'none' }, true], [{ ...ready, git: null }, true]]) { host(); st = s; await offerSetup(); assert.equal(calls.some((c) => c[0] === 'open'), open); assert.equal(shared['chatdeck.setupLeft'], open); const n = calls.length; await offerSetup(); assert.equal(calls.length, n) }
 })
 const pc = (ac, dc) => 'GUID del plan: 381b4222 (Equilibrado)\r\n  Alias: SUB_SLEEP\r\n    M\u00ednimo: 0x00000000\r\n    M\u00e1ximo: 0xffffffff\r\n    Incremento: 0x00000001\r\n  CA actual: 0x' + ac.toString(16).padStart(8, '0') + '\r\n  CC actual: 0x' + dc.toString(16).padStart(8, '0') + '\r\n\r\n'
 await t('the power times: read in any language, plugged in, and only asked on Windows', () => {
