@@ -2,6 +2,7 @@
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
 Agreed 2026-12-27, with the four choices at the end as written. All five phases are built. Tried on Windows with a real phone; not on a Mac.
+The team map was agreed on the same day; it comes in three phases of its own, further down.
 
 ## What it shows
 
@@ -12,6 +13,10 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    plain step ("Running the tests"). A shift that ended stays for 12 hours. When one didn't start, the page says so, not why: the reason can name
    folders and commands.
 3. **Morning Briefings:** the last 12, newest first. Tap one to read all of it.
+
+4. **The team map:** tap a team and its map opens, laid out as in Coordination: the lead in the middle, workers and helpers around it, each with its name and a colour for
+   working, needs you, done or idle. A line is thicker where more messages went, with the number on it. Under the map each member is listed with the title of its
+   current task. **Back** returns.
 
 It refreshes every 10 seconds while open and says how old the information is.
 
@@ -64,7 +69,8 @@ No part is written twice, and each does one job:
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now, written only while the page is on. |
-| `phone/` | The page in the browser. Only draws, and always as text. |
+| `phone/` | The page in the browser; `phone/map.js` is the team map. Only draws, and always as text. |
+| `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
 | `bin/phonerun.mjs` | Runs that server with the real data while Chatdeck is open. |
@@ -91,6 +97,12 @@ Each is shown working before the next starts.
 4. **Tailscale and the window,** then a test on your own phone. Only you can do that one.
 5. **The guide** and the README.
 
+The team map, the same way:
+
+1. **Made-up teams,** on the computer (`node phone.mjs sample`). Built.
+2. **Real teams,** on your phone. Until then a real team can't be tapped.
+3. **A running Night Shift** as the same map.
+
 Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right
 account; the lockout holds after a restart; no request changes a file outside the page's own.
 
@@ -106,7 +118,7 @@ Notifications, buttons that do something, usage reports, several people, access 
 
 ## The four choices
 
-1. **Task titles are shown.** They come from the backlog, not from a conversation. Otherwise: "worker 1: running the tests" without a title.
+1. **Task titles are shown.** They come from the backlog, or for a team from its task board, not from a conversation. Otherwise: "worker 1: running the tests" without a title.
 2. **Space and team names are shown.** Otherwise: "Space 1", "Space 2".
 3. **Briefings are shown whole,** with the file names and commands in them. Otherwise: only the bottom line, what was done and what was parked.
 4. **PIN again after 15 minutes** without a tap.

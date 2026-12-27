@@ -1,6 +1,7 @@
 // The phone page in the browser. It only draws what /data gives it, always as text and never as HTML. Words and colours: bin/looks.mjs.
 import { DARK, STATUSES, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
 import { blocks, pieces } from '/brief.js'
+import { teamMap } from '/map.js'
 
 const page = document.getElementById('page'), EVERY = 10000, OLD = 30000
 for (const [k, v] of Object.entries(DARK)) document.documentElement.style.setProperty('--' + k, v)
@@ -16,9 +17,10 @@ const section = (title, ...kids) => el('section', null, el('h2', null, title), .
 const ago = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 5 ? 'just now' : s < 90 ? s + ' seconds ago' : s < 5400 ? Math.round(s / 60) + ' minutes ago' : Math.round(s / 3600) + ' hours ago' }
 
 // ---- the parts ----
-function group(x) {
+/** go: where a tap leads. */
+function group(x, go) {
   const some = STATUSES.filter((s) => x.counts[s] > 0)
-  return el('div.row', null, el('div.grow', null, x.name), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), x.counts[s] + ' ' + statusWord(s))) : el('span.quiet', null, 'no conversations')))
+  return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, x.name), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), x.counts[s] + ' ' + statusWord(s))) : el('span.quiet', null, 'no conversations')))
 }
 function meter(name, m, over) {
   const x = meterLook(m, over), fill = el('i'), track = el('div.track', null, fill), at = (p) => Math.max(0, Math.min(100, p)) + '%'
@@ -48,18 +50,28 @@ const drawBlock = (b) => (b.items ? el(b.k, null, b.items.map((x) => el('li', nu
 let data = null, got = 0, lost = false, brief = null, locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says
 const lockButton = () => el('button.lock', { type: 'button', onclick: lockUp }, 'Lock')
 const open = () => (/^#briefing-([\w-]+)$/.exec(location.hash) || [])[1] || null
+const openTeam = () => (/^#team-(.+)$/.exec(location.hash) || [])[1] || null
+const backTo = () => el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'), el('span.grow'), lockButton())
+/** How old what is shown is, when that needs saying. */
+const stale = (d, what) => { const age = Date.now() - (d.now.at ?? 0); return lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(Date.now() - got) + '.') : age > OLD && el('p.warn', null, d.now.at ? 'Chatdeck isn\'t reporting. ' + what + ' from ' + ago(age) + '.' : 'Chatdeck hasn\'t reported yet. Is it open on the computer?') }
 function main() {
   const d = data, age = Date.now() - (d.now.at ?? 0), empty = !d.now.spaces.length && !d.now.teams.length
   return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && el('p.quiet', null, 'Made-up data, to look at the page.'),
-    lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(Date.now() - got) + '.') : age > OLD && el('p.warn', null, d.now.at ? 'Chatdeck isn\'t reporting. Now and Teams are from ' + ago(age) + '.' : 'Chatdeck hasn\'t reported yet. Is it open on the computer?'),
-    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map(group))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map(group))),
+    stale(d, 'Now and Teams are'),
+    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map((x) => group(x)))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map((x) => group(x, x.members.length > 0 && 'team-' + x.id)))),
     section('Night Shift', shift(d.shift)), section('Morning Briefings', nights(d.nights))]
 }
 function briefing(id) {
-  const back = el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'), el('span.grow'), lockButton())
+  const back = backTo()
   if (brief?.id !== id) return [back, el('p.quiet', null, 'Opening…')]
   return [back, brief.text == null ? el('p.warn', null, 'This briefing can\'t be opened right now.') : el('article.brief', null, blocks(brief.text).map(drawBlock))]
+}
+/** A team: its map, and under it the same in words with what each works on. */
+function team(id) {
+  const d = data, x = d.now.teams.find((t) => t.id === id); if (!x) return [backTo(), el('p.quiet', null, 'This team isn\'t at work any more.')]
+  return [backTo(), el('h1', null, x.name), stale(d, 'This is'), teamMap(el, x, Math.round(page.clientWidth - 32)),
+    el('div.card', null, x.members.map((m) => worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null)))]
 }
 // The PIN box: the only thing on the page until the PIN is right.
 const SAID = { wrong: (x) => 'That isn\'t the PIN. ' + (x.left === 1 ? 'One try' : x.left + ' tries') + ' left before it locks.', wait: (x) => 'Too many wrong PINs. Try again in ' + left(Math.max(60000, x.ms)) + '.', off: () => 'The page is switched off. Switch it on again at the computer.', lost: () => 'Can\'t reach the computer.' }
@@ -81,10 +93,10 @@ async function leave() { try { await send('/lock', {}); leaving = false } catch 
 
 let place = null, ready = false
 function draw() {
-  const id = open(), here = locked ? 'pin' : id || '', moved = here !== place, has = Boolean(id) && brief?.id === id
+  const id = open(), tm = openTeam(), here = locked ? 'pin' : id || (tm ? 'team ' + tm : ''), moved = here !== place, has = Boolean(id) && brief?.id === id
   if ((locked || id) && !moved && has === ready) return // what is typed, or the place in a briefing, would be lost
   place = here; ready = has
-  if (locked) page.replaceChildren(...pinBox()); else if (id) page.replaceChildren(...briefing(id)); else if (data) page.replaceChildren(...main().filter(Boolean)); else page.replaceChildren(el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…'))
+  if (locked) page.replaceChildren(...pinBox()); else if (id) page.replaceChildren(...briefing(id)); else if (data) page.replaceChildren(...(tm ? team(tm) : main()).filter(Boolean)); else page.replaceChildren(el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…'))
   if (moved) scrollTo(0, 0)
 }
 const ask = async (path, more) => { const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...more }); if (r.status === 401) return null; if (!r.ok) throw new Error(String(r.status)); return r.json() }
@@ -105,6 +117,7 @@ async function showBriefing() {
 }
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (!locked && Date.now() - touched < idle) { tapped = true; touched = Date.now() } })
 addEventListener('hashchange', showBriefing)
+addEventListener('resize', () => { if (openTeam()) draw() }) // the phone was turned: the map is worked out for its width
 document.addEventListener('visibilitychange', () => { if (!document.hidden) look() })
 setInterval(() => { if (!document.hidden || Date.now() - touched >= idle) look() }, EVERY)
 look().then(showBriefing)

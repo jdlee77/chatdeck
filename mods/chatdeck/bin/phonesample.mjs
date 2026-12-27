@@ -7,6 +7,15 @@ function doc(project, name, end, tasks, closing) {
   return briefing({ project, name, start: end - 7 * H, end, why: 'the time was up', repo: '/made-up/' + project, commits: tasks.some((t) => t.state === 'done') ? [{}] : [], refused: [{ at: end, refused: 'git push origin main', why: 'Nothing is sent out.' }], worse: [], warnings: [],
     night: { branch: 'night-shift/' + name, tag: 'night-shift-start/' + name, main: 'main' }, standing: { tasks, closing, checks: { start: [{ ok: true }], end: [{ ok: true }] } } })
 }
+const who = (name, status, title = null, more = {}) => ({ name, role: name === 'lead' ? 'lead' : 'worker', life: 'worker', parent: name === 'lead' ? null : 'lead', status, title, address: '@never-shown', ...more })
+const tie = (a, b, n, more = {}) => ({ a, b, n, direct: 0, via: 0, recent: 0, ...more })
+/** Made-up teams for the map: one with a helper and two that write to each other, and a full one. */
+const teams = () => [
+  { id: 'checkout', name: 'Checkout redesign', members: [who('lead', 'working'), who('api', 'working', 'Refuse a card that has expired'), who('screens', 'blocked', 'Show the total above the pay button'), who('tests', 'idle'), who('icons', 'done', 'Draw the card icons', { role: 'helper', life: 'short', parent: 'screens' })],
+    ties: [tie('lead', 'api', 6, { recent: 2 }), tie('lead', 'screens', 3), tie('lead', 'tests', 1), tie('api', 'screens', 4, { direct: 4 })], log: [{ text: 'NEVER SHOWN: a message' }] },
+  { id: 'big', name: 'Everything at once', members: [who('lead', 'done'), ...['search', 'importer', 'a-rather-long-name', 'printing', 'sign-in', 'backup', 'languages', 'speed'].map((n, i) => who(n, ['working', 'done', 'working', 'idle'][i % 4], i % 4 === 3 ? null : 'Task ' + (i + 1) + ' of the big list, with a title that takes more than one line on a phone'))],
+    ties: [tie('lead', 'search', 14, { recent: 1 }), tie('lead', 'printing', 2), tie('importer', 'backup', 2, { via: 2 })] },
+].map((t) => ({ ...t, counts: t.members.reduce((x, m) => ({ ...x, [m.status]: x[m.status] + 1 }), c(0, 0, 0, 0)) }))
 export const SAMPLES = ['work', 'over', 'quiet']
 /** The same two questions as bin/phonedata.mjs. */
 export function sample(kind = 'work', now = Date.now()) {
@@ -22,6 +31,6 @@ export function sample(kind = 'work', now = Date.now()) {
     { id: 'n1', project: 'Bill splitter', name: '2026-12-27', done: 2, parked: 1, state: 'waiting', dir: '/never/shown', text: doc('Bill splitter', '2026-12-27', now - H, [...done, ask], { bottomLine: 'Two tasks are finished and tested. One waits for a choice of yours.', finished: [], lookAt: ['Try a bill for three people: 10.00 now gives 3.34, 3.33 and 3.33.'], suggestions: ['Answer the question about currencies.', 'Look at the night\'s work, then keep it or leave it.'] }) },
     { id: 'n2', project: 'Recipe box', name: '2026-12-26', done: 2, parked: 0, state: 'kept', text: doc('Recipe box', '2026-12-26', now - 25 * H, done, null) },
     { id: 'n3', project: 'Recipe box', name: '2026-12-24', done: 0, parked: 1, state: 'empty', text: doc('Recipe box', '2026-12-24', now - 73 * H, [ask], null) }]
-  const data = { made: true, now: { at: now, spaces, teams: quiet ? [] : [{ name: 'Checkout redesign', counts: c(0, 3, 0, 1), lead: '@t1' }] }, shift, nights: quiet ? [] : nights }
+  const data = { made: true, now: { at: now, spaces, teams: quiet ? [] : teams() }, shift, nights: quiet ? [] : nights }
   return { data: () => data, briefing: (id) => data.nights.find((n) => n.id === id) }
 }

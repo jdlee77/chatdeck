@@ -18,13 +18,14 @@ import { readStatus, movedTo, sharedNow, portUse, freePort, addressOf, hostsOf }
 import { stopFor, FILES } from '../mods/chatdeck/bin/phonerun.mjs'
 import { desk } from '../mods/chatdeck/bin/phonedesk.mjs'
 import { qr } from '../mods/chatdeck/bin/qr.mjs'
+import { placeTeam, tieTeam, countMessages, boxAt, hits } from '../mods/chatdeck/bin/teammap.mjs'
 import * as looks from '../mods/chatdeck/bin/looks.mjs'
 import { blocks, pieces } from '../mods/chatdeck/phone/brief.js'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const S = 'SECRET'
 // A secret in every place that isn't named in the spec, next to what is.
 const spy = (o) => ({ ...o, title: S, message: S, question: S, cwd: S, path: S, address: S })
-const all = { made: false, dir: S, now: spy({ at: 5, spaces: [spy({ name: 'Bill', counts: { working: 1, [S]: 3, idle: S }, conversations: [{ title: S }] })], teams: [spy({ name: 'Team', counts: { blocked: 1 } })] }),
+const all = { made: false, dir: S, now: spy({ at: 5, spaces: [spy({ name: 'Bill', counts: { working: 1, [S]: 3, idle: S }, conversations: [{ title: S }] })], teams: [spy({ id: 't', name: 'Team', counts: { blocked: 1 }, lead: S, log: [S], members: [{ ...spy({ name: 'api', role: 'worker', life: 'worker', parent: 'lead', status: 'working', model: S, task: S }), title: 'Round' }, { status: S }], ties: [spy({ a: 'lead', b: 'api', n: 2, recent: 1, last: S })] })] }),
   shift: spy({ dir: S, phase: 'work', end: 9, done: 1, working: 1, parked: 0, why: null, ticker: [{ title: S }], meters: { five: spy({ p: 4, up: 1, stop: 8 }), other: S }, lead: spy({ model: 'opus', busy: true, step: 'Testing' }), workers: [{ ...spy({}), name: 'worker 1', model: 'sonnet', state: 'working', title: 'Round', step: 'Reading', last: S }] }),
   nights: Array.from({ length: 14 }, (_, i) => spy({ id: 'n' + i, project: 'Bill', name: 'x', done: 1, parked: 0, state: 'kept', undo: S, repo: S, kept: [S], text: '# Briefing ' + i })) }
 await t('only what is named gets on the page', () => {
@@ -60,7 +61,7 @@ let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.cho
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
-  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/looks.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
+  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/map.js', '/looks.mjs', '/teammap.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
   assert.equal(JSON.parse((await ask('/briefing/n3')).body).text, '# Briefing 3')
 })
 await t('without the PIN there is only an empty page', async () => {
@@ -77,13 +78,28 @@ await t('anything else is refused, and an error says nothing', async () => {
   data = new Error('C:\\Users\\' + S); const r = await ask('/data'); assert.equal(r.code, 500); assert.ok(!r.body.includes(S)); data = all
 })
 await t('the server and the page have no way to change anything', () => {
-  const at = (f) => readFileSync(new URL('../mods/chatdeck/' + f, import.meta.url), 'utf8'); for (const f of ['bin/phone.mjs', 'bin/phoneview.mjs', 'bin/phonelock.mjs', 'bin/phonedata.mjs', 'bin/looks.mjs', 'bin/phonesample.mjs']) assert.ok(!/child_process|writeFile|appendFile|rmSync|unlink|from '\.\/(nightdesk|nightshift)|writeJson.*nightmorning|\b(keep|discard|bringBack|sweep|recover)\(/.test(at(f)), f)
+  const at = (f) => readFileSync(new URL('../mods/chatdeck/' + f, import.meta.url), 'utf8'); for (const f of ['bin/phone.mjs', 'bin/phoneview.mjs', 'bin/phonelock.mjs', 'bin/phonedata.mjs', 'bin/looks.mjs', 'bin/teammap.mjs', 'bin/phonesample.mjs']) assert.ok(!/child_process|writeFile|appendFile|rmSync|unlink|from '\.\/(nightdesk|nightshift)|writeJson.*nightmorning|\b(keep|discard|bringBack|sweep|recover)\(/.test(at(f)), f)
   for (const f of readdirSync(new URL('../mods/chatdeck/phone/', import.meta.url))) assert.ok(!/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|https?:|\bon\w+=|<style|style=/.test(at('phone/' + f)), f)
 })
 await t('a briefing is read as blocks, and HTML in it stays text', () => {
   for (const x of sample('work').data().nights) { const b = blocks(x.text); assert.equal(b[0].k, 'h1'); assert.ok(b.filter((y) => y.k === 'h2').length >= 6); assert.ok(!b.some((y) => y.k === 'p' && /^(#|\s*- |\d+\. |```)/.test(y.t)), JSON.stringify(b)) }
   const q = blocks(sample('work').data().nights[0].text).find((x) => x.k === 'ol'); assert.equal(q.items.length, 1); assert.equal(q.items[0].sub.length, 3)
   assert.deepEqual(pieces('a **b** `c*d*` *e* 2 * 3'), [{ t: 'a ', k: null }, { t: 'b', k: 'b' }, { t: ' ', k: null }, { t: 'c*d*', k: 'c' }, { t: ' ', k: null }, { t: 'e', k: 'i' }, { t: ' 2 * 3', k: null }]); assert.deepEqual(blocks('<img src=x onerror=alert(1)>'), [{ k: 'p', t: '<img src=x onerror=alert(1)>' }]); assert.deepEqual(blocks('```bash\na\n# b\n```\n'), [{ k: 'code', t: 'a\n# b' }]); assert.deepEqual(blocks(null), [])
+})
+await t('a team has its members and message counts, and nothing that was said', () => {
+  const x = pickNow(all.now).teams[0]; assert.deepEqual(x.members, [{ name: 'api', role: 'worker', life: 'worker', parent: 'lead', status: 'working', title: 'Round' }, { name: 'No name', role: null, life: null, parent: null, status: 'idle', title: null }]); assert.deepEqual(x.ties, [{ a: 'lead', b: 'api', n: 2, direct: 0, via: 0, recent: 1 }])
+  assert.deepEqual(pickNow({ teams: [{ name: 'Old' }] }).teams[0].members, []) // counts written by an older Chatdeck: no map
+})
+await t('on the narrowest phone nobody on the map is on top of another or off the edge', () => {
+  for (const x of sample('work').data().now.teams) for (const W of [288, 343, 398]) {
+    const ms = x.members.map((m) => ({ ...m, address: m.name })), w = Math.min(56, W * 0.14), at = placeTeam(ms, W, 450, { half: { w, h: 15 }, help: { w, h: 13 }, L: Math.min(84, W * 0.24) }), where = x.name + ' ' + W
+    const b = ms.map((m) => (m === at.lead ? boxAt(at.pos.get(m.name), at.L / 2, at.L / 2) : boxAt(at.pos.get(m.name), w, 15))); b.forEach((q, i) => { assert.ok(q.x >= 0 && q.x + q.w <= W && q.y >= 0 && q.y + q.h <= 450, where); b.slice(i + 1).forEach((r) => assert.ok(!hits(q, r, 0), where)) })
+    assert.deepEqual(tieTeam(ms, at, x.ties, new Map(), true).filter((l) => l.label).map((l) => l.label).sort(), x.ties.map((y) => String(y.n)).sort(), where)
+  }
+})
+await t('messages are counted per pair, without you and without talking to oneself', () => {
+  const e = (from, to, more) => ({ kind: 'msg', from, to, t: new Date(0).toISOString(), ...more }); const [a, b, ...none] = countMessages([e('lead', 'x'), e('x', 'lead', { t: new Date(9e5).toISOString() }), e('you', 'x'), e('x', 'x'), { ...e('x', 'y'), kind: 'note' }, e('x', 'y', { route: { choice: 'direct' } })], 1e6)
+  assert.deepEqual([a, b, none], [{ a: 'lead', b: 'x', n: 2, direct: 0, via: 0, recent: 1 }, { a: 'x', b: 'y', n: 1, direct: 1, via: 0, recent: 0 }, []])
 })
 await t('the words are said for every kind of made-up data', () => {
   for (const k of SAMPLES) { const v = pickShift(sample(k).data().shift); if (v.lead) { assert.ok(looks.shiftNumbers(v, Date.now()).every((x) => x.name && x.n != null)); assert.ok(v.workers.every((w) => looks.workerLook(w, false).word)) } else assert.equal(looks.noShift(v), 'No Night Shift is running.') }

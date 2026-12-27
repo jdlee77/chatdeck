@@ -6,8 +6,12 @@ const counts = (c) => Object.fromEntries(STATUSES.map((s) => [s, num(c?.[s]) ?? 
 const group = (x) => ({ name: text(x?.name) || 'No name', counts: counts(x?.counts) })
 const meter = (m) => (m ? { p: num(m.p) ?? 0, up: num(m.up), stop: num(m.stop) } : null)
 
-/** Spaces and teams: a name and how many conversations are in each state. No titles, questions or folders. */
-export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(group), teams: list(n?.teams).map(group) })
+/** A team's map: who is in it, who helps whom, how each is doing, the title of its task on the team's board, and how many messages went between two. Never what was said. */
+const member = (m) => ({ name: text(m?.name) || 'No name', role: text(m?.role), life: text(m?.life), parent: text(m?.parent), status: STATUSES.includes(m?.status) ? m.status : 'idle', title: text(m?.title) })
+const tie = (x) => ({ a: text(x?.a), b: text(x?.b), n: num(x?.n) ?? 0, direct: num(x?.direct) ?? 0, via: num(x?.via) ?? 0, recent: num(x?.recent) ?? 0 })
+const team = (x) => ({ ...group(x), id: text(x?.id), members: list(x?.members).map(member), ties: list(x?.ties).map(tie) })
+/** Spaces and teams: a name and how many conversations are in each state. No titles of conversations, questions or folders. */
+export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(group), teams: list(n?.teams).map(team) })
 /** v: what bin/nightview.mjs says about a shift. */
 export function pickShift(v) {
   if (!v) return null

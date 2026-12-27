@@ -7,7 +7,7 @@ import { resumableOf } from "./resumable.js";
 import { asShaped } from "../bin/qshape.mjs";
 import { closingOf } from "./keeps.js";
 import { openCopy } from "./copy.js";
-import { LINE, LEAD, followSize, onEllipse, boxAt, hits, clearSpot, lineWidth, line, count, leadNode, cardNode, pillNode } from "./map.js";
+import { LEAD, HELPER, VIA as PURPLE, followSize, placeTeam, countMessages, tieTeam, toneColor, line, count, leadNode, cardNode, pillNode } from "./map.js";
 import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
 import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
@@ -27,7 +27,6 @@ const field = (t, input) => h_flex().h(34).px(10).rounded(8).border(1).border_co
 import { Chat } from "./chat.js";
 import { statusBar, loadStatus } from "./status.js";
 
-const TEAL = "#5eead4", PURPLE = "#c4b5fd";
 
 // T220: a subtask's parent (its parent field, else the old "T9 part:" title), and every task's children, built in one pass (bin/subtasks.mjs has the same rule).
 const PART_RE = /^(T\d+) part:/i;
@@ -751,98 +750,29 @@ export class Coord extends View {
     return tm?.foreground?.cwd || tm?.cwd || sp?.folder || null;
   }
 
-  edgeCounts(ms) {
-    const by = new Map();
-    const key = (a, b) => [a, b].sort().join("|");
-    for (const e of this.log) {
-      if (e.kind !== "msg" && e.kind !== "reuse") continue;
-      if (e.from === "you" || e.to === "you") continue;
-      if (e.from === e.to) continue; // a member messaging itself is no line and no count (older logs have such entries)
-      const k = key(e.from, e.to);
-      const x = by.get(k) || { a: e.from, b: e.to, n: 0, direct: 0, via: 0, recent: 0 };
-      x.n++;
-      if (e.route?.choice === "direct" && e.from !== "lead" && e.to !== "lead") x.direct++;
-      if (e.route?.choice === "lead" || e.route?.choice === "unsure") x.via++;
-      if (Date.now() - Date.parse(e.t) < 5 * 60000) x.recent++;
-      by.set(k, x);
-    }
-    return [...by.values()];
-  }
-
   graph(t, ms) {
     // The panel's real size (small floors only): assuming more room than there is put nodes outside it.
     const W = Math.max(300, this.size.width), H = Math.max(150, this.size.height);
-    const cx0 = W / 2, cy0 = H / 2;
-    const lead = ms.find((m) => m.role === "lead");
-    const workers = ms.filter((m) => m.role !== "lead" && m.role !== "helper" && m.life !== "short" && (!lead || m.parent === lead.address || !ms.some((p) => p.address === m.parent && p.role !== "lead")));
-    const helpers = ms.filter((m) => !workers.includes(m) && m !== lead);
-    // Small panel: workers as pills, a smaller lead, and every node kept inside the panel.
-    const compact = W < 600 || H < 440;
-    const half = compact ? { w: 56, h: 15 } : { w: 80, h: 22 };
-    const L = compact ? 84 : 112;
-    // An ellipse that uses the panel's width and its height (not a circle sized by the smaller of the two).
-    const Rx = Math.max(L / 2 + half.w * 0.6, Math.min(W / 2 - half.w - 14, 300)), Ry = Math.max(L / 2 + half.h + 14, Math.min(H / 2 - half.h - 30, 280));
-    const R2x = Math.min(W / 2 - 68, Rx + 150), R2y = Math.min(H / 2 - 22, Ry + 90);
-    const clampP = ([x, y], hw = half.w, hh = half.h) => [Math.max(hw + 6, Math.min(W - hw - 6, x)), Math.max(hh + 6, Math.min(H - hh - 6, y))];
-    const boxOf = (m, p) => (m?.role === "lead" ? boxAt(p, L / 2, L / 2) : helpers.includes(m) ? boxAt(p, 66, 14) : boxAt(p, half.w, half.h + 2));
-    const pos = new Map();
-    if (lead) pos.set(lead.name, [cx0, cy0]);
-    workers.forEach((w, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, workers.length) + Math.PI / 4; pos.set(w.name, clampP(onEllipse(cx0, cy0, Rx, Ry, a))); });
-    helpers.forEach((h, i) => {
-      const parent = ms.find((m) => m.address === h.parent);
-      const pp = parent && pos.get(parent.name);
-      const a = pp ? Math.atan2(pp[1] - cy0, pp[0] - cx0) + (i % 2 ? 0.25 : -0.25) : (2 * Math.PI * i) / Math.max(1, helpers.length);
-      // Out past its parent; where that lands on another node (a small panel), the nearest clear spot around the ring.
-      const base = pp ? Math.atan2((pp[1] - cy0) / Ry, (pp[0] - cx0) / Rx) : a;
-      const taken = [...pos.entries()].map(([n, p]) => boxOf(ms.find((q) => q.name === n), p));
-      let spot = null;
-      for (const d of [i % 2 ? 0.25 : -0.25, i % 2 ? -0.25 : 0.25, 0.55, -0.55, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8, 2.4, -2.4, Math.PI]) {
-        const p = clampP(onEllipse(cx0, cy0, R2x, R2y, base + d), 66, 14);
-        if (!spot) spot = p;
-        if (!taken.some((b) => hits(boxAt(p, 66, 14), b, 6))) { spot = p; break; }
-      }
-      pos.set(h.name, spot);
-    });
-    // Where the nodes are, so a count is never drawn under one (or on another count).
-    const boxes = ms.map((m) => boxOf(m, pos.get(m.name) ?? [cx0, cy0]));
-    const counts = this.edgeCounts(ms);
+    const map = placeTeam(ms, W, H), { helpers, compact, L, pos } = map;
     const sel = selOf(this.teamId());
     const layers = [], chips = [];
-    // Lines: lead to every worker, worker to its helpers, then any pair that messaged directly.
-    const lines = [];
-    for (const w of workers) if (lead) lines.push({ a: lead.name, b: w.name });
-    for (const h of helpers) { const p = ms.find((m) => m.address === h.parent); if (p) lines.push({ a: p.name, b: h.name, helper: true }); }
     // T220: an open subtask links its parent's owner to the child's owner: that edge carries the child's id (and plan step), even with no messages yet.
     const btasks = this.board?.tasks || [], bById = new Map(btasks.map((x) => [x.id, x])), subOf = new Map(), kidsBy = childMap(btasks);
     for (const k of btasks) { const p = bById.get(parentId(k)); if (!p || !p.owner || !k.owner || p.owner === k.owner || k.status === "done" || !pos.has(p.owner) || !pos.has(k.owner)) continue;
       const key = p.owner + "|" + k.owner; subOf.set(key, [...(subOf.get(key) || []), k.id + (k.step ? " · step " + k.step : "")]); }
-    const subLabel = (a, b) => (subOf.get(a + "|" + b) || subOf.get(b + "|" + a) || []).join(", ");
-    for (const key of subOf.keys()) { const [a, b] = key.split("|"); if (!lines.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))) lines.push({ a, b, curve: true, sub: true }); }
-    for (const c of counts) if (!lines.some((l) => (l.a === c.a && l.b === c.b) || (l.a === c.b && l.b === c.a)) && pos.has(c.a) && pos.has(c.b)) lines.push({ a: c.a, b: c.b, curve: true });
     // Under a member's name: its task with subtasks and how many are accepted ("T9 · 2/3").
     const splitText = (name) => { const p = btasks.find((x) => x.owner === name && x.status !== "done" && (kidsBy.get(x.id) || []).length); if (!p) return ""; const ks = kidsBy.get(p.id); return p.id + " · " + ks.filter((k) => k.status === "done").length + "/" + ks.length; };
     const W2 = Math.round(W), H2 = Math.round(H);
-    for (const l of lines) {
-      const p1 = pos.get(l.a), p2 = pos.get(l.b);
-      if (!p1 || !p2) continue;
-      const c = counts.find((x) => (x.a === l.a && x.b === l.b) || (x.a === l.b && x.b === l.a));
-      const n = c?.n ?? 0;
-      const color = l.helper || l.sub ? "#4a4f57" : c?.via && !c?.direct && l.curve ? PURPLE : l.curve ? TEAL : c?.recent ? t.accent : LINE;
-      const bend = l.curve ? [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2 - 60] : null;
-      layers.push(line(W2, H2, p1, p2, { width: l.helper || l.sub ? 1 : lineWidth(n), color, dashed: Boolean(l.helper || l.sub || (l.curve && c?.via && !c?.direct)), bend }));
-      const sl = subLabel(l.a, l.b);
-      if (n > 0 || sl) {
-        const on = this.pair && this.pair.join() === [l.a, l.b].join();
-        const label = (n > 0 ? (c.direct && l.curve && !l.sub ? c.direct + " direct" : c.via && l.curve && !l.sub ? c.via + " via lead" : String(n)) : "") + (sl ? (n > 0 ? " · " : "") + sl : "");
-        const spot = clearSpot(p1, p2, bend, label, boxes);
-        boxes.push(spot);
-        chips.push(count(spot, label, { border: on ? t.accent : t.border, bg: t.background, color: l.curve && c && !l.sub ? (c.direct ? TEAL : PURPLE) : t.muted }).id("cnt-" + l.a + "-" + l.b).cursor_pointer()
-          .tooltip((sl ? "Subtask " + sl + " (" + l.b + " works it for " + l.a + ")\n" : "") + "Show the messages between " + l.a + " and " + l.b)
-          .on_click((_e, cx) => { this.pair = on ? null : [l.a, l.b]; setS(S("coordNarrow", false) ? "coordLogN" : "coordLog", true); cx.notify(); }));
-      }
+    for (const l of tieTeam(ms, map, countMessages(this.log), subOf)) {
+      layers.push(line(W2, H2, l.from, l.to, { width: l.width, color: toneColor(t, l.tone), dashed: l.dashed, bend: l.bend }));
+      if (!l.label) continue;
+      const on = this.pair && this.pair.join() === [l.a, l.b].join();
+      chips.push(count(l.spot, l.label, { border: on ? t.accent : t.border, bg: t.background, color: l.toneOfLabel ? toneColor(t, l.toneOfLabel) : t.muted }).id("cnt-" + l.a + "-" + l.b).cursor_pointer()
+        .tooltip((l.sub ? "Subtask " + l.sub + " (" + l.b + " works it for " + l.a + ")\n" : "") + "Show the messages between " + l.a + " and " + l.b)
+        .on_click((_e, cx) => { this.pair = on ? null : [l.a, l.b]; setS(S("coordNarrow", false) ? "coordLogN" : "coordLog", true); cx.notify(); }));
     }
     const node = (m) => {
-      const p = pos.get(m.name) ?? [cx0, cy0];
+      const p = pos.get(m.name) ?? [W / 2, H / 2];
       const on = sel === m.address, col = statusColor(t, m.status), look = { border: on ? t.accent : t.border, bg: on ? t.raised : t.background };
       if (m.role === "lead") return leadNode(p, L, { ...look, border: on ? t.accent : LEAD }).id("n-" + m.address).gap(2).cursor_pointer().on_click((_e, cx) => this.select(m.address, cx))
         .child(dot(col, 9)).child(div().text_size(compact ? 13 : 15).font_semibold().text_color(t.foreground).child("lead")).when(!compact, (e) => e.child(div().max_w(L - 24).truncate().font_family(mono).text_size(10.5).text_color(t.dim).child(m.model + " · " + m.effort))).child(div().text_size(11).text_color(col).child(this.statusText(m)))
@@ -851,7 +781,7 @@ export class Coord extends View {
         .tooltip(m.name + " · " + this.statusText(m) + (this.longRun(m) ? ": " + this.longRun(m).what : "") + " · " + m.model + " · " + m.effort + "\n" + this.memberTip(m)).on_click((_e, cx) => this.select(m.address, cx)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu = this.cardMenu === m.name ? null : m.name; cx.notify(); })
         .when(this.cardMenu === m.name, (e) => e.child(this.convertMenu(t, m, 32)))
         .child(dot(col, 8)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(m.name));
-      if (helpers.includes(m)) return pillNode(p, 60, 14, { border: "#4a4f57", bg: t.background }).id("n-" + m.address).h(28).border_dashed().cursor_pointer()
+      if (helpers.includes(m)) return pillNode(p, 60, 14, { border: HELPER, bg: t.background }).id("n-" + m.address).h(28).border_dashed().cursor_pointer()
         .tooltip(m.name + ": helper · " + m.model + " · " + m.effort).on_click((_e, cx) => this.select(m.address, cx)).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.cardMenu = this.cardMenu === m.name ? null : m.name; cx.notify(); })
         .when(this.cardMenu === m.name, (e) => e.child(this.convertMenu(t, m, 30)))
         .child(dot(col, 6)).child(div().text_size(11.5).text_color(t.muted).child(m.name)).child(div().text_size(11).text_color(t.dim).child(m.life === "short" ? "short-lived" : "long-lived"));
@@ -874,7 +804,7 @@ export class Coord extends View {
       // Counts are drawn last so a node never hides one, even where a small panel leaves them no clear spot.
       .children(layers).children(ms.map(node)).children(chips)
       // Under an idle member: who it is waiting on, as a label outside the circle (the circle only says "waiting").
-      .children(ms.filter((m) => this.waitingOn(m).length).map((m) => { const [x, y] = pos.get(m.name) ?? [cx0, cy0]; const w = this.waitingOn(m);
+      .children(ms.filter((m) => this.waitingOn(m).length).map((m) => { const [x, y] = pos.get(m.name) ?? [W / 2, H / 2]; const w = this.waitingOn(m);
         return h_flex().id("wait-" + m.address).absolute().left(Math.round(x - 160)).top(Math.round(y + L / 2 + 8)).w(320).justify_center()
           .child(h_flex().id("wait-p-" + m.address).max_w(320).h(22).px(10).gap(6).items_center().rounded_full().border(1).border_color(t.border).bg(t.surface)
             .tooltip((m.role === "lead" ? "The lead is waiting for answers or finished tasks from:\n" : m.name + " is waiting for answers from:\n") + this.waitingWhy(m))

@@ -58,7 +58,7 @@ await t('one to four workers fit, clear of each other and of the Lead, on small 
   }
 })
 await t('the map has one set of parts, used by Coordination and Night View', async () => {
-  const lib = new URL('../mods/chatdeck/lib/', import.meta.url); for (const f of readdirSync(lib)) if (f.endsWith('.js') && f !== 'map.js') assert.ok(!/PathBuilder/.test(readFileSync(new URL(f, lib), 'utf8')), f + ' draws lines of its own')
+  const lib = new URL('../mods/chatdeck/lib/', import.meta.url); for (const f of readdirSync(lib)) if (f.endsWith('.js') && f !== 'map.js') assert.ok(!/PathBuilder|Math\.(cos|sin|atan2)/.test(readFileSync(new URL(f, lib), 'utf8')), f + ' draws lines of its own')
   const { boxAt, clearSpot, hits } = await ui.load('map.js'), a = [0, 0], b = [400, 0], node = boxAt([200, 0], 40, 20); assert.equal(clearSpot(a, b, null, '3', []).x, 188); assert.ok(!hits(clearSpot(a, b, null, '3', [node]), node, 0)); assert.ok(clearSpot(a, b, null, '3', [boxAt([200, 0], 400, 40)]), 'a spot even when none is clear')
 })
 await t('the ticker goes round', () => { assert.equal(tick([], 0), null); assert.deepEqual([0, 6000, 12000].map((x) => tick(['a', 'b'], x)), ['a', 'b', 'a']) })
