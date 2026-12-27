@@ -13,17 +13,19 @@ repository. An agent that isn't sure treats the action as not allowed and parks 
 
 ## 1. What it builds on
 
-A Night Shift is a Chatdeck team with a shift around it. Already there: the lead and workers, a git worktree per
-worker, the task board, questions for the person, the watchdog, snapshots of unfinished work, recorded test runs
-(`team check`), and pausing and resuming around usage limits.
+The plan was to put a shift around a Chatdeck team. What was built has a lead and workers of its own instead: Claude
+Code without a window (`claude -p`), started by `bin/nightshift.mjs`, because the guard needs a say in how each agent
+starts and nobody is there to answer a terminal. So it does not use the task board, the watchdog, `team check` or the
+snapshots in `bin/wip.mjs`, and has its own, smaller versions of what it needs from them. Self-heal (`bin/heal.mjs`)
+also works unattended in a worktree with tests and without pushing; Night Shift shares no code with it either.
 
-New: the shift itself (settings, start, end, limits), the night guard, the night branch, choosing work, the two
-documents, and the morning review.
+From Chatdeck it uses the file names that can hold secrets (`bin/gaterules.mjs`), the usage limits
+(`bin/limits.mjs`), and in the window the shared parts and the team map (`lib/map.js`).
 
 **Checked against Herdr 0.1.21 and Claude Code 2.1.358 (2026-12-25, on Linux):**
 
 - Herdr has no scheduler or night mode of its own. It can start, message, wait for and stop terminals (`hc`), and mods
-  can add buttons and windows. So Night Shift is part of the Chatdeck mod, on top of its teams.
+  can add buttons and windows. So Night Shift is part of the Chatdeck mod.
 - A terminal started by another ends with it unless told otherwise (`--outlive-parent`), and every new terminal gets
   the person's whole login environment. So logins must be taken out in the command that starts the agent.
 - By default Claude Code **runs** a tool call when the hook that should check it crashes or is too slow. The night
