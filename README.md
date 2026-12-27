@@ -152,7 +152,7 @@ A page for your own phone with the status of your spaces and teams, the Night Sh
 - **It only shows.** The page has no buttons that change anything, and the web server behind it can only read.
 - **Who gets in:** the server listens on this computer only. Tailscale Serve passes it on to your own network, and only the account that set it up is let in, with the PIN. Chatdeck never uses Funnel, which would make it public.
 - **Teams:** tap one for its map: who is in it, how each is doing, the title of each one's task and how many messages went between them.
-- **What it leaves out:** messages, code, paths and conversation titles. The briefings are the exception: they are shown whole.
+- **What it leaves out:** messages, code, paths and conversation titles. The exceptions are the briefings and what a team asks you: they are shown as written.
 - **It ends with Chatdeck:** when Herdr closes, sharing stops within a minute, also after a crash.
 
 The PIN protects the page, not the computer: a program running under your account can read the same records without it. The details are in [the spec](specs/phone-page.md).

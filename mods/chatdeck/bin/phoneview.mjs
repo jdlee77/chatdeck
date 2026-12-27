@@ -22,8 +22,10 @@ export function shownTitle(task, tasks = []) {
 /** A team's map: who is in it, who helps whom, how each is doing, the title of its task on the team's board, and how many messages went between two. Never what was said. */
 const member = (m) => ({ name: text(m?.name) || 'No name', role: text(m?.role), life: text(m?.life), parent: text(m?.parent), status: STATUSES.includes(m?.status) ? m.status : 'idle', title: shownTitle(m) })
 const tie = (x) => ({ a: text(x?.a), b: text(x?.b), n: num(x?.n) ?? 0, direct: num(x?.direct) ?? 0, via: num(x?.via) ?? 0, recent: num(x?.recent) ?? 0 })
-const team = (x) => ({ ...group(x), id: text(x?.id), members: list(x?.members).map(member), ties: list(x?.ties).map(tie) })
-/** Spaces and teams: a name and how many conversations are in each state. No titles of conversations, questions or folders. */
+/** What a team asks the person: shown whole, so it can name code and files. Its Details stay on the computer. */
+const question = (q) => ({ id: text(q?.id), from: text(q?.from), at: num(q?.at), q: text(q?.q) || 'A question', why: text(q?.why), many: q?.many === true, more: q?.more === true, options: list(q?.options).map((o) => ({ name: text(o?.name) || '', note: text(o?.note), best: o?.best === true })) })
+const team = (x) => ({ ...group(x), id: text(x?.id), questions: list(x?.questions).map(question), members: list(x?.members).map(member), ties: list(x?.ties).map(tie) })
+/** Spaces and teams: a name and how many conversations are in each state. No titles of conversations and no folders. */
 export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(group), teams: list(n?.teams).map(team) })
 /** v: what bin/nightview.mjs says about a shift. */
 export function pickShift(v) {

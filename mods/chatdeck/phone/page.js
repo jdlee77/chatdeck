@@ -1,5 +1,5 @@
 // The phone page in the browser. It only draws what /data gives it, always as text and never as HTML. Words and colours: bin/looks.mjs.
-import { DARK, STATUSES, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
+import { DARK, STATUSES, some as many, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
 import { blocks, pieces } from '/brief.js'
 import { teamMap } from '/map.js'
 
@@ -20,7 +20,7 @@ const ago = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 5
 /** go: where a tap leads. */
 function group(x, go) {
   const some = STATUSES.filter((s) => x.counts[s] > 0)
-  return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, x.name), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), x.counts[s] + ' ' + statusWord(s))) : el('span.quiet', null, 'no conversations')))
+  return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, el('div', null, x.name), x.questions?.length > 0 && el('div', { color: DARK.blocked }, many(x.questions.length, 'question') + ' for you')), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), x.counts[s] + ' ' + statusWord(s))) : el('span.quiet', null, 'no conversations')))
 }
 function meter(name, m, over) {
   const x = meterLook(m, over), fill = el('i'), track = el('div.track', null, fill), at = (p) => Math.max(0, Math.min(100, p)) + '%'
@@ -67,10 +67,16 @@ function briefing(id) {
   if (brief?.id !== id) return [back, el('p.quiet', null, 'Opening…')]
   return [back, brief.text == null ? el('p.warn', null, 'This briefing can\'t be opened right now.') : el('article.brief', null, blocks(brief.text).map(drawBlock))]
 }
+/** What a team asks. It is answered on the computer. */
+const question = (q) => el('div.part', null, el('div.quiet', null, [q.from, q.at && ago(Date.now() - q.at)].filter(Boolean).join(', ')), el('div', null, el('b', null, q.q)), q.why && el('div.quiet', null, q.why),
+  q.options.length > 0 && el('div.quiet', null, q.many ? 'Pick any:' : 'Pick one:'), q.options.length > 0 && el('ul.choices', null, q.options.map((o) => el('li', null, o.name, o.best && el('span.best', null, 'Recommended'), o.note && el('div.quiet', null, o.note)))), q.more && el('div.quiet', null, 'There are more details on the computer.'))
 /** A team: its map, and under it the same in words with what each works on. */
 function team(id) {
   const d = data, x = d.now.teams.find((t) => t.id === id); if (!x) return [backTo(), el('p.quiet', null, 'This team isn\'t at work any more.')]
-  return [backTo(), el('h1', null, x.name), stale(d, 'This is'), teamMap(el, x, Math.round(page.clientWidth - 32)),
+  const asks = x.questions.length
+  return [backTo(), el('h1', null, x.name), stale(d, 'This is'),
+    asks > 0 && el('p.stopped', { role: 'status' }, (x.counts.working ? 'Waiting for you' : 'Stopped: waiting for you') + ' on ' + many(asks, 'question') + '. Answer on the computer.'),
+    teamMap(el, x, Math.round(page.clientWidth - 32)), asks > 0 && section('Questions for you', el('div.card', null, x.questions.map(question))), asks > 0 && el('h2', null, 'Team'),
     el('div.card', null, x.members.map((m) => worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null)))]
 }
 // The PIN box: the only thing on the page until the PIN is right.

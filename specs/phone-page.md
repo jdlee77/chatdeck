@@ -13,20 +13,22 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    plain step ("Running the tests"). A shift that ended stays for 12 hours. When one didn't start, the page says so, not why: the reason can name
    folders and commands.
 3. **Morning Briefings:** the last 12, newest first. Tap one to read all of it.
-
 4. **The team map:** tap a team and its map opens, laid out as in Coordination: the lead in the middle, workers and helpers around it, each with its name and a colour for
    working, needs you, done or idle. A line is thicker where more messages went, with the number on it. Under the map each member is listed with the title of its
    current task. **Back** returns.
    - Chatdeck itself makes some board tasks out of a message, and then the title is what was said. Those show "A message from you", "A message from lead" or "Part of: " and the
      larger task's title instead.
    - Code between backticks and names of files and folders are taken out of every task title, a Night Shift's too: "Fix a file". It goes by how a name looks, so an unusual one can slip through.
+5. **What a team asks you:** the question, why, and the choices, as on the card in Coordination, under the team's map. Someone who can't go on without your answer shows as
+   needs you, and the team says it is stopped when nobody works. Added on 2026-12-27 at your request; questions are shown as they were written, so they can name code and files.
+   A question's Details stay on the computer, and so does answering.
 
 It refreshes every 10 seconds while open and says how old the information is.
 
-**Never on it:** messages, replies, what an agent asks you, code, commands, file names, folder paths, and **conversation titles**, because Claude
+**Never on it:** messages, replies, what an ordinary conversation asks you, code, commands, file names, folder paths, and **conversation titles**, because Claude
 often makes those from what you typed. A conversation is only counted.
 
-**The one exception is the briefings.** They are shown whole, so they can name files, branches and refused commands, and contain questions the team
+**Two exceptions:** a team's open questions (above) and the briefings. A briefing is shown whole, so it can name files, branches and refused commands, and contain questions the team
 wrote for you.
 
 ## What it can't do
@@ -85,7 +87,7 @@ No part is written twice, and each does one job:
 - **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The words, sentences and colours for a shift are in one
   file, `bin/looks.mjs`, that the app and the page both read.
 - The current `state` and `view` jobs also tidy up after a shift that was cut off. The page must only read, so the reading is split from the tidying first.
-- Chatdeck writes the counts for **Now** and the team maps to one small file. Conversation titles and messages never enter it.
+- Chatdeck writes the counts for **Now**, the team maps and the open questions to one small file. Conversation titles and messages never enter it.
 - Briefings are written by an agent, so they are treated as untrusted text: shown as text, never run as part of the page. One is opened by its
   number in the list, never by a path.
 - No outside scripts, fonts or images; the page isn't stored by the browser. No new packages.

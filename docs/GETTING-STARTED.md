@@ -383,13 +383,15 @@ Your phone reaches it through [Tailscale](https://tailscale.com/download), a sep
 
 Tap a team under **Teams** to open its map: the lead in the middle, the workers and helpers around it. The dot says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. Under the map you can read what each one works on. **Back** returns to the page.
 
+When a team waits for you, the page says so and shows its questions with the choices. You answer them on the computer.
+
 ### Good to know
 
 - **Leave Herdr open** and the computer awake. A Night Shift carries on when you close Herdr, but the phone page stops within a minute.
 - The page asks for the PIN again after 15 minutes without a tap, and after 12 hours in any case. **Lock** does it right away.
 - After 5 wrong PINs it locks for 15 minutes. After 15 in a day it switches itself off; choose a new PIN on the computer to switch it on again.
 - **Change PIN** and **Switch off** are in the same window. Both sign every phone out. If you lose your phone, do one of them, and remove the phone at Tailscale.
-- It never shows your messages, code or the titles of conversations. It does show the titles of tasks. A Morning Briefing is shown whole, so it can name files and commands.
+- It never shows your messages, code or the titles of conversations. It does show the titles of tasks. A Morning Briefing and a team's questions are shown as written, so they can name files and commands.
 
 ## Updating
 

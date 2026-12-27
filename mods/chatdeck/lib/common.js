@@ -695,7 +695,8 @@ export async function listTeams() {
 }
 
 /** How many questions of a team wait for the person. */
-export async function openAsks(id) { const q = await readJson(DATA() + "/teams/" + id + "/questions.json"); return (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
+export const openAsks = async (id) => (await openQuestions(id)).length;
+export async function openQuestions(id) { const q = await readJson(DATA() + "/teams/" + id + "/questions.json"); return (Array.isArray(q) ? q : []).filter((x) => x?.status === "open"); }
 /** The live members of every team. */
 export const liveMembers = () => terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({
   team: x.labels.team, address: x.address, name: x.labels["chatdeck.name"] || x.name || x.address, role: x.labels.role || "worker", life: x.labels.life || "worker",
