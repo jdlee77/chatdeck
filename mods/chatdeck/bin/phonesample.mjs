@@ -1,4 +1,4 @@
-// Made-up data to look at the phone page with: "work", "over" (a shift that just ended) or "quiet" (nothing going on). It has the shape of the
+// Made-up data to look at the phone page with: "work", "over" (a shift that just ended), "quiet" (nothing going on) or "many" (twelve teams). It has the shape of the
 // real thing, things that must not be shown included, and it goes through the same picking (bin/phoneview.mjs).
 import { briefing } from './nightdocs.mjs'
 const H = 3600e3, c = (blocked, working, done, idle) => ({ blocked, working, done, idle })
@@ -16,8 +16,10 @@ const teams = () => [
     questions: [{ id: 'Q4', from: 'screens', at: Date.now() - 12 * 60000, q: 'Where should the total go?', why: 'The pay button moves down when the total is above it.', more: true, details: 'NEVER SHOWN: the details', options: [{ name: 'Above the button', note: 'Seen before paying', best: true }, { name: 'Below the button' }] }, { id: 'Q5', from: 'lead', at: Date.now() - 3 * 60000, q: 'Which cards do you want to accept?', many: true, options: [{ name: 'Visa', best: true }, { name: 'Mastercard', best: true }, { name: 'American Express', note: 'Costs more' }] }] },
   { id: 'big', name: 'Everything at once', members: [who('lead', 'done'), ...['search', 'importer', 'a-rather-long-name', 'printing', 'sign-in', 'backup', 'languages', 'speed'].map((n, i) => who(n, ['working', 'done', 'working', 'idle'][i % 4], i % 4 === 3 ? null : 'Task ' + (i + 1) + ' of the big list, with a title that takes more than one line on a phone'))],
     ties: [tie('lead', 'search', 14, { recent: 1 }), tie('lead', 'printing', 2), tie('importer', 'backup', 2, { via: 2 })] },
-].map((t) => ({ ...t, counts: t.members.reduce((x, m) => ({ ...x, [m.status]: x[m.status] + 1 }), c(0, 0, 0, 0)) }))
-export const SAMPLES = ['work', 'over', 'quiet']
+]
+const counted = (l) => l.map((t) => ({ ...t, counts: t.members.reduce((x, m) => ({ ...x, [m.status]: x[m.status] + 1 }), c(0, 0, 0, 0)) }))
+const more = () => Array.from({ length: 10 }, (_, i) => ({ id: 'more-' + i, name: ['Photo album', 'Garden plan', 'Invoices', 'Weather station', 'Running club', 'Choir', 'Bike repairs', 'Book list', 'House move', 'Chess clock'][i], members: [who('lead', i % 3 ? 'working' : 'idle'), ...Array.from({ length: 1 + (i % 5) }, (_, j) => who('worker-' + (j + 1), ['working', 'idle', 'done'][(i + j) % 3]))], ties: [tie('lead', 'worker-1', i)] }))
+export const SAMPLES = ['work', 'over', 'quiet', 'many']
 /** The same two questions as bin/phonedata.mjs. */
 export function sample(kind = 'work', now = Date.now()) {
   const quiet = kind === 'quiet', over = kind === 'over'
@@ -32,6 +34,6 @@ export function sample(kind = 'work', now = Date.now()) {
     { id: 'n1', project: 'Bill splitter', name: '2026-12-27', done: 2, parked: 1, state: 'waiting', dir: '/never/shown', text: doc('Bill splitter', '2026-12-27', now - H, [...done, ask], { bottomLine: 'Two tasks are finished and tested. One waits for a choice of yours.', finished: [], lookAt: ['Try a bill for three people: 10.00 now gives 3.34, 3.33 and 3.33.'], suggestions: ['Answer the question about currencies.', 'Look at the night\'s work, then keep it or leave it.'] }) },
     { id: 'n2', project: 'Recipe box', name: '2026-12-26', done: 2, parked: 0, state: 'kept', text: doc('Recipe box', '2026-12-26', now - 25 * H, done, null) },
     { id: 'n3', project: 'Recipe box', name: '2026-12-24', done: 0, parked: 1, state: 'empty', text: doc('Recipe box', '2026-12-24', now - 73 * H, [ask], null) }]
-  const data = { made: true, now: { at: now, spaces, teams: quiet ? [] : teams() }, shift, nights: quiet ? [] : nights }
+  const data = { made: true, now: { at: now, spaces, teams: counted(quiet ? [] : kind === 'many' ? [...teams(), ...more()] : teams()) }, shift, nights: quiet ? [] : nights }
   return { data: () => data, briefing: (id) => data.nights.find((n) => n.id === id) }
 }

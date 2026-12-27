@@ -12,7 +12,7 @@ import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
-const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/map.js': ['../phone/map.js', JS], '/home.js': ['../phone/home.js', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
+const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/home.js': ['../phone/home.js', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
 // Nothing from elsewhere, nothing kept by the browser, not inside another page.
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')

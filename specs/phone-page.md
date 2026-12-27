@@ -13,17 +13,17 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    plain step ("Running the tests"). A shift that ended stays for 12 hours. When one didn't start, the page says so, not why: the reason can name
    folders and commands.
 3. **Morning Briefings:** the last 12, newest first. Tap one to read all of it.
-4. **The team map:** tap a team and its map opens, laid out as in Coordination: the lead in the middle, workers and helpers around it, each with its name and a colour for
-   working, needs you, done or idle. A line is thicker where more messages went, with the number on it. Under the map each member is listed with the title of its
+4. **The universe,** which the page opens with: every team at work as its own cluster, and a running Night Shift as one. Tap one to fly to it: the lead in the middle, workers and helpers around it, each with its name and a colour for
+   working, needs you, done or idle. A line is thicker where more messages went, with the number on it. In the drawer each member is listed with the title of its
    current task. **Back** returns.
    - Chatdeck itself makes some board tasks out of a message, and then the title is what was said. Those show "A message from you", "A message from lead" or "Part of: " and the
      larger task's title instead.
    - Code between backticks and names of files and folders are taken out of every task title, a Night Shift's too: "Fix a file". It goes by how a name looks, so an unusual one can slip through.
-5. **What a team asks you:** the question, why, and the choices, as on the card in Coordination, under the team's map. Someone who can't go on without your answer shows as
+5. **What a team asks you:** the question, why, and the choices, as on the card in Coordination, in the drawer when the team is open. Someone who can't go on without your answer shows as
    needs you, and the team says it is stopped when nobody works. Added on 2026-12-27 at your request; questions are shown as they were written, so they can name code and files.
    A question's Details stay on the computer, and so does answering.
 
-**The main page** starts with **Needs you**: teams with questions, waiting conversations (only counted), a Night Shift that was cut off or didn't start, and briefings to review. Then Now, Teams,
+**The drawer** at the bottom of the screen is low, half or high: drag its handle or tap it. The handle says how many things need you. Inside it starts with **Needs you**: teams with questions, waiting conversations (only counted), a Night Shift that was cut off or didn't start, and briefings to review. Then Now, Teams,
 Night Shift and Morning Briefings, each opened and closed with a tap. A closed one says in one line how it is. The phone keeps which are open, by the names of the sections only.
 
 It refreshes every 10 seconds while open and says how old the information is.
@@ -77,7 +77,7 @@ No part is written twice, and each does one job:
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. |
-| `phone/` | The page in the browser; `phone/map.js` is the team map. Only draws, and always as text. `phone/home.js` works out what needs you and the lines of the closed sections. |
+| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
@@ -109,15 +109,15 @@ The team map, the same way:
 
 1. **Made-up teams,** on the computer (`node phone.mjs sample`). Built.
 2. **Real teams,** on your phone. Built; not yet seen on a real phone.
-3. **A running Night Shift** as the same map: now part of the universe, below.
+3. **A running Night Shift** as the same map: now part of the universe, below, which also took the place of the flat map on the phone.
 
 ## Next: agreed 2026-12-27
 
 Until a phase is built, what this spec says above holds: the page shows no conversation text and can't do anything. Each phase is shown working before the next starts.
 
 1. **A tidy main page.** Built; not yet seen on a real phone.
-2. **The universe:** one map with every running team as its own cluster, and a running Night Shift as one too. Drag to turn, pinch to zoom, tap a team to fly to it. Names face you; a team that needs you glows
-   red. First with made-up teams. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`.
+2. **The universe,** full screen, with the rest of the page in a drawer. Drag to turn, pinch to zoom, two fingers to move, tap a team to fly to it. **Center** brings the view back. Names face you; a team that
+   needs you glows red. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`. Built; seen with made-up teams, not yet on a real phone.
 3. **Read what agents say:** tap an agent for its conversation, or a line between two for the messages they sent each other.
 4. **Answer a team's questions,** the same way as on the computer, with a confirmation.
 

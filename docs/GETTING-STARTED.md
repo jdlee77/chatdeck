@@ -383,13 +383,15 @@ Your phone reaches it through [Tailscale](https://tailscale.com/download), a sep
 
 ### Find your way
 
-**Needs you** is always at the top: teams with questions, conversations that wait and a briefing to review. Tap a line with an arrow to go there. A waiting conversation has no arrow: you open that one on the computer.
+The page opens on a map of every team at work, a running Night Shift too. Drag with one finger to turn it, pinch to zoom, and move it with two fingers. **Center** brings everything back into view. A team with a red glow needs you.
+
+The rest is in the drawer at the bottom. Tap its handle, or drag it up. **Needs you** comes first: teams with questions, conversations that wait and a briefing to review. Tap a line with an arrow to go there. A waiting conversation has no arrow: you open that one on the computer.
 
 Below it, tap **Now**, **Teams**, **Night Shift** or **Morning Briefings** to open or close it. A closed one says in one line how it is, and your phone remembers which are open.
 
 ### See a team at work
 
-Open **Teams** and tap a team to see its map: the lead in the middle, the workers and helpers around it. The dot says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. Under the map you can read what each one works on. **Back** returns to the page.
+Tap a team on the map, or under **Teams**, to fly to it: the lead in the middle, the workers and helpers around it. The colour says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. In the drawer you can read what each one works on. **All** returns to every team.
 
 When a team waits for you, the page says so and shows its questions with the choices. You answer them on the computer.
 

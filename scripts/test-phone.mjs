@@ -18,7 +18,7 @@ import { readStatus, movedTo, sharedNow, portUse, freePort, addressOf, hostsOf }
 import { stopFor, FILES } from '../mods/chatdeck/bin/phonerun.mjs'
 import { desk } from '../mods/chatdeck/bin/phonedesk.mjs'
 import { qr } from '../mods/chatdeck/bin/qr.mjs'
-import { placeTeam, tieTeam, countMessages, boxAt, hits } from '../mods/chatdeck/bin/teammap.mjs'
+import { placeUniverse, countMessages } from '../mods/chatdeck/bin/teammap.mjs'
 import * as looks from '../mods/chatdeck/bin/looks.mjs'
 import { blocks, pieces } from '../mods/chatdeck/phone/brief.js'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
@@ -35,6 +35,7 @@ await t('only what is named gets on the page', () => {
 })
 // ---- the main page ----
 const home = await import('data:text/javascript,' + encodeURIComponent(readFileSync(new URL('../mods/chatdeck/phone/home.js', import.meta.url), 'utf8').replace("'/looks.mjs'", "'" + new URL('../mods/chatdeck/bin/looks.mjs', import.meta.url) + "'")))
+const space = await import('../mods/chatdeck/phone/space.js')
 const shown = (d) => ({ now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) })
 await t('what needs you comes first, and leads to where it is', () => {
   const need = (kind) => home.needs(shown(sample(kind).data()))
@@ -76,7 +77,7 @@ let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.cho
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
-  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/map.js', '/home.js', '/looks.mjs', '/teammap.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
+  for (const f of ['/', '/page.css', '/page.js', '/brief.js', '/universe.js', '/space.js', '/drawer.js', '/home.js', '/looks.mjs', '/teammap.mjs', '/data', '/briefing/n3']) { const r = await ask(f); assert.equal(r.code, 200, f); assert.match(r.head['content-security-policy'], /default-src 'none'/); assert.equal(r.head['cache-control'], 'no-store'); assert.ok(!r.body.includes(S), f) }
   assert.equal(JSON.parse((await ask('/briefing/n3')).body).text, '# Briefing 3')
 })
 await t('without the PIN there is only an empty page', async () => {
@@ -105,18 +106,27 @@ await t('a team has its members and message counts, and nothing that was said', 
   const x = pickNow(all.now).teams[0]; assert.deepEqual(x.members, [{ name: 'api', role: 'worker', life: 'worker', parent: 'lead', status: 'working', title: 'Round' }, { name: 'No name', role: null, life: null, parent: null, status: 'idle', title: null }]); assert.deepEqual(x.ties, [{ a: 'lead', b: 'api', n: 2, direct: 0, via: 0, recent: 1 }])
   assert.deepEqual(pickNow({ teams: [{ name: 'Old' }] }).teams[0].members, []) // counts written by an older Chatdeck: no map
 })
-await t('on the narrowest phone nobody on the map is on top of another or off the edge', () => {
-  for (const x of sample('work').data().now.teams) for (const W of [288, 343, 398]) {
-    const ms = x.members.map((m) => ({ ...m, address: m.name })), w = Math.min(56, W * 0.14), at = placeTeam(ms, W, 450, { half: { w, h: 15 }, help: { w, h: 13 }, L: Math.min(84, W * 0.24) }), where = x.name + ' ' + W
-    const b = ms.map((m) => (m === at.lead ? boxAt(at.pos.get(m.name), at.L / 2, at.L / 2) : boxAt(at.pos.get(m.name), w, 15))); b.forEach((q, i) => { assert.ok(q.x >= 0 && q.x + q.w <= W && q.y >= 0 && q.y + q.h <= 450, where); b.slice(i + 1).forEach((r) => assert.ok(!hits(q, r, 0), where)) })
-    assert.deepEqual(tieTeam(ms, at, x.ties, new Map(), true).filter((l) => l.label).map((l) => l.label).sort(), x.ties.map((y) => String(y.n)).sort(), where)
+await t('in the universe nobody is on top of another, and all of it fits on every phone', () => {
+  for (const kind of ['work', 'many']) {
+    const teams = home.clusters(shown(sample(kind).data())), all = placeUniverse(teams.map((x) => x.members)), far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])); assert.equal(teams.at(-1).name, 'Night Shift')
+    all.forEach((a, i) => { assert.equal(a.pos.size, teams[i].members.length); all.slice(i + 1).forEach((b) => assert.ok(far(a.at, b.at) > a.r + b.r, kind + ' ' + i)); const p = [...a.pos.values()]; p.forEach((q, k) => { assert.ok(far(q, a.at) < a.r); p.slice(k + 1).forEach((r) => assert.ok(far(q, r) > 28, kind + ' ' + teams[i].name)) }) })
+    for (const [w, h] of [[320, 380], [390, 660], [750, 220]]) { const view = { w, h, x: w / 2, y: h / 2 + 60 }, cam = space.fit(all, view); for (const a of all) { const p = space.project(a.at, cam, view); assert.ok(p.x - a.r * p.s >= 0 && p.x + a.r * p.s <= w && p.y - a.r * p.s >= 60 && p.y + a.r * p.s <= h + 60, [kind, w].join()) } }
   }
+  const [a, b] = [sample('work'), sample('many')].map((s) => placeUniverse(home.clusters(shown(s.data())).slice(0, 2).map((x) => x.members))); assert.deepEqual(a, b); assert.deepEqual(placeUniverse([]), [])
+})
+await t('the camera: a finger holds what it touches, and a flight ends where it should', () => {
+  const cam = { yaw: 0.7, pitch: 0.9, dist: 900, at: [10, 5, -20] }, view = { w: 390, h: 600, x: 195, y: 300 }, p = space.project(cam.at, cam, view), near = (x, y) => assert.ok(Math.abs(x - y) < 1e-6, x + ' ' + y); near(p.x, 195); near(p.y, 300)
+  const moved = space.project(cam.at, space.slide(cam, 30, -12), view); assert.ok(Math.abs(moved.x - 225) < 3 && Math.abs(moved.y - 288) < 3, JSON.stringify(moved))
+  const held = space.slide(cam, -80, -50).at, was = space.project(held, cam, view), is = space.project(held, space.closer(cam, 600, was.x - 195, was.y - 300), view); assert.ok(Math.hypot(is.x - was.x, is.y - was.y) < 8 && is.s > was.s, JSON.stringify([was, is]))
+  const to = { yaw: 6.5, pitch: 0.4, dist: 300, at: [0, 0, 0] }, end = space.between(cam, to, 1); near(Math.sin(end.yaw), Math.sin(6.5)); near(end.dist, 300); assert.equal(space.between(cam, to, 0).dist.toFixed(6), '900.000000'); assert.equal(space.project([0, 0, 0], { yaw: 0, pitch: 0, dist: 10, at: [0, 0, 0] }, view), null)
+})
+await t('a team in the universe says what it wants, and a shift that ended is not there', () => {
+  const at = (kind) => home.clusters(shown(sample(kind).data())).map((x) => [x.id, x.needs, x.line]); assert.deepEqual(at('work').slice(0, 2), [['team-checkout', true, '2 questions for you'], ['team-big', false, '4 working, 3 done']]); assert.equal(at('work')[2][0], 'shift'); assert.equal(at('over').length, 2); assert.deepEqual(at('quiet'), [])
 })
 await t('messages are counted per pair, without you and without talking to oneself', () => {
   const e = (from, to, more) => ({ kind: 'msg', from, to, t: new Date(0).toISOString(), ...more }); const [a, b, ...none] = countMessages([e('lead', 'x'), e('x', 'lead', { t: new Date(9e5).toISOString() }), e('you', 'x'), e('x', 'x'), { ...e('x', 'y'), kind: 'note' }, e('x', 'y', { route: { choice: 'direct' } })], 1e6)
   assert.deepEqual([a, b, none], [{ a: 'lead', b: 'x', n: 2, direct: 0, via: 0, recent: 1 }, { a: 'x', b: 'y', n: 1, direct: 1, via: 0, recent: 0 }, []])
 })
-await t('the drawing helper takes no room on the page', () => { const at = (f) => readFileSync(new URL('../mods/chatdeck/phone/' + f, import.meta.url), 'utf8'); assert.match(at('index.html'), /<svg id="pen">/); assert.match(at('page.css'), /#pen \{ display: none; \}/) })
 await t('the words are said for every kind of made-up data', () => {
   for (const k of SAMPLES) { const v = pickShift(sample(k).data().shift); if (v.lead) { assert.ok(looks.shiftNumbers(v, Date.now()).every((x) => x.name && x.n != null)); assert.ok(v.workers.every((w) => looks.workerLook(w, false).word)) } else assert.equal(looks.noShift(v), 'No Night Shift is running.') }
   for (const s of ['waiting', 'empty', 'kept', 'some', 'aside', 'undone']) assert.ok(looks.nightWord(s), s); assert.equal(looks.meterLook({ p: 76, up: 1, stop: 80 }).near, true); assert.equal(looks.meterLook(null).note, 'not known yet')
