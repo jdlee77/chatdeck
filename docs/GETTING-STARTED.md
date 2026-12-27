@@ -220,7 +220,7 @@ If you already have a status line in Claude Code, yours stays unless you choose 
 
 That's all you need. Skills, Reports, Night Shift and teams are in the sidebar for when you want them; the rest of this guide explains them.
 
-If you close the setup, **Set up Chatdeck** stays at the bottom of the sidebar until you're done. Later, open the command palette and type "set up".
+If you close the setup, **Set up Chatdeck** stays at the bottom of the sidebar until you're done. Later, click **Commands** at the bottom of the sidebar and type "set up".
 
 ## Your first five minutes
 
@@ -237,7 +237,7 @@ Useful keys:
 | What it does | Windows and Linux | Mac |
 | --- | --- | --- |
 | Next layout, until you see Chatdeck | Ctrl+Shift+L | Cmd+Shift+L |
-| Command palette | Ctrl+Shift+P | Cmd+Shift+P |
+| Commands: find anything by name (also in the sidebar) | Ctrl+Shift+P | Cmd+Shift+P |
 | Search all chats | Ctrl+Shift+K | Control+Shift+K |
 | Show or hide the sidebar | Ctrl+Shift+B | Control+Shift+B |
 | Chat, Split, Terminal | Ctrl+Alt+1, 2, 3 | Control+Option+1, 2, 3 |
@@ -439,13 +439,13 @@ Herdr picks up the new version by itself.
 | What you see | What to do |
 | --- | --- |
 | The installer says "skipped (already there)" | That part is already installed. To replace it with a newer one, use the commands under [Updating](#updating). |
-| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: open the command palette, choose **Set up Chatdeck**, then start a new conversation. |
+| The bar at the bottom stays empty | It fills in after the agent's first reply. If it's still empty, the status line isn't connected: click **Commands** in the sidebar, choose **Set up Chatdeck**, then start a new conversation. |
 | "No messages yet", but the agent is running | Look at **Terminal** view: it is probably waiting for an answer there. |
 | Dragging in the terminal doesn't select text | Hold **Shift** while you drag. The selection is copied when you let go. |
 | A Night Shift stopped in the middle of the night | The computer probably slept or restarted. See [Keep the computer awake](#keep-the-computer-awake-but-let-the-monitor-turn-off). |
 | There's no eye beside Night Shift | It's only there while a shift runs. |
 | A Night Shift won't start | The window says why in red. Often something in the project isn't ready yet, such as git. |
-| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: open the command palette and choose **Set up Chatdeck**. |
+| Ctrl+Shift+K and the other keys do nothing | The keys weren't added: click **Commands** in the sidebar and choose **Set up Chatdeck**. |
 | The phone can't open the page | Look at **Phone page** in Chatdeck: it should say **On**. Then check that Tailscale is connected on the phone, with the same account. |
 | The phone says "This page is someone else's" | The phone is signed in to Tailscale with a different account than the computer. |
 | The phone page says Chatdeck isn't reporting | Herdr is closed or the computer is asleep. |

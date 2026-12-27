@@ -4,7 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { spaces, terminals, theme, run, exec, checking, settings, openOverlay, readTextFile, writeTextFile, setAgentOrder, pickFolder } from "herdr";
 import { openDev } from "./dev.js";
-import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
+import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, shortcutOf, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
@@ -318,6 +318,7 @@ export class Rail extends View {
           .child(div().text_size(11).font_semibold().text_color(t.muted).child(s.name.slice(0, 3)))
           .child(h_flex().flex_wrap().justify_center().gap(3).max_w(30).children(all.filter((c) => c.space === s.id && vis.convo(c)).map((c) => dot(statusColor(t, c.status), 7)))))))
         .when(this.dev === true, (e) => e.child(div().flex_none().pt(8).child(iconBtn(t, "developer-strip", svg(ICON("terminal")).size(15).text_color(t.muted), "Developer", () => { if (this.dev === true) openDev(); }))))
+        .child(div().flex_none().pt(8).child(iconBtn(t, "commands-strip", svg(ICON("commands")).size(15).text_color(t.muted), "Commands", () => run("app.palette"))))
         .child(div().flex_none().py(8).child(iconBtn(t, "settings-strip", svg(ICON("settings")).size(15).text_color(t.muted), "Herdr settings", () => run("app.settings"))));
     }
 
@@ -371,6 +372,7 @@ export class Rail extends View {
       .child(footRow("report-row", "report", "Reports", () => openReport(), "What Claude used by week and project, and what came of it."))
       .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
       .child(footRow("phone-row", "phone", "Phone page", () => openPhone(), "See from your phone what is going on here. It only shows.", S("phoneOn", false) ? "On" : null))
+      .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
       .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 
     // The Dashboard (placement 0.2, specs/dashboard.md): first row, same height and padding as Coordination. Its badge is what the

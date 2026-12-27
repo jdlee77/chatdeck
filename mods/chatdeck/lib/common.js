@@ -1,7 +1,7 @@
 // Shared by every Chatdeck part: state, data loaders and small UI pieces.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
+import { keys, agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
 import { hide, show, wake } from "./hiding.js";
 import * as fs from "fs/promises";
 import { rawDialog, looksLikeDialog, parseDialog } from "../bin/dialog.mjs";
@@ -484,6 +484,8 @@ export function sendMessage(addr, text, opts = {}) {
     }
   })();
 }
+/** The key the person has for a command, as words ("Ctrl+Shift+P"), or null. */
+export const shortcutOf = (action) => { const k = (keys() ?? []).find((x) => x.section === "global" && x.action === action)?.keys; return k ? k.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("+") : null; };
 /** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
 export const runNode = (name, args, cwd) => hc(["run", "--bg", "--name", name, ...(cwd ? ["--cwd", cwd] : []), "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", ...args]);
 /** The frame around a text field. */

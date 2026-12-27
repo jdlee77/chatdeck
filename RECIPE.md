@@ -32,6 +32,7 @@ The window has no system title bar (`titlebar: none`, traffic lights at 14,12 on
         - **Ended conversations:** listed after the live ones with a hollow dot and their age. The first 5 show, then "Show N more", then "Archived (N)".
         - "No agents yet" when a space is empty, "Everything here is hidden" when all of it is.
       - **Hidden (N)**, last in the list and only when something is hidden: the hidden spaces (each unfolds to its conversations), teams and conversations. What needs you is shown in its normal place meanwhile.
+      - **Commands,** above Settings, opens Herdr's command palette and shows its key.
       - **Settings,** pinned at the bottom under a padded 1px separator (opens Herdr's settings). The folded strip shows a gear.
   - **Work column.**
     - **Top bar, 44px.**

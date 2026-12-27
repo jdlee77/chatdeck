@@ -76,6 +76,10 @@ await t('how to get what is missing is shown, and Start waits for what the chat 
   s = look(view({ ...ready, node: '16.1' })); assert.match(s.text, /too old/); assert.ok(s.on('su-again')); s = look(view({ ...ready, claude: null })); assert.ok(!/OpenJS/.test(s.text) && s.on('su-again') && !s.on('su-start')); await s.press('su-copy-claude'); assert.deepEqual(calls, [['copied', 'irm https://claude.ai/install.ps1 | iex']])
   s = look(view(ready)); assert.match(s.text, /Installed \(22\.1\)/); assert.ok(!s.on('su-copy-git') && s.on('su-start') && !s.on('su-again') && !s.on('su-replace')); s = look(view({ ...ready, bar: 'other', command: 'mine' })); assert.match(s.text, /it stays[\s\S]*mine/); assert.ok(s.on('su-replace') && s.on('su-start'))
 })
+await t('the key for a command is shown as the person has it', async () => {
+  const { shortcutOf } = await ui.load('common.js'), has = (keys) => { host({ keys: () => keys }); return shortcutOf('app.palette') }
+  assert.equal(has([{ section: 'x', keys: 'f1', action: 'app.palette' }, { section: 'global', keys: 'ctrl-shift-p', action: 'app.palette' }]), 'Ctrl+Shift+P'); assert.equal(has([{ section: 'global', keys: 'cmd-shift-p', action: 'app.palette' }]), 'Cmd+Shift+P'); assert.equal(has([]), null); assert.equal(has(undefined), null)
+})
 await t('Start connects, asks for a folder and opens the first conversation', async () => {
   host(); await look(view({ ...ready, keys: keysMissing, bar: 'none' })).press('su-start')
   assert.deepEqual(calls, [['connect'], ['status'], ['run', 'space.new', { folder: '/p' }], ['run', 'tab.new', { argv: ['claude'], focus: true }], ['close']]); assert.equal(shared['chatdeck.setupLeft'], false)
