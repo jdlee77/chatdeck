@@ -15,6 +15,15 @@ export const DATA = () => appHome().replace(/\\/g, "/") + "/chatdeck-data";
 export const CLAUDE = () => home().replace(/\\/g, "/") + "/.claude";
 export const mono = "JetBrains Mono";
 
+/** The command that opens a folder, or (reveal) shows a file in its folder: macOS, Windows, or a Linux desktop, whose file managers share no way to select the file. */
+export function openCommand(path, reveal = false, platform = window()?.platform) {
+  const p = String(path).replace(/\\/g, "/");
+  if (platform === "macos") return ["open", reveal ? ["-R", p] : [p]];
+  if (platform === "windows") { const w = p.replace(/\//g, "\\"); return ["explorer", [reveal ? "/select," + w : w]]; }
+  return ["xdg-open", [reveal ? p.replace(/\/[^/]*$/, "") || "/" : p]];
+}
+export const openPath = (path, reveal) => exec(...openCommand(path, reveal)).catch(() => {});
+
 // ---------- shared state (persisted, every part re-renders on change) ----------
 export const S = (k, d) => { const v = shared("chatdeck." + k); return v === undefined || v === null ? d : v; };
 export const setS = (k, v) => setShared("chatdeck." + k, v);

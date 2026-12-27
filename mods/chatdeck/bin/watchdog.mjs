@@ -97,18 +97,8 @@ function screenEnd(address) {
   return (r.stdout || '').split('\n').map((l) => l.replace(/[─━▔▁]+/g, '').trim()).filter(Boolean).slice(-6).join(' / ').slice(0, 300)
 }
 const bridgeOf = (address) => readJson(join(SESSIONS, address + '.json'), null)
-// The last thing the agent wrote: was it Claude Code's own error message for a usage limit?
-function stoppedOnLimit(address) {
-  const b = bridgeOf(address); if (!b || !b.transcript_path) return false
-  const lines = tail(b.transcript_path).split('\n').filter(Boolean)
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let e; try { e = JSON.parse(lines[i]) } catch { continue }
-    if (e.type !== 'assistant') continue
-    const text = JSON.stringify(e.message && e.message.content || '')
-    return Boolean(e.isApiErrorMessage || (e.message && e.message.model === '<synthetic>')) && /limit|429|rate.?limit|usage/i.test(text)
-  }
-  return false
-}
+// Claude Code's own messages for a usage limit, and what looks like one: a usage-policy refusal, or a conversation too long for the model.
+const LIMIT = /\b(?:hit|reached|exceeded?)\b[^.]{0,60}\blimit\b|\blimit (?:reached|exceeded)|\b(?:usage|5-hour|weekly|session) limit\b|\b429\b|rate.?limit/i, NOT_LIMIT = /usage policy|context (?:limit|window)|max_tokens|prompt is too long/i
 // The newest assistant record of a member's transcript: { error, limit, at, key, text } or null. An API error that is not a usage limit
 // (overloaded, 5xx, a dropped connection) ends the turn the same way, and the member sits idle until told to carry on (B5).
 function lastAssistant(address) {
@@ -118,8 +108,9 @@ function lastAssistant(address) {
     let e; try { e = JSON.parse(lines[i]) } catch { continue }
     if (e.type !== 'assistant') continue
     const text = JSON.stringify((e.message && e.message.content) || '')
-    const error = Boolean(e.isApiErrorMessage || (e.message && e.message.model === '<synthetic>'))
-    return { error, limit: error && /limit|429|rate.?limit|usage/i.test(text), at: e.timestamp ? Date.parse(e.timestamp) : 0, key: e.uuid || e.timestamp || String(i), text: text.slice(0, 160) }
+    // "No response requested." is written the same way, but nothing went wrong: there was nothing to answer.
+    const error = Boolean(e.isApiErrorMessage || (e.message && e.message.model === '<synthetic>' && !/No response requested/i.test(text)))
+    return { error, limit: error && LIMIT.test(text) && !NOT_LIMIT.test(text), at: e.timestamp ? Date.parse(e.timestamp) : 0, key: e.uuid || e.timestamp || String(i), id: e.uuid || e.timestamp || null, text: text.slice(0, 160) }
   }
   return null
 }
@@ -157,7 +148,7 @@ function runHeld(h, lead) {
 
 // The member's git head in its own folder (the wake ledger compares it before and after a turn).
 const headOf = (name) => { const cwd = workdirOf(id, name); const r = cwd ? spawnSync('git', ['-C', cwd, 'rev-parse', 'HEAD'], { encoding: 'utf8' }) : null; return r && r.status === 0 ? r.stdout.trim() : null }
-let startScanned = false   // B7: the look for interrupted tasks is made once when this watchdog starts
+const startScanned = new Set()   // B7: the look for interrupted tasks is made once per team when this watchdog starts
 function tick() {
   const S = readJson(stateFile, { members: {}, idleSince: null, idleNudged: false, limitStopped: {}, emptySince: null })
   const t = Date.now()
@@ -202,8 +193,8 @@ function tick() {
   S.interrupted = S.interrupted || {}
   const liveNames = new Set(ms.map((m) => m.name))
   for (const tid of Object.keys(S.interrupted)) if (liveNames.has(S.interrupted[tid].owner)) { if (!DRY) { try { clearInterrupted(id, tid) } catch {} } delete S.interrupted[tid] }
-  if (!startScanned) {
-    startScanned = true
+  if (!startScanned.has(id)) {
+    startScanned.add(id)
     const found = interruptedTasks(id, liveNames).filter((f) => !S.interrupted[f.task.id])
     const auto = arSetting().on
     const names = []
@@ -232,7 +223,7 @@ function tick() {
     else if (!(last && last.state === 'working')) {
       const name = S.resumeQueue[0], x = boardOf(id).tasks.find((y) => y.owner === name && y.status === 'doing')
       if (liveNames.has(name) || !resumable(x)) S.resumeQueue.shift()
-      else if (!spendResume(S, t, ar.cap)) say('team', 'auto_resume: the daily cap of ' + ar.cap + ' is used up; ' + S.resumeQueue.join(', ') + ' wait for tomorrow or team resume')
+      else if (!spendResume(S, t, ar.cap)) { const day = new Date(t).toISOString().slice(0, 10); if (S.capSaid !== day) { S.capSaid = day; say('team', 'auto_resume: the daily cap of ' + ar.cap + ' is used up; ' + S.resumeQueue.join(', ') + ' wait for tomorrow or team resume') } }
       else {
         S.resumeQueue.shift(); S.lastAutoResumed = name
         const r = spawnSync('node', [TEAM, 'resume', name, '--reason', 'interrupted by a restart', '--team', id], { encoding: 'utf8', env: { ...process.env, HC_TERMINAL_ID: '' } })
@@ -281,25 +272,34 @@ function tick() {
     if (due && !limitNear) runHeld(h, lead)
   }
   // 2. Members that stopped on a usage limit: carry on once it resets.
+  S.limitDone = S.limitDone || {}
   for (const m of ms) {
     if (m.state === 'working' || S.limitStopped[m.name]) continue
-    if (stoppedOnLimit(m.address)) {
-      S.limitStopped[m.name] = { at: new Date(t).toISOString(), until: (weekFull ? u.week.resetsAt : u.fiveHour && u.fiveHour.resetsAt) || null }
+    const la = lastAssistant(m.address)
+    if (la && la.limit && !(la.id && S.limitDone[m.name] === la.id)) { // a stop already dealt with stays the last thing in its transcript until it works again
+      S.limitStopped[m.name] = { key: la.id, at: new Date(t).toISOString(), until: (weekFull ? u.week.resetsAt : u.fiveHour && u.fiveHour.resetsAt) || null }
       if (!DRY) snapshotOf(m, 'stopped on a usage limit')   // B2: its uncommitted work is saved at once
     }
   }
   for (const [name, x] of Object.entries(S.limitStopped)) {
     const m = ms.find((y) => y.name === name)
     if (!m) { delete S.limitStopped[name]; continue }
+    // It has worked since (someone wrote to it, or the limit was raised): nothing to carry on with.
+    { const la = m.state === 'working' ? null : lastAssistant(m.address); if (la && !la.error && la.at > Date.parse(x.at)) { delete S.limitStopped[name]; continue } }
     const reset = x.until ? Date.parse(x.until) <= t : (u.known && u.fiveHour && u.fiveHour.pct < 90)
     // Not --if idle: a finished turn nobody has looked at shows "done", which --if idle refuses.
     if (reset && !limitNear && m.state !== 'working') {
       const doing = boardOf(id).tasks.filter((x) => x.owner === name && x.status === 'doing').sort(byRank)[0]
       // R6: with the team's auto_resume on, only a member with a Doing task and a checkpoint carries on by itself, within the day's cap; otherwise (off) everyone is told, as before.
       const ar = arSetting(), allowed = !ar.on || (resumable(doing) && (DRY || spendResume(S, t, ar.cap)))
-      if (!allowed) say(name, 'usage limit reset: not resumed by the watchdog (' + (resumable(doing) ? 'the daily cap of ' + ar.cap + ' is used up' : 'no Doing task with a checkpoint') + ')')
+      const why = resumable(doing) ? 'the daily cap of ' + ar.cap + ' is used up' : 'no Doing task with a checkpoint'
+      let settled = !DRY
+      if (!allowed && lead && m.role !== 'lead') tell('limit:' + name, 'lead', lead.address, '<team-message from="watchdog">' + name + ' stopped on a usage limit, which has reset. It was not told to carry on by itself (' + why + '). If it should: team send ' + name + ' "Carry on where you left off."</team-message>', null)
+      if (!allowed) say(name, 'usage limit reset: not resumed by the watchdog (' + why + ')')
       else if (send([m.address, carryOnText('Your usage limit has reset. Carry on where you left off.', doing)]).code === 0) { wakeNote(m.address, 'limit carry-on'); say(name, 'usage limit reset: told it to carry on' + (doing ? ' (' + doing.id + ')' : '')); if (ar.on && !DRY) say(name, 'resume by watchdog: limit reset (' + doing.id + '; ' + leftToday(S, t, ar.cap) + ' of ' + ar.cap + ' left today)') }
-      delete S.limitStopped[name]
+      else settled = false // not delivered: tried again
+      if (settled && x.key) S.limitDone[name] = x.key
+      if (settled || DRY) delete S.limitStopped[name]
     }
   }
 

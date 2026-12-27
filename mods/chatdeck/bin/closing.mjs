@@ -35,7 +35,7 @@ export function keepHolds(k, tasks, t = Date.now()) {
 /** ctx: { name, tasks, reqs (open requests), questions (open), keeps, cwd, refs: [commit ids that count as installed or merged], t }. Returns the reasons (empty: no hard keep). */
 export function hardKeeps(ctx) {
   const why = [], { name, tasks = [], reqs = [], questions = [], keeps = {}, cwd, refs = [], t = Date.now() } = ctx
-  const mine = tasks.filter((x) => x.owner === name && ['doing', 'review', 'blocked'].includes(x.status))
+  const mine = tasks.filter((x) => x.owner === name && ['todo', 'doing', 'review', 'blocked'].includes(x.status)) // one waiting in To do is its next work
   if (mine.length) why.push('has ' + mine.map((x) => x.id + ' in ' + x.status).join(', '))
   const k = keeps[name]; if (keepHolds(k, tasks, t)) why.push('kept by the lead' + (k.why ? ': ' + k.why : ''))
   const owes = reqs.filter((x) => x.to === name); if (owes.length) why.push('owes an answer to ' + owes.map((x) => x.id).join(', '))

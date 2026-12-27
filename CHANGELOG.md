@@ -26,6 +26,14 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a terminal of your own that belongs to no team counts as you, not as a member.
 - Fixed: the task gate accepts a quoted path to `team.mjs`, the way its own messages write the command.
 - Fixed: when a message sent through the lead couldn't be delivered for two hours, it was dropped without a word. Its sender is now told.
+- Fixed: **"Update now" works on macOS and Linux**, where it needed PowerShell, and an update that fails halfway puts the old files back. `install.ps1 -Update` puts a part back too when copying the new one fails.
+- Fixed: after a restart the watchdog looks for interrupted tasks in every team, not only the first.
+- Fixed: a usage-policy refusal or a conversation that is too long was taken for a usage limit, and "No response requested." for an error.
+- Fixed: a member that worked again before its usage limit reset is not told to carry on. One that isn't resumed by itself is logged once, not at every look, and the lead is told.
+- Fixed: idle members with a task waiting for them in To do are not closed.
+- Fixed: a caller that hung up in the middle of a request ended Chatdeck's helper.
+- Fixed: the Dashboard showed the watchdog in red when no team was running.
+- Fixed: "Reveal" in the Developer window works on Linux: it opens the folder.
 
 ## 0.1.24 (2026-12-19)
 
