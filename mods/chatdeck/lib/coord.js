@@ -300,11 +300,11 @@ export class Coord extends View {
     const nested = (x) => group && parentId(x) && onBoard.has(parentId(x));
     const tasks = all.filter((x) => !nested(x));
     const roots = all.filter((x) => !parentId(x));
-    const doneIds = new Set(tasks.filter((x) => x.status === "done").map((x) => x.id));
+    const doneIds = new Set(all.filter((x) => x.status === "done").map((x) => x.id));
     const byName = Object.fromEntries(ms.map((m) => [m.name, m]));
     const ago = (iso) => iso ? span((Date.now() - Date.parse(iso)) / 60000) : "";
     const meta = (x) => x.status === "todo" && x.not_before && Date.parse(x.not_before) > Date.now() ? unlockText(x.not_before)
-      : x.status === "todo" && x.after && !doneIds.has(x.after) ? "after " + x.after
+      : x.status === "todo" && x.after && onBoard.has(x.after) && !doneIds.has(x.after) ? "after " + x.after
       : x.status === "done" ? (x.result ? x.result : "done " + ago(x.updated) + " ago")
       : x.status === "blocked" ? ((x.history || []).filter((h) => /moved to blocked/.test(h.what)).pop()?.what.replace(/^moved to blocked:?\s*/, "") || "blocked " + ago(x.updated))
       : ago(x.updated);
@@ -728,8 +728,16 @@ export class Coord extends View {
     const text = this.msgIn.value().trim();
     if (!text) return;
     const id = this.teamId();
-    this.msgIn.set_value("");
-    cx.spawn(async (cx) => { await exec("node", [BIN() + "/team.mjs", "send", "lead", text, "--team", id]).catch(() => {}); this.load(cx); });
+    if (this.sending) return;
+    this.sending = true; this.sendErr = null; cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [BIN() + "/team.mjs", "send", "lead", text, "--team", id]).catch((e) => ({ code: 1, stderr: String(e) }));
+      this.sending = false;
+      // The text stays in the box until it is sent; what was typed meanwhile is kept too.
+      if (r.code === 0) { if (this.msgIn.value().trim() === text) this.msgIn.set_value(""); }
+      else this.sendErr = { team: id, text: "Not sent: " + (String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200) || "the lead could not be reached") + " Your text is still in the box." };
+      this.load(cx); cx.notify();
+    });
   }
 
   createTeam(cx) {
@@ -1094,9 +1102,10 @@ export class Coord extends View {
         .child(div().text_center().text_size(15).text_color(t.foreground).child("No teams yet"))
         .child(div().max_w(380).text_center().text_size(12.5).line_height(1.5).text_color(t.dim).child("A team is a lead session that plans the work and runs long-lived workers. You talk to the lead; the graph here shows who is messaging whom."))
         .when(!this.creating, (e) => e.child(div().pt(4).child(btn(t, "nt-empty", "New team", toggleForm, "primary")))))))
+      .when(Boolean(team) && !selM && !form && !addForm && Boolean(this.sendErr) && this.sendErr.team === this.teamId(), (e) => e.child(div().id("lead-send-err").pt(8).px(14).text_size(12).text_color(t.blocked).child(this.sendErr.text)))
       .when(Boolean(team) && !selM && !form && !addForm, (e) => e.child(h_flex().py(8).px(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).child(field(t, Input.new(this.msgIn))))
-        .child(btn(t, "lead-send", "Send", (_e, cx) => this.sendMsg(cx), "primary"))))
+        .child(btn(t, "lead-send", this.sending ? "Sending…" : "Send", (_e, cx) => this.sendMsg(cx), "primary"))))
       // The legend is the first thing to go in a short window: the graph needs the height more.
       .when(ms.length > 0 && !form && !addForm && (this.fullH ?? 900) >= 560, (e) => e.child(div().id("graph-hint").py(8).px(16).border_t(1).border_color(t.border).text_size(11).text_color(t.dim).truncate()
         .tooltip("Click a member for its chat · click a number for those messages · thicker = more messages · teal = direct · dashed purple = via lead")

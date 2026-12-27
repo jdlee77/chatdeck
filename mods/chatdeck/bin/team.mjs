@@ -99,7 +99,7 @@ import { homedir, loadavg, cpus, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { runningOf } from './running.mjs'
-import { gatherRound, parseItems, optionsOf, pickSection, parsePicks, roundSlug } from './round.mjs'
+import { gatherRound, parseItems, optionsOf, pickSection, parsePicks, inOwnWords, roundSlug } from './round.mjs'
 import { presetFor, usablePreset, loadRoles, rolesFile } from './roles.mjs'
 import { validateManifest, expand, expandRun, supportedHere } from './toolkit.mjs'
 import { developerOn, setDeveloper, configFile } from './devmode.mjs'
@@ -1955,10 +1955,10 @@ async function main() {
       }
     }
     if (q0 && q0.multi) {
-      const pk = parsePicks(text, q0.options || []); if (pk.error) fail(q0.id + ': ' + pk.error)
-      if (q0.status === 'answered' && q0.round) fail(q0.id + ' is already answered (' + q0.answer + '): its tasks exist. Add anything more with team task add.')
+      const pk = parsePicks(text, q0.options || []), own = Boolean(pk.error) && inOwnWords(text); if (pk.error && !own) fail(q0.id + ': ' + pk.error)
+      if (q0.status === 'answered' && q0.round && (q0.round.tasks || !own)) fail(q0.id + ' is already answered (' + q0.answer + '): its tasks exist. Add anything more with team task add.')
       if (q0.round) for (const n of pk.picks) { const it = (q0.round.items || []).find((x) => x.n === n); if (it) madeTasks.push(addTask(teamId, { title: it.title, brief: it.brief || ('Picked in ' + q0.id + ' (round: ' + q0.round.topic + '). Data and the numbered list: spec ' + q0.round.spec + '.'), spec: q0.round.spec, request: q0.round.request }, myName || 'you')) }
-      answerText = (pk.picks.length ? pk.picks.map((n) => (q0.options || [])[n - 1]).join('; ') : 'none') + (madeTasks.length ? ' → tasks ' + madeTasks.map((x) => x.id).join(', ') + ' (request ' + q0.round.request + ')' : '')
+      answerText = own ? text : (pk.picks.length ? pk.picks.map((n) => (q0.options || [])[n - 1]).join('; ') : 'none') + (madeTasks.length ? ' → tasks ' + madeTasks.map((x) => x.id).join(', ') + ' (request ' + q0.round.request + ')' : '')
     }
     const q = updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(madeTasks.length ? { round: { ...q0.round, tasks: madeTasks.map((x) => x.id) } } : {}) })
     if (!q) fail('no question ' + qid)

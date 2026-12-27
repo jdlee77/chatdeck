@@ -34,6 +34,15 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a caller that hung up in the middle of a request ended Chatdeck's helper.
 - Fixed: the Dashboard showed the watchdog in red when no team was running.
 - Fixed: "Reveal" in the Developer window works on Linux: it opens the folder.
+- Fixed: **Rewind and Edit went back to the wrong message** when a later one began with the same words.
+- Fixed: a message to the lead from Coordination that can't be sent stays in the box, with the reason.
+- Fixed: chat commands of the kind "team" run in the chat's folder and for the chat's team (the confirm dialog shows it), keep words in quotes together when edited, and no longer leave `/cd-…` in the reply box.
+- Fixed: a checklist question takes an answer in your own words. A mistyped number is still refused.
+- Fixed: search finds text with quotes, backslashes and backticks, and a space no longer matches folders that only begin with the same letters.
+- Fixed: "Open chat" in a notification leaves the Dashboard.
+- Fixed: a task was shown as waiting for a subtask, or an archived task, that was done.
+- Fixed: "Open saved outputs" works on macOS and Linux.
+- Fixed: finished work in a file that was renamed later, or whose name has accents or spaces, was marked as reverted.
 
 ## 0.1.24 (2026-12-19)
 

@@ -54,6 +54,9 @@ const GEN = String(Math.random()).slice(2, 10);
 const TURNS_SHOWN = 12;
 const ICON_OF = { read: "◇", edit: "✎", run: "▶", agent: "◆", plan: "☰", ask: "?", tool: "•" };
 
+// What a message is recognised by in Claude Code's rewind list, which shows the start of its first line.
+const rewindKey = (text) => (text || "").trim().split("\n")[0].trim().slice(0, 28).toLowerCase();
+
 export class Chat extends View {
   // Mounted by a layout (props from Herdr) or inside Coordination (props from cx.new).
   init(p0, cx) {
@@ -349,7 +352,10 @@ export class Chat extends View {
     this.rewindFor = null;
     this.notice = { kind: "busy", text: "Rewinding…" };
     cx.notify();
-    const want = (item.text || "").split("\n")[0].trim().slice(0, 28).toLowerCase();
+    const want = rewindKey(item.text);
+    // Claude Code's list starts at the newest message: messages after this one that begin the same way are passed over first.
+    const items = this.data?.items ?? [], at = items.indexOf(item);
+    let skip = want && at >= 0 ? items.slice(at + 1).filter((x) => x.k === "user" && rewindKey(x.text) === want).length : 0;
     const pick = { both: (l) => /code/i.test(l) && /conversation/i.test(l), chat: (l) => /conversation/i.test(l) && !/code/i.test(l), code: (l) => /code/i.test(l) && !/conversation/i.test(l) }[mode];
     cx.spawn(async (cx) => {
       const fail = (why) => { this.notice = { kind: "fail", text: why + " Finish it in the terminal (shown on the right)." }; setView(addr, "split"); cx.notify(); };
@@ -357,11 +363,13 @@ export class Chat extends View {
         if (this.status() === "working") { await interrupt(addr); await cx.sleep(800); }
         await send(addr, "/rewind");
         await cx.sleep(1100);
-        let found = false;
-        for (let i = 0; i < 60; i++) {
-          const scr = await screen(addr);
+        let found = false, before = null;
+        for (let i = 0; i < 60 + skip; i++) {
+          let scr = await screen(addr);
+          if (scr === before) { await cx.sleep(250); scr = await screen(addr); if (scr === before) break; } // the marker didn't move: the top of the list
+          before = scr;
           const sel = scr.split("\n").findLast((l) => /^\s*[❯›]\s*\S/.test(l)) ?? "";
-          if (want && sel.toLowerCase().includes(want)) { found = true; break; }
+          if (want && sel.replace(/^\s*[❯›]\s*/, "").toLowerCase().startsWith(want) && skip-- === 0) { found = true; break; }
           await keysTo(addr, "up");
           await cx.sleep(120);
         }
