@@ -105,7 +105,7 @@ import { validateManifest, expand, expandRun, supportedHere } from './toolkit.mj
 import { developerOn, setDeveloper, configFile } from './devmode.mjs'
 import { appendLogLine, readLogSince } from './logarchive.mjs'
 import { unhandled, entries as unhandledEntries, summarize as unhandledSummary, clear as unhandledClear, logFile as unhandledFile } from './unhandled.mjs'
-import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, boardToChange, addTask, changeTask, changeTeamFile, setTeam, addDecision, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
+import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, boardToChange, withBoardLock, addTask, changeTask, changeTeamFile, setTeam, addDecision, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
 import { runStats } from './stats.mjs'
 import { noteCause, readWakes, reportOf, formatReport, replayOf, formatReplay } from './wakes.mjs'
 import { ghUserFor, ghEnv } from './ghcred.mjs'
@@ -2268,7 +2268,15 @@ async function main() {
       // A5: a task that comes after one not yet done is not started (the watchdog and team task next wait for it too).
       const lockT = boardOf(teamId).tasks.find((x) => x.id === tid); if (isLocked(lockT)) fail(tid + ' is locked until ' + new Date(lockT.not_before).toLocaleString() + ' (--not-before). It cannot be taken before then; the watchdog tells its owner when it unlocks.')
       const waitT = boardOf(teamId).tasks.find((x) => x.id === tid); if (waitT && waitT.after && !doneIdsOf(teamId).has(waitT.after)) fail(tid + ' comes after ' + waitT.after + ', which is not done yet. Finish ' + waitT.after + ' first (team task show ' + waitT.after + '), or ask the lead to change the order')
-      const t = changeTask(teamId, tid, { owner: myName, status: 'doing', ...startMark() }, myName, 'taken'); if (!t) fail('no task ' + tid)
+      // Not one that someone is working on: checked and taken in one step, so two members taking it at once don't both get it. A member that has ended isn't working on it.
+      let busyWith = null
+      const t = withBoardLock(teamId, () => {
+        const cur = boardOf(teamId).tasks.find((x) => x.id === tid), by = cur && cur.status === 'doing' && cur.owner !== myName ? cur.owner : null
+        if (by && (by === 'you' || (findMember(by) || {}).state === 'live')) { busyWith = by; return null }
+        return changeTask(teamId, tid, { owner: myName, status: 'doing', ...startMark() }, myName, 'taken')
+      })
+      if (busyWith) fail(tid + ' is in Doing by ' + busyWith + ', so it was not taken. ' + (myName === 'lead' || myName === 'you' ? 'To hand it to someone else: team task assign ' + tid + ' <name>' : 'If you should have it, ask the lead to hand it over (team task assign ' + tid + ' ' + myName + '), or take another one: team task next'))
+      if (!t) fail('no task ' + tid)
       log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' taken: ' + shortTitle(t.title), task: t.id })
       // One task at a time: a second one in Doing is the one that gets forgotten.
       const also = boardOf(teamId).tasks.filter((x) => x.owner === myName && x.status === 'doing' && x.id !== t.id).map((x) => x.id)

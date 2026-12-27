@@ -5,7 +5,7 @@ import './lib-testenv.mjs' // T211: first, before any Chatdeck module reads the 
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, spawn } from 'node:child_process'
 import { makeWorld, makeRepo, BIN } from './lib-fakeherdr.mjs'
 let passed = 0
 const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
@@ -33,6 +33,14 @@ await t('team new can be run again after the lead could not start', () => {
   const run = (env) => spawnSync('node', [join(BIN, 'team.mjs'), 'new', 'fresh', '--goal', 'a goal', '--cwd', w.home], { encoding: 'utf8', cwd: w.home, env: { ...w.env, ...env } })
   refused(run({ FAKE_HC_FAIL: 'run' }), /could not start the lead/); assert.equal(json(run({})).team, 'fresh')
   refused(run({}), /already exists/)
+})
+await t('task take refuses a task another member is working on; its own, an open one and one whose member has ended are fine', async () => {
+  const a = w.addMember('busy'), b = w.addMember('eager'), lead = w.addMember('lead', { role: 'lead' }); board([{ id: 'T1', status: 'doing', owner: 'busy' }, { id: 'T2', status: 'doing', owner: 'gone' }, { id: 'T3', owner: 'busy' }, { id: 'T4', status: 'doing', owner: 'you' }, { id: 'T5' }])
+  refused(w.as(b, 'task', 'take', 'T1'), /T1 is in Doing by busy, so it was not taken.*ask the lead.*task assign T1 eager/); refused(w.as(lead, 'task', 'take', 'T1'), /task assign T1 <name>/); refused(w.as(b, 'task', 'take', 'T4'), /by you/)
+  assert.equal(task('T1').owner, 'busy'); assert.equal(json(w.as(a, 'task', 'take', 'T1')).owner, 'busy', 'again by its owner')
+  json(w.as(lead, 'task', 'assign', 'T1', 'eager')); assert.equal(json(w.as(b, 'task', 'take', 'T1')).owner, 'eager', 'handed over'); assert.equal(json(w.as(b, 'task', 'take', 'T2')).owner, 'eager', 'its member is gone'); assert.equal(json(w.as(b, 'task', 'take', 'T3')).owner, 'eager', 'not started yet')
+  const s = w.state(); s.terminals.find((x) => x.address === b).state = 'ended'; w.writeState(s); assert.equal(json(w.as(a, 'task', 'take', 'T2')).owner, 'busy', 'its member has ended')
+  const both = await Promise.all([a, lead].map((x) => new Promise((done) => spawn('node', [join(BIN, 'team.mjs'), 'task', 'take', 'T5'], { cwd: w.home, env: { ...w.env, HC_TERMINAL_ID: x }, stdio: 'ignore' }).on('exit', done)))); assert.deepEqual(both.map((c) => c === 0).sort(), [false, true], 'two at once: one gets it')
 })
 await t('--after: an unknown task, itself and a circle are refused; a finished and archived one counts as done', () => {
   const dev = w.addMember('dev2'); board([{ id: 'T1' }, { id: 'T2', after: 'T1' }, { id: 'T3', after: 'T9' }]); writeFileSync(join(w.dir, 'board-archive.jsonl'), '')

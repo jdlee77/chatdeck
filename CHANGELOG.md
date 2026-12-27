@@ -53,6 +53,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: on Linux all of `/tmp` counted as Chatdeck's own scratch area when trusting a cloned folder. A spec in the system's own temp folder is refused wherever that folder is.
 - Docs: the README and SECURITY.md name every network request Chatdeck makes.
 - Tests: `node scripts/run-tests.mjs` runs them all, and CI runs it on every pull request. The six test files that failed on Linux pass.
+- `team task take` refuses a task another running member (or you) already has in Doing, and names who. `team task assign` hands it over. A task whose member has ended can still be taken.
 
 ## 0.1.24 (2026-12-19)
 
