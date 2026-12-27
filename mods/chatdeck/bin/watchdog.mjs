@@ -327,8 +327,8 @@ function tick() {
       } catch {}
       p.wake = null
     }
-    // a turn ended: did it report anything (message, board, question)?
-    if (p.state === 'working' && m.state !== 'working' && m.role !== 'lead' && p.turnStart && t - p.turnStart >= T.noReportTurn && !S.limitStopped[m.name]) {
+    // a turn ended: did it report anything (message, board, question)? One that waits at a prompt has not ended.
+    if (p.state === 'working' && m.state !== 'working' && m.state !== 'blocked' && m.role !== 'lead' && p.turnStart && t - p.turnStart >= T.noReportTurn && !S.limitStopped[m.name]) {
       const since = new Date(p.turnStart).toISOString()
       const said = readLog(id).some((e) => e.from === m.name && e.t >= since && ['msg', 'task', 'ask', 'fyi', 'hold', 'decision'].includes(e.kind))
       if (!said && !p.turnNudged) {

@@ -89,6 +89,20 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `team new --goal "..." <id>` took `--goal` as the team's id, and `team idleclose` and `team autoresume` accepted a team that isn't there.
 - Fixed: a task interrupted a second time, with another owner, was not noticed.
 - Fixed: the cost of Haiku wakes was shown too high for turns with many requests.
+- Fixed: **an answer could be pressed on a newer prompt** than the one shown, from the chat, the "While you were away" card or a notification. The screen is read again first, and a double click answers once.
+- Fixed: a chat command could run in another chat's folder and team when you switched before pressing Run; a rewind that ended after a switch wrote into the other chat; and Enter right after a switch sent to the chat before.
+- Fixed: running team members were listed among the ended conversations, with Resume and Delete.
+- Fixed: the tools in the title bar were never read again after the start.
+- Fixed: a task, an answer or a quick reply that was refused lost its text. A quick reply is sent once, and no longer dismisses a prompt it did not show.
+- Fixed: Enter in search could open a result of the text before.
+- Fixed: a member being added while you switched teams mixed the two teams' forms.
+- Fixed: Delete team, Pause team, Stop team and the commands in the status bar's popups said nothing, or "done", when they failed.
+- Fixed: editing a queued message replaced the draft in the box, and "Send all now" typed a message twice when it was in the terminal already.
+- Fixed: a chat command that ran longer than five minutes was reported as failed.
+- Fixed: a task whose earlier one is finished and archived was shown as waiting for it.
+- Changed: the Coordination log draws its newest 200 lines and the Done column its newest 40 cards, with a button for the rest.
+- Fixed: a member waiting at a permission prompt was told that its turn had ended without a report.
+- Fixed: the time you took to answer questions counted withdrawn questions, and time that has not passed yet.
 
 ## 0.1.24 (2026-12-19)
 

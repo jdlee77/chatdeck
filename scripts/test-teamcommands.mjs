@@ -111,4 +111,9 @@ await t('a turn is priced request by request', async () => {
   writeFileSync(f, Array.from({ length: 10 }, (_, i) => JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'm' + i, model: 'claude-haiku-5-5', usage: { cache_read_input_tokens: 20000 } } })).join('\n') + '\n'); const tk = W.turnTokens(f, 0)
   assert.ok(one > 0 && Math.abs(tk.usd - one * 10) < 1e-9, tk.usd + ' for ' + one * 10); const rec = W.wakeRecord({ member: 'a', cause: { cause: 'x' }, startMs: 0, endMs: 1, tokens: tk, model: tk.model }); assert.ok(Math.abs(W.wakeUsd(rec) - one * 10) < 1e-6); delete rec.usd; assert.ok(Math.abs(W.wakeUsd(rec) - one * 10) < 1e-9, 'an older line')
 })
+await t('a member waiting at a permission prompt is not told that its turn ended', () => {
+  const w = world(), a = w.addMember('ann'), set = (status) => { const s = w.state(); s.terminals.find((x) => x.address === a).status = status; w.writeState(s) }, asked = () => w.sent(a).filter((x) => /ended without a report/.test(x)).length
+  const begin = () => { w.file('watch-state.json', { members: { ann: { address: a, state: 'working', since: Date.now() - 6e5, turnStart: Date.now() - 6e5 } }, limitStopped: {} }) }
+  begin(); set('blocked'); w.watch(); assert.equal(asked(), 0); begin(); set('idle'); w.watch(); assert.equal(asked(), 1, 'one that ended is')
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

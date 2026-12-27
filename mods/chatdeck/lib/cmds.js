@@ -8,7 +8,8 @@ import { exec, terminals } from "herdr";
 import { S, setS, BIN, btn, mono } from "./common.js";
 import { merge, fill, slashName, commandLine, splitLine, GATES } from "../bin/commands.mjs";
 
-const io = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout: 310000 })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
+// As long as commandsio.mjs itself lets a command run, and a little more.
+const io = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout: 2010000 })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
 
 // Read the list once (when the menu or "/cd-" is first used, and after a change), never while drawing.
 export function loadCmds(v, cx) {
@@ -28,16 +29,18 @@ export function runCmd(v, c, cx) {
   }
   if (c.kind === "action") { setS("digest", { addr: v.addr, mode: "big", at: Date.now() }); cx.notify(); return; }
   // A team command: ask the gate first (nothing runs here), then the confirm dialog shows exactly what will run.
-  v.cmdModal = { kind: "wait", c }; cx.notify();
-  io(["plan", c.id, "--team", teamOf(v), "--cwd", cwdOf(v)]).then((p) => {
+  // It belongs to the chat it was picked in, also when another one is shown by the time Run is pressed.
+  const at = { addr: v.addr, team: teamOf(v), cwd: cwdOf(v) }, m = v.cmdModal = { kind: "wait", c, at }; cx.notify();
+  io(["plan", c.id, "--team", at.team, "--cwd", at.cwd]).then((p) => {
+    if (v.cmdModal !== m) return; // closed, or another chat is shown: nothing runs
     if (!p.ok) { v.cmdModal = null; v.notice = { kind: "fail", text: c.name + ": " + (p.why || "could not run") + (p.line ? " (" + p.line + ")" : "") }; cx.notify(); return; }
-    v.cmdModal = c.needs_confirm === false ? null : { kind: "confirm", c, line: p.line };
-    if (!v.cmdModal) doRun(v, c, cx); else cx.notify();
+    v.cmdModal = c.needs_confirm === false ? null : { kind: "confirm", c, line: p.line, at };
+    if (!v.cmdModal) doRun(v, c, at, cx); else cx.notify();
   });
 }
-function doRun(v, c, cx) {
+function doRun(v, c, at, cx) {
   v.cmdModal = null; v.notice = { kind: "info", text: c.name + ": running…" }; cx.notify();
-  io(["run", c.id, "--team", teamOf(v), "--cwd", cwdOf(v)]).then((r) => { v.notice = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; cx.notify(); });
+  io(["run", c.id, "--team", at.team, "--cwd", at.cwd]).then((r) => { if (v.addr !== at.addr) return; v.notice = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; cx.notify(); });
 }
 
 // ---- the list above the button, and the "/cd-" list
@@ -86,7 +89,7 @@ export function cmdModalView(t, v) {
   if (m.kind === "confirm") return scrim(box("cmd-box", 520).child(title(m.c.name))
     .child(div().text_size(12).text_color(t.dim).child("This will run exactly:"))
     .child(div().p(10).rounded(8).bg(t.background).border(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.foreground).child(m.line))
-    .child(h_flex().gap(8).justify_end().child(btn(t, "cmd-no", "Cancel", close)).child(btn(t, "cmd-yes", "Run", (_e, cx) => doRun(v, m.c, cx), "primary"))));
+    .child(h_flex().gap(8).justify_end().child(btn(t, "cmd-no", "Cancel", close)).child(btn(t, "cmd-yes", "Run", (_e, cx) => doRun(v, m.c, m.at, cx), "primary"))));
   if (m.kind === "form") {
     const f = m.f, c = f.c, cycle = (arr, cur) => arr[(arr.indexOf(cur) + 1) % arr.length];
     const field = (label, el) => v_flex().gap(3).child(div().text_size(11).text_color(t.dim).child(label)).child(el);
