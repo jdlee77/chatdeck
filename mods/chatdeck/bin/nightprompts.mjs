@@ -66,5 +66,5 @@ ${checksText(s, start)}`
 export const closingPrompt = (s) => `The work has stopped. Write the closing report now; you have a few minutes. Change nothing in the project.
 Write ${s.scratch.replace(/\\/g, '/')}/closing.json with:
 ${FORMS.closing.map((x) => '  ' + x[0] + ': ' + x[2]).join('\n')}
-bottomLine, finished, lookAt and suggestions are read by the person, in two minutes, who isn't a developer: plain words, no file names, no jargon. Say honestly what didn't get done. risks, nextTasks and firstCommands are for the agent who takes over and knows nothing about tonight.
+bottomLine, finished, lookAt and suggestions are read by the person, in two minutes, who isn't a developer: plain words, no file names, no jargon. Say honestly what didn't get done. The person sees only these words, so never write "below" or "attached": if something was prepared, say where it is. risks, nextTasks and firstCommands are for the agent who takes over and knows nothing about tonight.
 Commits, test results, tasks, decisions and refusals are added by Chatdeck, so don't repeat them. Then run: node "${s.leadTool}" closing "${s.scratch.replace(/\\/g, '/')}/closing.json"`

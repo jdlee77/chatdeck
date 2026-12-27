@@ -24,7 +24,7 @@ export function briefing(f) {
   if (ask.length) { out.push('## Needs your decision', ''); ask.forEach((t, i) => out.push((i + 1) + '. **' + one(t.decision.question) + '**', '   - Options: ' + t.decision.options.map(one).join('; '), '   - Recommended: ' + one(t.decision.recommendation), '   - Waiting for it: ' + one(t.decision.waiting), '')) }
   out.push('## Done', '', bullets(done.length && words?.finished.length ? words.finished : done.map((t) => t.done), 'Nothing was finished.'), '')
   const other = parked.filter((t) => !t.decision)
-  out.push('## Parked', '', bullets([...ask.map((t) => t.title + ': waits for your decision above.'), ...other.map((t) => t.title + ': ' + t.why)], 'Nothing was parked.'), '')
+  out.push('## Parked', '', bullets([...ask.map((t) => t.title + ': waits for your decision above.'), ...other.map((t) => t.title + ': ' + t.why)], 'Nothing was parked.'), '', ...(other.length ? ['What to do next for ' + (other.length === 1 ? 'this' : 'these') + ', and any text that was prepared, is in the Shift Handoff. Start my day opens a conversation that has read it.', ''] : []))
   out.push('## Health check', '', '- ' + HEALTH[h], ...(h === 'worse' ? f.worse.map((x) => '- ' + x) : []), ...(words ? words.lookAt.map((x) => '- Worth a look: ' + one(x)) : done.filter((t) => t.report.unsure).map((t) => '- Worth a look: ' + one(t.title) + '. ' + one(t.report.unsure))), ...(f.warnings || []).map((w) => '- ' + w), '')
   out.push('## Review, keep or undo', '')
   if (!kept) out.push('Nothing was changed, so there is nothing to keep or undo.', '')
