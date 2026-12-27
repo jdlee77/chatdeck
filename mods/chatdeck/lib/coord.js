@@ -115,7 +115,10 @@ export class Coord extends View {
         if (id) {
           d.log = await teamLog(id);
           const rj = async (f, d) => { const s = await readTextFile(DATA() + "/teams/" + id + "/" + f).catch(() => null); try { return s ? JSON.parse(s) : d; } catch { return d; } };
-          d.board = await rj("board.json", { tasks: [] });
+          d.board = await rj("board.json", null);
+          // There but unreadable is not an empty board (one being saved right now reads fine a moment later: it is replaced whole).
+          d.boardBad = !d.board && Boolean(await readTextFile(DATA() + "/teams/" + id + "/board.json").catch(() => null));
+          if (!d.board) d.board = { tasks: [] };
           // What each task changed, from the code history (the helper reads its sqlite file: Herdr has none). Every other
           // refresh; the answer is a handful of lines per task, shown in the card's tooltip.
           this.changeTick = (this.changeTick || 0) + 1;
@@ -348,6 +351,7 @@ export class Coord extends View {
         .child(h_flex().flex_wrap().gap(4).children([[null, "Anyone"], ...names.map((n) => [n, n])].map(([v, label]) =>
           btn(t, "tf-" + (v ?? "any"), label, (_e, cx) => { this.taskFor = v; cx.notify(); }, this.taskFor === v ? "primary" : "plain"))))
         .child(btn(t, "tk-add", "Add task", (_e, cx) => this.addTask(cx), "primary")))
+      .when(Boolean(this.boardBad), (e) => e.child(div().px(14).pt(6).text_size(12).text_color(t.blocked).child("The task board can't be read. Repair or restore board.json in this team's folder (chatdeck-data/teams/" + this.teamId() + ").")))
       .when(Boolean(this.boardErr), (e) => e.child(div().px(14).pt(6).text_size(12).text_color(t.blocked).child(this.boardErr)))
       .when(Boolean(this.taskOpen && tasks.find((x) => x.id === this.taskOpen)), (e) => e.child(this.taskDetails(tasks.find((x) => x.id === this.taskOpen), t)))
       .child(h_flex().id("board-cols").flex_1().min_h(0).gap(10).py(12).px(14).items_start()

@@ -544,7 +544,7 @@ export function resolveSpec(id, spec) {
     return existsSync(p) ? { path: p } : { error: 'no spec named ' + s + ' in the team folder. Add it: team spec add ' + s + ' --from <file>' }
   }
   const abs = resolve(s).replace(/\\/g, '/')
-  if (TEMP_DIRS.some((d) => abs.startsWith(d))) return { error: abs + ' is in a temp folder, which gets cleared. Put the spec in the team folder: team spec add <name> --from ' + abs }
+  if ([...TEMP_DIRS, tmpdir().replace(/\\/g, '/').replace(/\/*$/, '/')].some((d) => abs.startsWith(d))) return { error: abs + ' is in a temp folder, which gets cleared. Put the spec in the team folder: team spec add <name> --from ' + abs }
   if (!existsSync(abs)) return { error: 'no such spec file: ' + abs }
   return { path: abs }
 }

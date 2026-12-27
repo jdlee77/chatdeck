@@ -105,7 +105,7 @@ import { validateManifest, expand, expandRun, supportedHere } from './toolkit.mj
 import { developerOn, setDeveloper, configFile } from './devmode.mjs'
 import { appendLogLine, readLogSince } from './logarchive.mjs'
 import { unhandled, entries as unhandledEntries, summarize as unhandledSummary, clear as unhandledClear, logFile as unhandledFile } from './unhandled.mjs'
-import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, addTask, changeTask, changeTeamFile, setTeam, addDecision, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
+import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, boardToChange, addTask, changeTask, changeTeamFile, setTeam, addDecision, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
 import { runStats } from './stats.mjs'
 import { noteCause, readWakes, reportOf, formatReport, replayOf, formatReplay } from './wakes.mjs'
 import { ghUserFor, ghEnv } from './ghcred.mjs'
@@ -1206,6 +1206,7 @@ async function main() {
     if (!s.ok) fail('could not start the lead: ' + s.raw.stderr.trim())
     setTeam(id, { lead: s.address })
     log(id, { kind: 'start', from: 'you', to: 'lead', address: s.address, role: 'lead', model: pick.model, effort: pick.effort, route: { choice: 'model', p: pick.p, why: pick.why, score: pick.score, conf: pick.conf } })
+    ensureWatchdog(id)
     out({ team: id, lead: s.address, model: pick.model, effort: pick.effort })
     return
   }
@@ -1286,6 +1287,8 @@ async function main() {
   if (!info) fail('no such team: ' + teamId)
   // A terminal that belongs to no team is the person's own, not a member (one Herdr can't tell us about keeps its address).
   const myName = labelsOf(myTerm)['chatdeck.name'] || (me && !(myTerm && !labelsOf(myTerm).team) ? me : 'you')
+  // A board that is there and can't be read is said, not shown as an empty one.
+  if (['board', 'task', 'waiting', 'round'].includes(cmd)) boardToChange(teamId)
   // Who's on the team (one hc get per terminal): only for the commands that need it.
   let rosterCache = null
   const rosterOf = () => (rosterCache ??= membersDetailed(teamId))

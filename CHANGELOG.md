@@ -43,6 +43,16 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a task was shown as waiting for a subtask, or an archived task, that was done.
 - Fixed: "Open saved outputs" works on macOS and Linux.
 - Fixed: finished work in a file that was renamed later, or whose name has accents or spaces, was marked as reverted.
+- Fixed: **chats that start with a large screenshot were missing from the sidebar.**
+- Fixed: checks were called out of date after committing exactly what they had checked.
+- Fixed: a task board that can't be read is said in Coordination and by `team board`, `team task` and `team waiting`, not shown as an empty one.
+- Fixed: `team why --request A1` finds the work of the tasks filed for that request.
+- Fixed: `team relead` starts the watchdog too.
+- Fixed: a tool manifest with an object where a list belongs is refused with the reason, not a crash.
+- Fixed: Chatdeck's scripts work when started through a link.
+- Fixed: on Linux all of `/tmp` counted as Chatdeck's own scratch area when trusting a cloned folder. A spec in the system's own temp folder is refused wherever that folder is.
+- Docs: the README and SECURITY.md name every network request Chatdeck makes.
+- Tests: `node scripts/run-tests.mjs` runs them all, and CI runs it on every pull request. The six test files that failed on Linux pass.
 
 ## 0.1.24 (2026-12-19)
 

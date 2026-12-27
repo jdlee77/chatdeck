@@ -4,11 +4,11 @@
 //   node commandsio.mjs save '<json>'              write chatdeck-data/commands/<id>.json  (a built-in id replaces the built-in)
 //   node commandsio.mjs delete <id>                remove yours (a built-in it replaced comes back)
 //   node commandsio.mjs run <id> --team T --cwd C  a team command: refused unless its gate kind was allowed by a decision, else run as shown
-import { readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync, renameSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync, renameSync, existsSync, realpathSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { BUILTINS, merge, validate, resolveArgv, commandLine, gatesOf } from './commands.mjs'
 import { allowedKinds } from './gaterules.mjs'
 
@@ -66,4 +66,4 @@ function main(argv) {
     out({ ok: false, why: 'list | save <json> | delete <id> | run <id> | plan <id>' })
   } catch (e) { out({ ok: false, why: String(e.message || e) }); process.exitCode = 1 }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2))
+if (process.argv[1] && (() => { try { return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url) } catch { return false } })()) main(process.argv.slice(2))

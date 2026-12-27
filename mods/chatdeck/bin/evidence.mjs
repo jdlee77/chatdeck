@@ -7,7 +7,7 @@
 //   team verify <T>                re-runs the recorded checks where they ran, prints pass/fail per check and risk flags
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, lstatSync, readlinkSync } from 'node:fs'
 import { join, resolve, relative, sep, isAbsolute } from 'node:path'
 import { withLogLock } from './logarchive.mjs'
 
@@ -43,8 +43,31 @@ export const lineOf = (argv) => (argv.length === 1 ? argv[0] : argv.map(quote).j
 // ---- the tree: what a check ran against ------------------------------------------------------------------------------------------------
 export const gitTop = (cwd) => { const r = git(cwd, ['rev-parse', '--show-toplevel']); return r.code === 0 ? real(r.out) : null }
 export const headOf = (cwd) => { const r = git(cwd, ['rev-parse', 'HEAD']); return r.code === 0 ? r.out : null }
-/** A fingerprint of the working tree: HEAD, the tracked changes and the untracked files (names and sizes). A check on another fingerprint ran on other code. */
+/** A fingerprint of the working tree: every file's name, mode and content, committed or not (so committing what was checked doesn't change it). A check on another fingerprint ran on other code. */
 export function treeFingerprint(cwd) {
+  const top = gitTop(cwd) || cwd, z = (r) => r.raw.split('\0').filter(Boolean)
+  const files = new Map(), changed = []
+  const had = git(top, ['ls-tree', '-r', '-z', 'HEAD']), diff = git(top, ['diff', 'HEAD', '--raw', '--no-renames', '--no-ext-diff', '-z']), fresh = git(top, ['ls-files', '--others', '--exclude-standard', '-z'])
+  if (had.code !== 0 || diff.code !== 0 || fresh.code !== 0) return oldFingerprint(cwd)
+  for (const l of z(had)) { const [meta, p] = l.split('\t'), [mode, , sha] = meta.split(' '); files.set(p, mode + ' ' + sha) }
+  const d = z(diff); for (let i = 0; i + 1 < d.length; i += 2) { files.delete(d[i + 1]); if (!/ D$/.test(d[i])) changed.push(d[i + 1]) }
+  const plain = []
+  for (const p of [...changed, ...z(fresh)]) {
+    let st; try { st = lstatSync(join(top, p)) } catch { continue }
+    if (st.isSymbolicLink()) { const to = Buffer.from(readlinkSync(join(top, p))); files.set(p, '120000 ' + createHash('sha1').update('blob ' + to.length + '\0').update(to).digest('hex')) }
+    else if (st.isFile() && !p.includes('\n')) plain.push([p, st.mode & 0o100 ? '100755' : '100644'])
+    else files.set(p, 'other ' + (st.isDirectory() ? headOf(join(top, p)) : st.size + ':' + st.mtimeMs))
+  }
+  if (plain.length) {
+    const h = git(top, ['hash-object', '--stdin-paths'], { input: plain.map((x) => x[0]).join('\n') + '\n' }), shas = h.out.split('\n')
+    if (h.code !== 0 || shas.length !== plain.length) return oldFingerprint(cwd)
+    plain.forEach(([p, mode], i) => files.set(p, mode + ' ' + shas[i]))
+  }
+  const h = createHash('sha1'); for (const p of [...files.keys()].sort()) h.update(p + '\0' + files.get(p) + '\0')
+  return h.digest('hex').slice(0, 16)
+}
+// Before the first commit, or where git can't list or read a file.
+function oldFingerprint(cwd) {
   const h = createHash('sha1'); h.update(headOf(cwd) || 'nohead'); h.update(git(cwd, ['diff', 'HEAD', '--no-ext-diff']).raw)
   for (const f of git(cwd, ['ls-files', '--others', '--exclude-standard']).out.split('\n').filter(Boolean).sort()) { let s = ''; try { s = statSync(join(cwd, f)).size + ':' + createHash('sha1').update(readFileSync(join(cwd, f))).digest('hex') } catch {} h.update(f + '\0' + s + '\0') }
   return h.digest('hex').slice(0, 16)
