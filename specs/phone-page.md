@@ -1,0 +1,99 @@
+# Phone page (spec)
+
+A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
+**Proposed 2026-12-27, not approved yet. Nothing is built.**
+
+## What it shows
+
+Everything is behind the PIN, the status too. Before the PIN the page shows only a PIN box: no project names, no numbers.
+
+1. **Now:** each space by name, with how many conversations are working, need you, are done or idle. Each team by name, with the same counts.
+2. **Night Shift:** what Night View shows: time left, done, being worked on, parked, both usage meters, and per worker its state, task title and
+   plain step ("Running the tests").
+3. **Morning Briefings:** the last 12, newest first. Tap one to read all of it.
+
+It refreshes every 10 seconds while open and says how old the information is.
+
+**Never on it:** messages, replies, what an agent asks you, code, commands, file names, folder paths, and **conversation titles**, because Claude
+often makes those from what you typed. A conversation is only counted.
+
+**The one exception is the briefings.** They are shown whole, so they can name files, branches and refused commands, and contain questions the team
+wrote for you.
+
+## What it can't do
+
+There is no Start, Stop, Keep, Discard, answer or typing, apart from the PIN. The program behind it has no code for them, so a mistake in the page
+can't cause one.
+
+## Who can reach it
+
+Four checks, each working by itself:
+
+1. **Your computer only.** The program listens on the computer's own address (127.0.0.1). The home network and the internet can't reach it.
+2. **Tailscale Serve** passes it on to your Tailscale network, encrypted. Chatdeck never uses Funnel, Tailscale's feature that makes a page public,
+   and doesn't switch the page on if Funnel is on for the same port.
+3. **Your Tailscale account.** Serve says who is asking, and only the account that set the page up is let in. Someone you shared the computer with is
+   refused, and so is a request without a name.
+4. **The PIN.** 6 digits, chosen on the computer. Kept only as a salted scrypt hash, never in a log or an address.
+   - 5 wrong PINs: locked for 15 minutes. 15 wrong in a day: the page switches off until you switch it on at the computer.
+   - It asks again after 15 minutes without a tap, and after 12 hours in any case. The page also has a Lock button.
+   - Changing the PIN or switching the page off signs every phone out.
+
+**What the PIN doesn't do:** it protects the page, not the computer. A program that runs under your account there can read the same records without it.
+
+## Switching it on
+
+- It is **off** until you switch it on, in a new window: Settings > Phone page. Setup and Night Shift don't mention it, so quick start stays short.
+- The window checks that Tailscale is installed and signed in, asks for a PIN, and shows the address and a QR code. Install Tailscale on the phone with
+  the same account, scan, and add the page to the home screen.
+- If your Tailscale network doesn't have HTTPS yet, you switch that on yourself at Tailscale. **This puts the computer's Tailscale name in a public
+  list of certificates.** The page stays unreachable for others, but rename the computer first if its name says something private.
+- The window also shows when the page was last opened and how many wrong PINs there were.
+- The page works while the computer is awake and Chatdeck is open. Closing Chatdeck takes it away: sharing runs as a program of its own that ends
+  with it (Serve without `--bg`), so nothing stays shared behind your back.
+
+## How it is built
+
+No part is written twice, and each does one job:
+
+| Part | Its one job |
+|---|---|
+| `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
+| `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
+| `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
+| `bin/phoneshare.mjs` | Tailscale: check, share, stop. Another way in could replace it alone. |
+| `lib/phone.js` | The window in Chatdeck. |
+
+- **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The state words and Night View's colours move to one
+  shared file that the app and the page both read.
+- The current `state` and `view` jobs also tidy up after a shift that was cut off. The page must only read, so the reading is split from the tidying first.
+- Chatdeck writes the counts for **Now** to one small file. The conversation titles never enter it.
+- Briefings are written by an agent, so they are treated as untrusted text: shown as text, never run as part of the page. One is opened by its
+  number in the list, never by a path.
+- No outside scripts, fonts or images; the page isn't stored by the browser. No new packages.
+
+## Phases
+
+Each is shown working before the next starts.
+
+1. **The page,** on the computer only, with made-up data, at phone size.
+2. **The lock:** PIN, lockout and sign-out, still on the computer only.
+3. **Real data and the briefings,** behind the lock.
+4. **Tailscale and the window,** then a test on your own phone. Only you can do that one.
+5. **The guide** and the README.
+
+Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right
+account; the lockout holds after a restart; no request changes a file outside the page's own.
+
+To find out in phase 4, on Windows: that sharing really ends when Chatdeck is closed or crashes. If it doesn't, the page doesn't ship like this.
+
+## Not in this version
+
+Notifications, buttons that do something, usage reports, several people, access without Tailscale.
+
+## To approve
+
+1. **Task titles are shown.** They come from the backlog, not from a conversation. Otherwise: "worker 1: running the tests" without a title.
+2. **Space and team names are shown.** Otherwise: "Space 1", "Space 2".
+3. **Briefings are shown whole,** with the file names and commands in them. Otherwise: only the bottom line, what was done and what was parked.
+4. **PIN again after 15 minutes** without a tap.
