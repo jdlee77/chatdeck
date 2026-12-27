@@ -1,7 +1,7 @@
 # Phone page (spec)
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
-Agreed 2026-12-27, with the four choices at the end as written. All five phases are built. On Windows a real phone opens it; one check is left there (see Tests).
+Agreed 2026-12-27, with the four choices at the end as written. All five phases are built. Tried on Windows with a real phone; not on a Mac.
 
 ## What it shows
 
@@ -97,7 +97,8 @@ account; the lockout holds after a restart; no request changes a file outside th
 Tried on Linux with real Tailscale and a private test network (which has no certificates, so with HTTP in the place of HTTPS): the owner's phone gets
 in with the PIN; a guest is refused, also when it claims to be the owner; sharing ends within a second after Switch off or when the page's program is killed, and
 within a minute after Chatdeck freezes or crashes. On Windows, a real phone
-opens it over HTTPS. **Still to confirm there:** that sharing ends when Herdr is closed. If it doesn't, the page doesn't ship like this.
+opens it over HTTPS. When Herdr is closed there, the
+page stops and `tailscale serve status` says nothing is shared. A crash and a forced end were only tried on Linux.
 
 ## Not in this version
 
