@@ -12,6 +12,13 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a report or result the lead couldn't be handed was shown as sent and lost. It is kept and sent again, and the member is told. Waiting FYIs are also kept when a send fails.
 - Fixed: one damaged line in a team's log made the whole log read as empty.
 - Fixed: `team worktrees --remove` refuses a folder another live member works in, and one whose commits are on no branch.
+- Fixed: **two programs changing a team's questions, asks, FYIs, decisions, settings or other files at once no longer lose one of the changes.** They now take turns, as for the task board, and a file that can't be read is refused instead of saved over as empty. An answer given just as a question's time runs out is not replaced by the default.
+- Fixed: **a release merges only the commit whose checks passed.** Run again after a new commit, `team release` skipped the checks. The denylist now also sees the names of binary, empty and renamed files.
+- Fixed: `team install-dev` run again after a rollback compares with the install as it is now, and tests that were skipped are not recorded as passed.
+- Fixed: after a member hits the weekly limit, nobody is told to carry on, and no held command runs, until the week resets.
+- Fixed: evidence kept two commands apart only by their text without values, so a pass of one could hide a failure of the other. On a branch that parted from the one a task was taken on, it now starts where they part.
+- Fixed: switching a model keeps the permissions of Claude Code's `settings.json`, and a link to it stays a link.
+- Fixed: the command rules read comments, `timeout` and similar wrappers, copies with a redirect or `-t`, and PowerShell's backslash and backtick correctly.
 
 ## 0.1.24 (2026-12-19)
 

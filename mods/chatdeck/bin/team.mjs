@@ -105,7 +105,7 @@ import { validateManifest, expand, expandRun, supportedHere } from './toolkit.mj
 import { developerOn, setDeveloper, configFile } from './devmode.mjs'
 import { appendLogLine, readLogSince } from './logarchive.mjs'
 import { unhandled, entries as unhandledEntries, summarize as unhandledSummary, clear as unhandledClear, logFile as unhandledFile } from './unhandled.mjs'
-import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, addTask, changeTask, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
+import { watchdogCode, helperCode, readJson, heldReportsOf, addHeldReport, takeHeldReports, isRoutineReport, REPORT_HOLD_MS, requestsOf, addRequest, closeRequest, usage, addHold, holdsOf, updateHold, addFyi, takeFyis, fyiBlock, addQuestion, questionsOf, updateQuestion, boardOf, addTask, changeTask, changeTeamFile, setTeam, addDecision, removeTask, claimNext, archiveDone, findTask, readArchive, doneTime, nextTaskFor, byRank, orderTasks, STATUSES, proposeRules, appliedRules, setRules, settingsPathOf } from './teamkit.mjs'
 import { runStats } from './stats.mjs'
 import { noteCause, readWakes, reportOf, formatReport, replayOf, formatReplay } from './wakes.mjs'
 import { ghUserFor, ghEnv } from './ghcred.mjs'
@@ -123,7 +123,7 @@ import { inRef } from './stages.mjs'
 import { gitPosition, markInstalled, markReleased, readInstalled, writeInstalled } from './stages.mjs'
 import { runCheck, recordCheck, readChecks, checksFile, tailOf, redact, lineOf, gitTop, treeFingerprint, headOf, buildEvidence, evidenceLines, verifyEvidence, verifyText, cleanTestEnv } from './evidence.mjs'
 import { pendingReleaseApprovals } from './gaterules.mjs'
-import { settingOf, writeTeamSetting } from './autoresume.mjs'
+import { settingOf } from './autoresume.mjs'
 import { idleCloseOf } from './closing.mjs'
 import { autoTrust } from './foldertrust.mjs'
 import { checkRules, allowedKinds, parseDecision, permissionsText, changedKinds } from './gaterules.mjs'
@@ -422,7 +422,7 @@ const KIT_BASE = ['REPL', 'Poll', 'Bash', 'PowerShell', 'Read', 'Edit', 'Write',
 const KIT_EXTRAS = { agents: ['Agent'], artifacts: ['Artifact', 'ArtifactComments', 'ArtifactData', 'Skill', 'ToolSearch'], skills: ['Skill'], mcp: ['ToolSearch'] }
 const kitsFile = (id) => join(dirOf(id), 'kits.json')
 function kitsOf(id) { try { return JSON.parse(readFileSync(kitsFile(id), 'utf8')) } catch { return {} } }
-function setKit(id, name, kit) { const k = kitsOf(id); k[name] = kit; mkdirSync(dirOf(id), { recursive: true }); writeFileSync(kitsFile(id), JSON.stringify(k, null, 2)) }
+function setKit(id, name, kit) { mkdirSync(dirOf(id), { recursive: true }); changeTeamFile(id, 'kits.json', {}, (k) => { k[name] = kit }) }
 
 // MCP servers a member can be given one at a time (kit part "mcp:<server>"; bare "mcp" is every server).
 // The list comes from `claude mcp list` in the team's folder (it checks each server, so it takes a while) and is kept
@@ -679,11 +679,10 @@ function makeWorktree(id, name, cwd, fromRef = null) {
   // The project's local permission rules (not in git) apply in the worktree too.
   const local = join(root, '.claude', 'settings.local.json')
   if (existsSync(local)) { try { mkdirSync(join(path, '.claude'), { recursive: true }); writeFileSync(join(path, '.claude', 'settings.local.json'), readFileSync(local)) } catch {} }
-  const all = worktreesOf(id); all[name] = { path: path.replace(/\\/g, '/'), root: root.replace(/\\/g, '/'), at: now() }
-  writeFileSync(worktreesFile(id), JSON.stringify(all, null, 2))
+  const wtRec = changeTeamFile(id, 'worktrees.json', {}, (all) => (all[name] = { path: path.replace(/\\/g, '/'), root: root.replace(/\\/g, '/'), at: now() }))
   // A33 item 2: the repo's account (a git-author standing rule, team rules) goes into the worktree's own git config; the gate refuses any other author.
   let author = null; try { const ga = gitAuthorFor(HOME, repoOf(path)); if (ga) { const r = applyAuthor(path, ga.author); author = r.set ? { set: r.set, rule: ga.id } : { error: r.error, rule: ga.id } } } catch {}
-  return { path: all[name].path, root: all[name].root, created, ...(fromRef ? { from: fromRef } : {}), ...(author ? { author } : {}) }
+  return { path: wtRec.path, root: wtRec.root, created, ...(fromRef ? { from: fromRef } : {}), ...(author ? { author } : {}) }
 }
 // What an idle member would carry into a new task, for Jev's reuse question (counts and sizes only: no paths or code leave the machine).
 // Context: its conversation's size and turns. Files: what its worktree has changed, and how many the new task names.
@@ -1044,11 +1043,11 @@ async function main() {
   }
   // R6: team autoresume [status] | on | off | cap <n>: the team's own opt-in for resuming members by itself (bin/autoresume.mjs). Spends tokens, so it is the person's call: not for a member.
   if (cmd === 'autoresume') {
-    const f = join(dirOf(teamId), 'team.json'), sub = argv[0] || 'status'
+    const sub = argv[0] || 'status'
     if (sub !== 'status') {
       if (myTerm && labelsOf(myTerm).team && labelsOf(myTerm).role !== 'lead') fail('team autoresume ' + sub + ' is for the person (the lead records it after they said yes)')
-      if (sub === 'on' || sub === 'off') writeTeamSetting(f, { auto_resume: sub === 'on' })
-      else if (sub === 'cap' && /^\d+$/.test(String(argv[1] || ''))) writeTeamSetting(f, { auto_resume_cap: Number(argv[1]) })
+      if (sub === 'on' || sub === 'off') setTeam(teamId, { auto_resume: sub === 'on' })
+      else if (sub === 'cap' && /^\d+$/.test(String(argv[1] || ''))) setTeam(teamId, { auto_resume_cap: Number(argv[1]) })
       else fail('team autoresume [status] | on | off | cap <n per day>')
       log(teamId, { kind: 'decision', from: (myTerm && labelsOf(myTerm)['chatdeck.name']) || 'person', to: 'lead', text: 'auto_resume ' + argv.join(' ') })
     }
@@ -1058,11 +1057,11 @@ async function main() {
   }
   // T132: team idleclose [status] | on | off: this team's own idle-closing switch (team.json idle_close), no developer mode needed. A team that never chose follows the global heal setting.
   if (cmd === 'idleclose') {
-    const f = join(dirOf(teamId), 'team.json'), sub = argv[0] || 'status'
+    const sub = argv[0] || 'status'
     if (sub !== 'status') {
       if (myTerm && labelsOf(myTerm).team && labelsOf(myTerm).role !== 'lead') fail('team idleclose ' + sub + ' is for the person (the lead records it after they said yes)')
       if (sub !== 'on' && sub !== 'off') fail('team idleclose [status] | on | off')
-      writeTeamSetting(f, { idle_close: sub === 'on' })
+      setTeam(teamId, { idle_close: sub === 'on' })
       log(teamId, { kind: 'decision', from: (myTerm && labelsOf(myTerm)['chatdeck.name']) || 'person', to: 'lead', text: 'idle_close ' + sub })
     }
     let g = false; try { g = Boolean(healConfig().idle_close) } catch {}
@@ -1166,7 +1165,7 @@ async function main() {
     const id = explicitTeam; const name = argv.join(' ').trim()
     const info = id && teamInfo(id)
     if (!info || !name) fail('rename needs --team <id> and a new name')
-    info.name = name; writeFileSync(join(dirOf(id), 'team.json'), JSON.stringify(info, null, 2))
+    setTeam(id, { name })
     out({ renamed: id, name })
     return
   }
@@ -1188,8 +1187,7 @@ async function main() {
     log(id, { kind: 'msg', from: 'you', to: 'lead', text: goal })
     const s = spawnClaude({ id, name: 'lead', role: 'lead', model: pick.model, effort: pick.effort, prompt: leadPrompt(id, info), cwd, outlive: true, picked: pick.by })
     if (!s.ok) fail('could not start the lead: ' + s.raw.stderr.trim())
-    info.lead = s.address
-    writeFileSync(join(dirOf(id), 'team.json'), JSON.stringify(info, null, 2))
+    setTeam(id, { lead: s.address })
     log(id, { kind: 'start', from: 'you', to: 'lead', address: s.address, role: 'lead', model: pick.model, effort: pick.effort, route: { choice: 'model', p: pick.p, why: pick.why, score: pick.score, conf: pick.conf, by: pick.by, ...(pick.soft ? { soft: true } : {}) } })
     ensureWatchdog(id)
     out({ team: id, lead: s.address, model: pick.model, effort: pick.effort })
@@ -1206,8 +1204,7 @@ async function main() {
     const pick = await pickModel(info.goal, 'lead')
     const s = spawnClaude({ id, name: 'lead', role: 'lead', model: pick.model, effort: pick.effort, prompt: leadPrompt(id, info), cwd: info.cwd, outlive: true, picked: pick.by })
     if (!s.ok) fail('could not start the lead: ' + s.raw.stderr.trim())
-    info.lead = s.address
-    writeFileSync(join(dirOf(id), 'team.json'), JSON.stringify(info, null, 2))
+    setTeam(id, { lead: s.address })
     log(id, { kind: 'start', from: 'you', to: 'lead', address: s.address, role: 'lead', model: pick.model, effort: pick.effort, route: { choice: 'model', p: pick.p, why: pick.why, score: pick.score, conf: pick.conf } })
     out({ team: id, lead: s.address, model: pick.model, effort: pick.effort })
     return
@@ -1748,12 +1745,10 @@ async function main() {
     if (dryFallback) r.stopped = (r.stopped ? r.stopped + '\n' : '') + 'NOT INSTALLED: this was the dry run only. A real install needs the person\'s allow install (team decided "allow install") or an active standing install policy covering ' + (shipCtx ? 'every branch shipped (' + shipCtx.sources.join(', ') + ')' : arg) + ' for this team (team policy list); missing: ' + dryFallback.join(', ') + '.'
     log(teamId, { kind: 'task', from: myName, to: 'board', text: (shipCtx ? 'ship ' + shipCtx.sources.join(' ') + ' as ' : cmd + ' ') + arg + ': ' + (r.ok ? (dry ? 'dry run ok' + (dryFallback ? ' (no permission: not installed)' : '') : 'ok') : 'stopped: ' + String(r.stopped || '').slice(0, 160)) })
     // The ban comes back once it is done, so each install or release is the person's own decision (a standing policy may cover it later).
-    if (usedApproval) { const f = join(dirOf(teamId), 'decisions.json'), all = readJson(f, []); all.push({ id: 'D' + (all.length + 1), by: 'team', in: myName, text: 'spent release ' + usedApproval + ' -- after release ' + arg, at: now() }); const tmp = f + '.tmp'; writeFileSync(tmp, JSON.stringify(all, null, 2)); renameSync(tmp, f); log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: all[all.length - 1].id + ': release approval of ' + usedApproval + ' spent (after release ' + arg + ')' }) }
+    if (usedApproval) { const { d } = addDecision(teamId, { by: 'team', in: myName, text: 'spent release ' + usedApproval + ' -- after release ' + arg, at: now() }); log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: d.id + ': release approval of ' + usedApproval + ' spent (after release ' + arg + ')' }) }
     if (!dry && !usedPolicy) { // whatever happened: an early stop must not leave the permission open for the gate
-      const f = join(dirOf(teamId), 'decisions.json'), all = readJson(f, []), text = 'forbid ' + needed.join(', ') + ' -- after ' + cmd + ' ' + arg
-      const before = allowedKinds(all)
-      all.push({ id: 'D' + (all.length + 1), by: 'team', in: myName, text, at: now() }); const tmp = f + '.tmp'; writeFileSync(tmp, JSON.stringify(all, null, 2)); renameSync(tmp, f)
-      const ch = changedKinds(before, allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: all[all.length - 1].id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') + ' (after ' + cmd + ' ' + arg + ')' })
+      const { d, before, all } = addDecision(teamId, { by: 'team', in: myName, text: 'forbid ' + needed.join(', ') + ' -- after ' + cmd + ' ' + arg, at: now() })
+      const ch = changedKinds(allowedKinds(before), allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: d.id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') + ' (after ' + cmd + ' ' + arg + ')' })
     }
     out(cmd === 'release' ? releaseText(arg, r) : installText(shipCtx ? 'ship ' + shipCtx.sources.join(' ') + ' (' + arg + ')' : arg, r)); process.exitCode = r.ok ? (dryFallback ? 2 : 0) : 1; return
   }
@@ -1927,8 +1922,7 @@ async function main() {
         if (n.code === 0 && Number(n.out) > 0) fail(n.out + ' commit' + (n.out === '1' ? '' : 's') + ' in ' + w.path + ' are on no branch and would be lost. Keep them first: git -C "' + w.path + '" switch -c work/' + rm.toLowerCase())
       }
       if (existsSync(w.path)) { const r = git(w.root, ['worktree', 'remove', w.path]); if (r.code !== 0) fail('git refused: ' + (r.err || r.out).slice(0, 300) + ' (commit or push its work first)') }
-      for (const n of [rm.toLowerCase(), ...shared]) delete all[n]
-      writeFileSync(worktreesFile(teamId), JSON.stringify(all, null, 2))
+      changeTeamFile(teamId, 'worktrees.json', {}, (now) => { for (const n of [rm.toLowerCase(), ...shared]) delete now[n] })
       out({ removed: rm, path: w.path }); return
     }
     out(Object.entries(all).map(([n, w]) => { const st = existsSync(w.path) ? git(w.path, ['status', '--porcelain', '--branch']) : null; const lines = st ? st.out.split('\n') : []; return { name: n, path: w.path, branch: st ? (lines[0] || '').replace(/^## /, '') : 'missing', changed: st ? lines.slice(1).filter(Boolean).length : undefined, running: !!findMember(n) } }))
@@ -1950,9 +1944,9 @@ async function main() {
       const pick = (q0.options || []).find((o) => o.toLowerCase() === text.toLowerCase()); if (!pick) fail(q0.id + ': answer Release or Not yet')
       answerText = pick
       if (pick === 'Release') {
-        const f = join(dirOf(teamId), 'decisions.json'), all = readJson(f, []), lines = q0.ship.requests.map((a) => 'approve release ' + a)
-        all.push({ id: 'D' + (all.length + 1), by: 'you', in: 'coordination', text: lines.join('\n') + ' -- ship card ' + q0.id, at: now() }); const tmp = f + '.tmp'; writeFileSync(tmp, JSON.stringify(all, null, 2)); renameSync(tmp, f)
-        log(teamId, { kind: 'decision', from: 'you', to: 'lead', text: all[all.length - 1].id + ': ' + lines.join(', ') })
+        const lines = q0.ship.requests.map((a) => 'approve release ' + a)
+        const { d } = addDecision(teamId, { by: 'you', in: 'coordination', text: lines.join('\n') + ' -- ship card ' + q0.id, at: now() })
+        log(teamId, { kind: 'decision', from: 'you', to: 'lead', text: d.id + ': ' + lines.join(', ') })
         answerText = 'Release: approved ' + q0.ship.requests.join(', ') + ' (' + q0.ship.commit.slice(0, 9) + '). Run team release <version> for it (one run uses the approval)'
       }
     }
@@ -2053,7 +2047,7 @@ async function main() {
     const tinfo = readJson(teamPath, {})
     if (skip !== undefined) {
       if (!String(skip).trim()) fail('--skip needs the person\'s words: team kickoff --skip "<what they said>"')
-      writeFileSync(teamPath, JSON.stringify({ ...tinfo, ...(kind ? { kind } : {}), scopeSkipped: { at: now(), by: myName, words: String(skip).trim() } }, null, 2))
+      setTeam(teamId, { ...(kind ? { kind } : {}), scopeSkipped: { at: now(), by: myName, words: String(skip).trim() } })
       log(teamId, { kind: 'decision', from: myName, to: 'team', text: 'scope round skipped' + (kind ? ' (kind ' + kind + ')' : '') + ', the person said: ' + String(skip).trim().slice(0, 160) })
       out({ skipped: true, ...(kind ? { kind } : {}), note: 'The scope gate is open. Logged with the person\'s words.' }); return
     }
@@ -2064,29 +2058,26 @@ async function main() {
     const already = questionsOf(teamId).filter((q) => q.kickoff && q.status === 'open')
     if (already.length && !has('--again')) fail('a kickoff round is already open (' + already.map((q) => q.id).join(', ') + '): wait for the answers, or --again to ask a new one')
     const ids = round.map((x) => { const q = addQuestion(teamId, { style: 'card', q: shortTitle('Kickoff (' + kind + '): ' + x.q, 79), ...(('Kickoff (' + kind + '): ' + x.q).length > 80 ? { details: x.q } : {}), options: x.options, default: x.default, reversible: x.reversible, deadline, from: myName, by: myName, kickoff: kind, item: x.key }); log(teamId, { kind: 'ask', from: myName, to: 'you', text: q.q, question: q.id }); return q.id })
-    writeFileSync(teamPath, JSON.stringify({ ...readJson(teamPath, {}), kind }, null, 2))
+    setTeam(teamId, { kind })
     ensureWatchdog(teamId)
     out({ kind, asked: ids, deadline, note: 'One round, in Coordination under "Questions for you". The scope gate opens with the first answer (or a reversible default after the deadline). Record the person\'s ask verbatim (team request add) and end your turn.' + (kind === 'audit' ? ' Audit kind: the gate keeps this team read-only toward external systems and refuses downloads unless the person allows them (team decided "allow download").' : '') }); return
   }
   if (cmd === 'request') {
     const sub = argv.shift()
-    const asksPath = join(dirOf(teamId), 'asks.json')
     if (sub === 'add') {
       const tagFlag = flag('--tag')
       const text = argv.join(' ').trim(); if (!text) fail('request add needs the ask, verbatim: team request add "<the person\'s words>"')
-      let a = addAsk(teamId, text, myName); log(teamId, { kind: 'ask', from: myName, to: 'board', text: a.id + ' asked: ' + text.slice(0, 200) })
       // A33 item 9: a UI request (tag ui, by --tag or by words in the person's ask) closes its tasks only after a live check.
       const tags = [...new Set([...(tagFlag ? tagFlag.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : []), ...(UI_WORDS.test(text) ? ['ui'] : [])])]
-      if (tags.length) { const all = asksOf(teamId); const r = all.find((x) => x.id === a.id); r.tags = tags; writeFileSync(asksPath, JSON.stringify(all, null, 2)); a = r }
+      const a = addAsk(teamId, text, myName, tags.length ? { tags } : {}); log(teamId, { kind: 'ask', from: myName, to: 'board', text: a.id + ' asked: ' + text.slice(0, 200) })
       out({ ...a, tip: 'Link the tasks for it: team task add "<title>" --request ' + a.id + (tags.includes('ui') ? '. Tagged ui: its tasks are done only after a live check (team check team smoke, or a render test); not UI work? team request untag ' + a.id + ' ui' : '') }); return
     }
     if (sub === 'tag' || sub === 'untag') {
       const aid = (argv.shift() || '').toUpperCase(), tag = (argv.shift() || '').toLowerCase()
       if (!aid || !tag) fail('request ' + sub + ' needs an ask id and a tag: team request ' + sub + ' A3 ui')
       if (myTerm && labelsOf(myTerm).team && labelsOf(myTerm).role !== 'lead' && myName !== 'lead') fail('only the lead tags requests: team report "<why>" to the lead')
-      const all = asksOf(teamId), r = all.find((x) => x.id === aid); if (!r) fail('no ask ' + aid)
-      const set = new Set(r.tags || []); sub === 'tag' ? set.add(tag) : set.delete(tag); r.tags = [...set]
-      writeFileSync(asksPath, JSON.stringify(all, null, 2)); log(teamId, { kind: 'ask', from: myName, to: 'board', text: aid + ' ' + sub + 'ged ' + tag })
+      const r = changeTeamFile(teamId, 'asks.json', [], (all) => { const x = all.find((y) => y.id === aid); if (!x) return null; const set = new Set(x.tags || []); sub === 'tag' ? set.add(tag) : set.delete(tag); x.tags = [...set]; return x }); if (!r) fail('no ask ' + aid)
+      log(teamId, { kind: 'ask', from: myName, to: 'board', text: aid + ' ' + sub + 'ged ' + tag })
       out({ id: aid, tags: r.tags }); return
     }
     if (sub === 'list' || !sub) {
@@ -2411,7 +2402,7 @@ async function main() {
       const head = 'Task ' + id + ' is handed over to you by ' + myName + (tk.owner ? ' (it was ' + tk.owner + "'s)" : '') + ' and is in your Doing. Work in ' + cwd + ' (same worktree and branch: do not make a new one). Read the brief, then carry on from the last checkpoint. Checkpoint as you go: team task progress ' + id + ' "<done>" --next "<next>".\n\n'
       changeTask(teamId, id, { owner: nm, status: 'doing' }, myName, 'handed over' + (prev.owner ? ' from ' + prev.owner : '') + ' to ' + nm)
       if (newName) {
-        const all = worktreesOf(teamId); all[nm] = { ...wt, at: now(), sharedWith: tk.owner || null }; writeFileSync(worktreesFile(teamId), JSON.stringify(all, null, 2))
+        changeTeamFile(teamId, 'worktrees.json', {}, (all) => { all[nm] = { ...wt, at: now(), sharedWith: tk.owner || null } })
         const f = formerMembers(teamId).byName.get(tk.owner) || {}, er = endedOf(teamId)[tk.owner] || {}
         const model = er.model || f.model || 'sonnet', effort = er.effort || f.effort || 'medium'
         const fresh = boardOf(teamId).tasks.find((x) => x.id === id)
@@ -2550,19 +2541,15 @@ async function main() {
   // FYI, which starts no turn: the lead records decisions in the spec in batches instead of one message at a time.
   if (cmd === 'decided' || cmd === 'decisions') {
     const f = join(dirOf(teamId), 'decisions.json')
-    let all = []; try { all = JSON.parse(readFileSync(f, 'utf8')) } catch {}
-    if (cmd === 'decisions') { out(all); return }
+    if (cmd === 'decisions') { out(readJson(f, [])); return }
     const ctxD = contextFiles(flag('--context'))
     const text = argv.join(' ').trim()
     if (!text) fail('decided needs the decision')
-    const d = { id: 'D' + (all.length + 1), by: 'you', in: myName, text: text + contextBlock(ctxD), at: now() }
-    const before = allowedKinds(all)
-    all.push(d)
-    const tmp = f + '.tmp'; writeFileSync(tmp, JSON.stringify(all, null, 2)); renameSync(tmp, f)
+    const { d, before, all } = addDecision(teamId, { by: 'you', in: myName, text: text + contextBlock(ctxD), at: now() })
     // A permission decision (allow / forbid) lives in decisions.json; the log gets one line per actual change of state, none for a repeat (a forbid after the automatic re-ban).
     const perm = text.split('\n').some((l) => parseDecision(l))
     if (!perm) log(teamId, { kind: 'decision', from: myName, to: 'lead', text: d.id + ': ' + text })
-    else { const ch = changedKinds(before, allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: myName, to: 'lead', text: d.id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') }) }
+    else { const ch = changedKinds(allowedKinds(before), allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: myName, to: 'lead', text: d.id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') }) }
     if (myName !== 'lead') { addFyi(teamId, { to: 'lead', from: myName, text: 'Decision ' + d.id + ', made by the person in ' + myName + "'s chat: " + d.text + (/[.!?]$/.test(d.text) ? '' : '.') + ' Record it with the team\'s decisions (the spec) when you next update it; no reply needed.' }); ensureWatchdog(teamId) }
     out({ recorded: d.id, note: myName !== 'lead' ? 'The lead gets it as an FYI, which starts no turn. If it changes a teammate\'s current work, tell that teammate too.' : undefined })
     return
@@ -2784,7 +2771,7 @@ async function main() {
       }
       const s = spawnClaude({ id: teamId, name: p.name, role: p.role, life: isLead ? undefined : p.life, model: p.model, effort: p.effort, prompt, cwd: p.cwd, outlive: true, parent: isLead ? undefined : lead || undefined, picked: p.picked, resume: p.sid || undefined, task: isLead ? undefined : p.task })
       if (!s.ok) { skipped.push({ name: p.name, why: s.raw.stderr.trim().slice(0, 200) }); continue }
-      if (isLead) { lead = s.address; info.lead = s.address; writeFileSync(join(dirOf(teamId), 'team.json'), JSON.stringify(info, null, 2)) }
+      if (isLead) { lead = s.address; info.lead = s.address; setTeam(teamId, { lead: s.address }) }
       noteCause(teamId, p.name, 'resume', myName)
       // T210 item 7: a resume within 15 minutes of an offer for this member is the offer taken (the offer row alone cannot say).
       const offeredBefore = readLogSince(dirOf(teamId), new Date(Date.now() - OFFER_WINDOW_MS).toISOString()).some((e) => e.kind === 'offer' && e.to === p.name)
@@ -2828,8 +2815,7 @@ async function main() {
     if (m) { const r = spawnSync('node', [join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs'), 'reload', who, '--reason', 'kit', '--team', teamId], { encoding: 'utf8', env: process.env }); try { reloaded = JSON.parse(r.stdout) } catch { reloaded = { error: (r.stderr || r.stdout || '').trim().slice(0, 300) } } }
     // A member that is working (one changing its own kit always is) is not reloaded now: the watchdog does it once it is idle.
     if (m && reloaded && Array.isArray(reloaded.skipped) && reloaded.skipped.some((x) => x.name === who && /working/.test(x.why))) {
-      const f = join(dirOf(teamId), 'kit-reload.json'), q = readJson(f, {}); q[who] = { at: now(), kit }
-      writeFileSync(f, JSON.stringify(q, null, 2)); reloaded.queued = 'the watchdog reloads ' + who + ' once it is idle'
+      changeTeamFile(teamId, 'kit-reload.json', {}, (q) => { q[who] = { at: now(), kit } }); reloaded.queued = 'the watchdog reloads ' + who + ' once it is idle'
     }
     out({ name: who, kit, was: current, reloaded: m ? reloaded : 'not running: takes effect when it is resumed' })
     return

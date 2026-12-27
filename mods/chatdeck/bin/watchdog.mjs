@@ -35,7 +35,7 @@ import { appendFileSync, mkdirSync } from 'node:fs'
 import { noteCause, readCauses, readWakes, causeFor, CAUSE_WINDOW_MS, turnTokens, progressOf, wakeRecord, appendWake } from './wakes.mjs'
 import { sweepSelftestLeaks, answerGroups, answerBatchText, isLocked, unlockedUntold, changeTask, answersDue, teamInfo } from './teamkit.mjs'
 import { relayOutcomes, relayEnvelope, RELAY_MS } from './relay.mjs'
-import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
+import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
 
 const argv = process.argv.slice(2)
 // --all: one watchdog for every team (Chatdeck starts this one); --team <id>: just that team (one look with --once,
@@ -166,7 +166,8 @@ function tick() {
   if (!ms.length) { S.emptySince = S.emptySince || t; if (!DRY) writeJson(stateFile, S); return t - S.emptySince < T.gone } else S.emptySince = null
   const u = usage()
   if (DRY) process.stdout.write('[dry] sees ' + ms.map((m) => m.name + ' ' + m.state + (m.kind ? '(' + m.kind + ')' : '') + ' ' + Math.round(contextTokens(m.address) / 1000) + 'k').join(', ') + '; usage 5h ' + (u.fiveHour ? u.fiveHour.pct + '%' : '?') + ', ' + u.advice + '\n')
-  const limitNear = u.known && u.fiveHour && u.fiveHour.pct >= 98
+  // The weekly limit stops a member like the 5-hour one, but doesn't end with that window: until it resets nobody is told to carry on.
+  const weekFull = Boolean(u.known && u.week && u.week.pct >= 98), limitNear = weekFull || Boolean(u.known && u.fiveHour && u.fiveHour.pct >= 98)
   // Which code this watchdog runs: a team command that finds it out of date restarts it (ensureWatchdog).
   S.code = CODE; S.beat = t
   // A team message: logged when it went out, and when it could not be delivered (Herdr refused it, or the terminal is
@@ -283,7 +284,7 @@ function tick() {
   for (const m of ms) {
     if (m.state === 'working' || S.limitStopped[m.name]) continue
     if (stoppedOnLimit(m.address)) {
-      S.limitStopped[m.name] = { at: new Date(t).toISOString(), until: (u.fiveHour && u.fiveHour.resetsAt) || null }
+      S.limitStopped[m.name] = { at: new Date(t).toISOString(), until: (weekFull ? u.week.resetsAt : u.fiveHour && u.fiveHour.resetsAt) || null }
       if (!DRY) snapshotOf(m, 'stopped on a usage limit')   // B2: its uncommitted work is saved at once
     }
   }
@@ -500,15 +501,15 @@ function tick() {
   // 3c. A kit changed while its member was working (team tools queues it in kit-reload.json): reload it once it is idle
   //     for 10 seconds, so the new kit takes effect.
   {
-    const qf = teamFile(id, 'kit-reload.json'), q = readJson(qf, {})
+    const q = readJson(teamFile(id, 'kit-reload.json'), {}), unqueue = (n) => changeTeamFile(id, 'kit-reload.json', {}, (all) => { delete all[n]; return true })
     for (const n of Object.keys(q)) {
       const m = ms.find((x) => x.name === n)
-      if (!m) { if (!DRY) { delete q[n]; writeJson(qf, q) } continue }   // not running: it takes the kit when resumed
+      if (!m) { if (!DRY) unqueue(n); continue }   // not running: it takes the kit when resumed
       const p = S.members[n]
       if (m.state === 'working' || m.state === 'blocked' || !p || !p.since || t - p.since < 10000) continue
       if (DRY) { say(n, 'would reload it to apply its new kit'); continue }
       const r = spawnSync('node', [TEAM, 'reload', n, '--reason', 'kit', '--team', id], { encoding: 'utf8', env: { ...process.env, HC_TERMINAL_ID: '' } })
-      if (r.status === 0 && !/working|waiting on a prompt/.test(r.stdout || '')) { delete q[n]; writeJson(qf, q) }
+      if (r.status === 0 && !/working|waiting on a prompt/.test(r.stdout || '')) unqueue(n)
       say(n, r.status === 0 ? 'reloaded in its own conversation to apply its new kit' : 'could not reload it: ' + (r.stderr || '').trim().slice(0, 200))
     }
   }
