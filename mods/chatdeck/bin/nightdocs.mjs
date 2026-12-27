@@ -1,8 +1,8 @@
 // The two documents of a Night Shift (specs/night-shift.md section 7). PURE. Results, commits, times and refusals come from Chatdeck's records;
 // the Lead's own words are used only where words are needed, so a shift that broke off still gets both.
 import { gitWord } from './nightrepo.mjs'
-import { some, clock } from './looks.mjs'
-const long = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min' }
+import { some, clock, left } from './looks.mjs'
+const long = (a, b) => left(new Date(b) - new Date(a))
 const one = (s) => String(s ?? '').replace(/\s*\n\s*/g, ' ').trim()
 const bullets = (l, none) => (l.length ? l.map((x) => '- ' + one(x)).join('\n') : none)
 

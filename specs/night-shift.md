@@ -232,7 +232,7 @@ Each phase is shown working to the person before the next begins.
 5. **Chatdeck.** The button, form, briefing and morning buttons.
 6. **Rehearsal.** A full night on a throwaway copy of a real project, reviewed together.
 
-**Built (phase 3):** `bin/nightshift.mjs` (clock-in to clock-out), `nightlead.mjs` (how the Lead reports), `nightstate.mjs`
+**Built (phase 3):** `bin/nightshift.mjs` (clock-in to clock-out), `nightprompts.mjs` (what the agents are told), `nightclaude.mjs` (runs Claude Code), `nightlead.mjs` (how the Lead reports), `nightstate.mjs`
 (records and checks), `nightdocs.mjs` (both documents) and `nightsample.mjs` (a project to try it on).
 
 - The Lead runs without a window (`claude -p`), so no trust question or prompt can hold up the night. Its progress is

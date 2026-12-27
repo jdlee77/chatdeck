@@ -5,9 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { list, change, inside, singles, search, add, found, maker, SUGGESTED } from '../mods/chatdeck/bin/skills.mjs'
-import { nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { nightHome, runningFile } from '../mods/chatdeck/bin/nightstate.mjs'
 import { writeJson } from '../mods/chatdeck/bin/store.mjs'
-import { runningFile } from '../mods/chatdeck/bin/nightshift.mjs'
 import { stubUi } from './lib-stubui.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'skills-')), file = join(root, 'state.json'), fake = join(root, 'claude.mjs'), env = { ...process.env, CLAUDE_CONFIG_DIR: join(root, 'cfg'), FAKE: file }, claude = [process.execPath, fake]

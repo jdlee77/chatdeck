@@ -3,7 +3,7 @@
 import { join, basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { events, standing, outcomeFile, docOf } from './nightstate.mjs'
+import { events, standing, outcomeFile, docOf, tally } from './nightstate.mjs'
 import { dataHome, readJson } from './store.mjs'
 import { shiftNow, viewOf } from './nightview.mjs'
 import { shiftFolders, reviewOf, toShow, SHOWN } from './nightmorning.mjs'
@@ -36,8 +36,8 @@ export function phoneData(env = process.env, clock = Date.now) {
     for (const s of shiftFolders(env)) {
       if (out.length >= SHOWN) break
       let review; try { review = reviewOf(s) } catch { continue } if (!toShow({ review })) continue
-      const tasks = standing(events(s.dir)).tasks, n = (st) => tasks.filter((x) => x.state === st).length, id = idOf(s.dir)
-      out.push({ id, project: basename(s.repo), name: s.night.name, done: n('done'), parked: n('parked'), state: review.state }); at.set(id, s)
+      const id = idOf(s.dir)
+      out.push({ id, project: basename(s.repo), name: s.night.name, ...tally(standing(events(s.dir))), state: review.state }); at.set(id, s)
     }
     list = out; places = at; listed = clock(); return list
   }

@@ -2,15 +2,14 @@
 // Waits for the 5-hour limit to reset, then starts the shift the person planned (specs/reset-shift.md, section 3).
 //   node resetshift.mjs wait <plan>      the window opens this in a terminal of its own, so Herdr's window can be closed. Ctrl+C: it won't start.
 // Cancel, Start now and Wait an hour change the plan's file, which is read every few seconds. That also makes a computer that wakes up start it.
-import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { nightHome, events, standing, tally, limitsNow } from './nightstate.mjs'
-import { readJson, writeJson } from './store.mjs'
-import { runningFile, outcomeFile, recover } from './nightshift.mjs'
+import { events, standing, tally, limitsNow, runningFile, outcomeFile } from './nightstate.mjs'
+import { readJson } from './store.mjs'
+import { recover } from './nightshift.mjs'
 import { request, profiles } from './nightdesk.mjs'
-import { readPlan, imWaiting, takePlan, planned, lookQueue, writeQueue, endQueue, isCut, LATE } from './resetplan.mjs'
+import { readPlan, imWaiting, takePlan, planned, lookQueue, writeQueue, endQueue, isCut, missed, finish, LATE } from './resetplan.mjs'
 import { isMain } from './program.mjs'
 import { clock } from './looks.mjs'
 
@@ -22,8 +21,6 @@ export function step(id, env = process.env, now = Date.now()) {
   if (now > p.at + LATE) return 'late'
   recover(env); return readJson(runningFile(env)) || lookQueue(env).queue ? 'wait' : 'start'
 }
-/** Didn't start: the window shows why, next to the list, which is kept. */
-export function missed(p, why, env = process.env) { mkdirSync(nightHome(env), { recursive: true }); writeJson(outcomeFile(env), { state: 'refused', project: p.name, list: p.repo, why, at: Date.now() }) }
 const periodEnd = (env, now) => { const five = limitsNow(env, now).five; return five && five.resets > now ? five.resets : now + 5 * 60 * MIN }
 /** The request the shift starts from, or null (and the person is told). It ends before the 5-hour period does. */
 export function begin(p, env = process.env, now = Date.now()) {
@@ -37,7 +34,7 @@ export async function runAll(p, { env = process.env, say = console.log, start, s
   const prof = profiles(env).find((x) => x.id === p.profile), t0 = Date.now(), end = p.tonight ? p.end : Math.min(t0 + (prof?.minutes ?? 0) * MIN, periodEnd(env, t0) - 5 * MIN)
   const all = planned(p), items = all.map((x) => ({ repo: x.repo, name: x.name, state: 'next' })), save = () => writeQueue(p.id, items, env), used = { week: 0, five: 0 }, tenth = (x) => Math.round(x * 10) / 10
   let halt = prof ? null : 'That profile isn\'t there any more.'
-  endQueue(env); mkdirSync(nightHome(env), { recursive: true }); save()
+  endQueue(env); save()
   for (const [i, x] of all.entries()) {
     const it = items[i], now = Date.now(), minutes = Math.floor((end - now) / MIN)
     halt ??= stopped() ? 'You stopped it.' : isCut(env) ? 'You chose to stop after the project before it.' : i && minutes < 10 ? 'The time was used up.' : null
@@ -55,8 +52,6 @@ export async function runAll(p, { env = process.env, say = console.log, start, s
   }
   finish(items, env); return items
 }
-/** All of them are through: the window shows how each one went. */
-export function finish(items, env = process.env) { writeJson(outcomeFile(env), { state: 'all', items, at: Date.now() }); endQueue(env) }
 export async function waitFor(id, { env = process.env, say = console.log, every = 2000, start, stopped } = {}) {
   let p = readPlan(env); if (p?.id !== id) { say('It isn\'t waiting any more.'); return 'gone' }
   imWaiting(id, env); let told = null

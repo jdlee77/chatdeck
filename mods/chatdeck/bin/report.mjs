@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline'
 import { join, resolve, dirname, basename, relative, isAbsolute, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { nightHome, events, standing } from './nightstate.mjs'
-import { dataHome, readJson, writeJson } from './store.mjs'
+import { dataHome, readJson, writeJson, writeWhole } from './store.mjs'
 import { allShifts } from './nightmorning.mjs'
 import { realPlace } from './nightguard.mjs'
 import { projectOf } from './project.mjs'
@@ -59,7 +59,6 @@ export function placeOf(cwd, env = process.env) {
 }
 /** Brings the kept counts up to date: only new and changed files are read. */
 export async function collect(env = process.env, now = Date.now()) {
-  mkdirSync(home(env), { recursive: true })
   const f = join(home(env), 'counts.json'), had = readJson(f), all = had?.v === 1 ? had : { v: 1, files: {} }, places = new Map(); let changed = false
   for (const p of transcripts(env)) {
     let st; try { st = statSync(p) } catch { continue }
@@ -69,11 +68,10 @@ export async function collect(env = process.env, now = Date.now()) {
     all.files[p] = { size: st.size, mtime: m, cwd, place: old?.place || places.get(cwd) || null, rows: r.rows }; changed = true
   }
   for (const [p, x] of Object.entries(all.files)) { const rows = x.rows.filter((r) => now - r[1] <= KEEP); if (rows.length !== x.rows.length) { x.rows = rows; changed = true } if (!rows.length && now - x.mtime > KEEP) { delete all.files[p]; changed = true } }
-  if (changed || !had) writeCompact(f, all)
+  if (changed || !had) writeWhole(f, JSON.stringify(all))
   limitWeek(env, now); writeJson(join(home(env), 'at.json'), { at: now })
   return all
 }
-const writeCompact = (f, v) => { const t = f + '.' + process.pid + '.tmp'; writeFileSync(t, JSON.stringify(v)); renameSync(t, f) }
 
 // ---- the weekly limit ----
 /** The weeks as the limit counts them, newest last: [{ from, to, used }]. Without a known reset they begin on Monday. used: the highest use seen in that week, in percent, or null. */
@@ -126,7 +124,7 @@ export async function look(env = process.env, now = Date.now()) {
 }
 export function setBudget({ key, pct } = {}, env = process.env) {
   if (typeof key !== 'string' || !key || !(pct === null || (Number.isInteger(pct) && pct >= 1 && pct <= 100))) return { ok: false, why: 'A budget is a whole number from 1 to 100.' }
-  mkdirSync(home(env), { recursive: true }); const f = join(home(env), 'budgets.json'), b = readJson(f, {}); if (pct === null) delete b[key]; else b[key] = pct
+  const f = join(home(env), 'budgets.json'), b = readJson(f, {}); if (pct === null) delete b[key]; else b[key] = pct
   writeJson(f, b); return { ok: true, budgets: b }
 }
 if (isMain(import.meta.url)) answer(async (w, o) => {

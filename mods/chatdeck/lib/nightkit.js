@@ -1,10 +1,12 @@
 // What the pages of the Night Shift window, Night View and the sidebar share. The pages (nightlists.js, nightmany.js, nightprofiles.js, nightreset.js)
-// don't know each other: they go through the window (lib/night.js), which is given to them as v and has a way to each: v.cards, v.list_, v.several, v.form, v.brief.
-import { h_flex } from "gpui-base";
+// don't know each other: they go through the window (lib/night.js), which is given to them as v and has a way to each: v.cards, v.resetList, v.several, v.form, v.brief.
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, openOverlay } from "herdr";
-import { S, askWord } from "./common.js";
+import { S, BIN, askWord, runNode } from "./common.js";
 import { btn } from "./nighttips.js";
 import { openAwake, sleepWarning } from "./awake.js";
+import { profileLine } from "../bin/profiles.mjs";
 
 export const ask = askWord("nightdesk.mjs", 60000);
 /** The message under the page when something was refused or didn't work. */
@@ -19,6 +21,19 @@ export const openNightView = () => { for (const id of [openId, viewId]) if (id !
 export const commandsOf = (pr) => { const s = pr?.settings ?? {}; return [...new Set([...(s.commands ?? []), ...(pr?.suggested ?? [])])].map((line) => { const fresh = Boolean(pr?.fresh?.includes(line)); return { line, fresh, on: !s.commands || s.commands.includes(line) || fresh }; }); };
 /** The ticked ones, and the one typed in the field under them. */
 export const chosen = (commands, more) => { const extra = more.value().trim(); return [...commands.filter((c) => c.on).map((c) => c.line), ...(extra ? [extra] : [])]; };
+
+/** Starts one of the shift's programs in a terminal of its own; false when Herdr couldn't. */
+export const inTerminal = (name, args, repo) => runNode(name, [BIN() + "/" + args[0], ...args.slice(1)], repo).then((h) => Boolean(h) && (h.code ?? 0) === 0, () => false);
+/** The terminal a plan waits in (r: what reset-plan answered). Without it the plan is taken back, and v says so; what: who couldn't start. */
+export async function waitIn(v, r, name, what) {
+  if (await inTerminal(name, ["resetshift.mjs", "wait", r.plan.id], r.repo)) return true;
+  await ask("reset-cancel", { id: r.plan.id }); v.msg = oops(null, "Herdr couldn't open a terminal for the " + what + "."); return false;
+}
+/** What a button does that opens another page. */
+export const go = (f) => (_e, cx) => { cx.spawn(async (cx) => { await f(cx); }); };
+/** The profiles under an opened choice; id: the one chosen now. */
+export const profileMenu = (t, name, all, id, pick) => v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden().children((all ?? []).map((p) => v_flex().id(name + "-" + p.id).px(9).py(6).gap(1).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => pick(p, cx))
+  .child(div().text_size(13).text_color(p.id === id ? t.accent : t.foreground).child(p.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(p)))));
 
 // Whether this computer stays awake for a shift: at the top of a start form when it wouldn't, else in the lines under it.
 const awakeBtn = (t) => h_flex().child(btn(t, "ni-awake", "Keep the computer awake…", () => openAwake()));

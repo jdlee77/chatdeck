@@ -6,11 +6,12 @@
 //   node setup.mjs connect [--replace] both of the next two; a status line you already have stays, unless --replace
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
 //   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
-import { join, dirname, basename } from 'node:path'
+import { existsSync, readFileSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
+import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { isMain } from './program.mjs'
+import { writeJson } from './store.mjs'
 
 // The same as keys.json in the repository, which isn't installed (scripts/test-setup.mjs keeps them equal).
 export const SECTION = 'layout:chatdeck'
@@ -45,7 +46,7 @@ export function barState(json) {
 export const withBar = (json, command) => ({ ...(json ?? {}), statusLine: { type: 'command', command, padding: 0 } })
 
 /** { json } (null: no file yet), or { error }. */
-export function readJson(path) {
+export function readSettings(path) {
   let text
   try { text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '') } catch (e) { return e.code === 'ENOENT' ? { json: null } : { error: "couldn't be read (" + e.code + ')' } }
   if (!text.trim()) return { json: null }
@@ -58,10 +59,7 @@ function change(path, next, data) {
     const dir = join(data, 'backups', 'setup-' + new Date().toISOString().replace(/[:.]/g, '-'))
     mkdirSync(dir, { recursive: true }); backup = join(dir, basename(path)); copyFileSync(real, backup)
   }
-  mkdirSync(dirname(real), { recursive: true })
-  const tmp = real + '.' + process.pid + '.tmp'
-  writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n'); renameSync(tmp, real)
-  return backup
+  writeJson(real, next); return backup
 }
 
 export function paths(env = process.env) {
@@ -93,18 +91,18 @@ export const powerNow = () => (process.platform === 'darwin' ? macPower(says('pm
 export const power = (platform = process.platform, query = askPower) => (platform !== 'win32' ? null : { sleep: pluggedIn(query('SUB_SLEEP', 'STANDBYIDLE')), hibernate: pluggedIn(query('SUB_SLEEP', 'HIBERNATEIDLE')), screen: pluggedIn(query('SUB_VIDEO', 'VIDEOIDLE')) })
 
 export function status(p = paths()) {
-  const k = readJson(p.keys), s = readJson(p.settings)
+  const k = readSettings(p.keys), s = readSettings(p.settings)
   return { node: process.versions.node, git: version('git'), claude: version('claude'), system: process.platform, keys: k.error ? { error: k.error } : keysState(k.json), ...(s.error ? { bar: 'error', error: s.error } : barState(s.json)) }
 }
 export const powerStatus = () => ({ system: process.platform, gnome: isGnome(), power: powerNow() })
 export function addKeys(p = paths()) {
-  const k = readJson(p.keys)
+  const k = readSettings(p.keys)
   if (k.error) return { ok: false, error: 'keys.json ' + k.error }
   if (!keysState(k.json).missing.length) return { ok: true, same: true }
   return { ok: true, backup: change(p.keys, withKeys(k.json), p.data) }
 }
 export function connectBar(p = paths(), replace = false, platform = process.platform) {
-  const s = readJson(p.settings)
+  const s = readSettings(p.settings)
   if (s.error) return { ok: false, error: "Claude Code's settings.json " + s.error }
   const now = barState(s.json)
   if (now.bar === 'on') return { ok: true, same: true }
@@ -113,7 +111,7 @@ export function connectBar(p = paths(), replace = false, platform = process.plat
 }
 /** The keys and the status bar in one go. Each is done whether or not the other can be. */
 export function connect(p = paths(), replace = false, platform = process.platform) {
-  const k = addKeys(p), s = readJson(p.settings), mine = !s.error && !replace && barState(s.json).bar === 'other', b = mine ? { ok: true } : connectBar(p, replace, platform), bad = [k, b].filter((x) => !x.ok).map((x) => x.error)
+  const k = addKeys(p), s = readSettings(p.settings), mine = !s.error && !replace && barState(s.json).bar === 'other', b = mine ? { ok: true } : connectBar(p, replace, platform), bad = [k, b].filter((x) => !x.ok).map((x) => x.error)
   return { ok: !bad.length, ...(bad.length ? { error: bad.join('; ') } : {}), backup: k.backup || b.backup || null }
 }
 

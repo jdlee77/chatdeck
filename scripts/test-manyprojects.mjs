@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { stubUi } from './lib-stubui.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk } from '../mods/chatdeck/bin/nightdesk.mjs'
-import { shift, runningFile, outcomeFile } from '../mods/chatdeck/bin/nightshift.mjs'
+import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
 import { add } from '../mods/chatdeck/bin/resetlist.mjs'
 import { readPlan, lookQueue, writeQueue, cutQueue, endQueue } from '../mods/chatdeck/bin/resetplan.mjs'
 import { waitFor, step } from '../mods/chatdeck/bin/resetshift.mjs'
-import { nightHome, projectHome, record } from '../mods/chatdeck/bin/nightstate.mjs'
+import { nightHome, projectHome, record, runningFile, outcomeFile } from '../mods/chatdeck/bin/nightstate.mjs'
 import { dataHome, readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'many-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), HOUR = 3600000, planFile = join(nightHome(), 'reset-plan.json'), sessions = join(dataHome(), 'sessions'); mkdirSync(sessions, { recursive: true })

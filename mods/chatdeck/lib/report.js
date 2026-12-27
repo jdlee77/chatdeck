@@ -6,7 +6,7 @@ import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { askWord, fieldBox, btn, mono, waiting } from "./common.js";
 import { openNight } from "./nightkit.js";
 import { say, heading, frame } from "./parts.js";
-import { some, comma } from "../bin/looks.mjs";
+import { some, comma, nightWord } from "../bin/looks.mjs";
 
 const ask = askWord("report.mjs", 900000);
 export const openReport = () => openOverlay({ mod: "chatdeck", props: { part: "report" }, kind: "dialog", modal: true, width: 760, height: 720 });
@@ -51,7 +51,7 @@ export function verdict(x) {
   if (!x.each) return x.waiting ? "Nothing kept yet. " + some(x.waiting, "task waits", "tasks wait") + " for your choice in the Morning Briefing." : x.kept ? some(x.kept, "task") + " kept. What that cost isn't known: Claude's records of it were already gone." : "Nothing was kept, so this use brought you nothing yet.";
   return some(x.paid, "task") + " kept, at about " + tok(x.each.tokens) + " tokens (" + money(x.each.cost) + ") each. " + (x.waste < 0.5 ? "Everything decided so far was kept." : pct(x.waste) + " of the use went to work that was parked or not kept.");
 }
-const RESULT = { running: "Running", waiting: "Waiting for you", kept: "Kept", some: "Partly kept", aside: "Set aside", undone: "Taken out again", empty: "Nothing finished", gone: "Not kept" };
+const result = (state) => { const x = nightWord(state) || String(state); return x[0].toUpperCase() + x.slice(1); };
 
 export class Report extends View {
   init(_p, cx) {
@@ -114,7 +114,7 @@ export class Report extends View {
       .on_click(() => { closeOverlay(this.p.overlay); openNight({ dir: s.dir }); })
       .child(div().flex_none().w(56).text_size(12.5).text_color(t.muted).child(day(s.at))).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(d.names[s.project] ?? ""))
       .child(div().flex_none().text_size(12).text_color(t.dim).child([s.ended ? spell((s.ended - s.at) / 60000) : null, s.known ? tok(s.tokens) + " tokens, " + money(s.cost) : "use not known"].filter(Boolean).join(" · ")))
-      .child(div().flex_none().w(150).text_size(12).text_color(s.state === "waiting" ? t.accent : t.muted).child((RESULT[s.state] ?? s.state) + (s.kept || s.waiting ? ", " + some(s.kept || s.waiting, "task") : "")))));
+      .child(div().flex_none().w(150).text_size(12).text_color(s.state === "waiting" ? t.accent : t.muted).child(result(s.state) + (s.kept || s.waiting ? ", " + some(s.kept || s.waiting, "task") : "")))));
     if (x.shifts.length > 5) el.child(h_flex().child(btn(t, "rp-every", this.every ? "Show fewer" : "Show all " + x.shifts.length, (_e, cx) => { this.every = !this.every; cx.notify(); }).tooltip("The shifts in the chosen time.")));
     return el;
   }

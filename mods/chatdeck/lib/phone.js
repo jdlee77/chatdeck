@@ -6,6 +6,7 @@ import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { askNode, btn, ago, mono, fieldBox } from "./common.js";
 import { say, mark, frame, copyText } from "./parts.js";
 import { tellPhone } from "./phonenow.js";
+import { RULES } from "../bin/phonerules.mjs";
 
 export const openPhone = () => openOverlay({ mod: "chatdeck", props: { part: "phone" }, kind: "dialog", modal: true, width: 560, height: 600 });
 const ask = (...args) => askNode("phonedesk.mjs", args);
@@ -44,7 +45,7 @@ export function qrView(rows, px = 5) {
 export class Phone extends View {
   init(_p, cx) {
     this.p = props() ?? {}; this.st = undefined; this.busy = false; this.msg = null; this.edit = false;
-    this.pin = InputState.new({ placeholder: "6 digits" }); this.again = InputState.new({ placeholder: "The same again" });
+    this.pin = InputState.new({ placeholder: RULES.digits + " digits" }); this.again = InputState.new({ placeholder: "The same again" });
     for (const f of [this.pin, this.again]) { f.set_masked?.(true); f.on?.("submit", (_e, cx) => { if (cx) this.send(cx); }); }
     cx?.spawn(async (cx) => { await this.look(); cx.notify(); });
     cx?.timer?.every?.(4000, (cx) => { if (!this.busy) cx.spawn(async (cx) => { await this.look(); cx.notify(); }); });
@@ -52,7 +53,7 @@ export class Phone extends View {
   async look() { const s = await ask("look"); if (s?.ok) this.st = s; else this.st ??= null; }
   act(cx, f) { if (this.busy) return; this.busy = true; this.msg = null; cx.notify(); cx.spawn(async (cx) => { try { await f(); await tellPhone(true); } catch {} await this.look(); this.busy = false; cx.notify(); }); }
   send(cx) {
-    const pin = this.pin.value().trim(); if (!/^\d{6}$/.test(pin)) { this.msg = "Use 6 digits."; return cx.notify(); }
+    const pin = this.pin.value().trim(); if (!/^\d+$/.test(pin) || pin.length !== RULES.digits) { this.msg = "Use " + RULES.digits + " digits."; return cx.notify(); }
     if (pin !== this.again.value().trim()) { this.msg = "Those two aren't the same."; return cx.notify(); }
     this.act(cx, async () => {
       const pad = await ask("pad"), r = pad?.ok ? await ask(this.st?.on ? "pin" : "on", covered(pin, pad.pad)) : null;
@@ -70,7 +71,7 @@ export class Phone extends View {
     const form = this.edit || (!s.on && s.tailscale.state === "ready"), buttons = [close];
     if (s.on) {
       row("Page", pageRow(s, Date.now()));
-      if (s.lock.why === "wait") body.child(text("Locked after 5 wrong PINs. It opens again by itself in " + Math.max(1, Math.ceil(s.lock.ms / 60000)) + " min."));
+      if (s.lock.why === "wait") body.child(text("Locked after " + RULES.inRow + " wrong PINs. It opens again by itself in " + Math.max(1, Math.ceil(s.lock.ms / 60000)) + " min."));
       if (!this.edit) {
         body.child(h_flex().gap(18).items_center().child(qrView(s.code ?? [])).child(v_flex().flex_1().min_w(0).gap(8)
           .child(text("1. Install Tailscale on your phone and sign in with the same account.")).child(text("2. Point the phone's camera at the code.")).child(text("3. Enter your PIN, and add the page to your home screen."))))
@@ -80,7 +81,7 @@ export class Phone extends View {
         .child(text("It works while this computer is awake and Chatdeck is open."));
       buttons.push(btn(t, "ph-off", "Switch off", (_e, cx) => this.act(cx, async () => { this.edit = false; const r = await ask("off"); if (!r?.ok) this.msg = "That didn't work. The page is still on."; })));
       if (!this.edit) buttons.push(btn(t, "ph-edit", "Change PIN", (_e, cx) => { this.edit = true; this.msg = null; cx.notify(); }));
-    } else if (s.lock.why === "off" && s.lock.wrong >= 15) body.child(text("The page switched itself off after 15 wrong PINs in a day. If that wasn't you, look at which devices are in your Tailscale network. A new PIN switches it on again."));
+    } else if (s.lock.why === "off" && s.lock.wrong >= RULES.perDay) body.child(text("The page switched itself off after " + RULES.perDay + " wrong PINs in a day. If that wasn't you, look at which devices are in your Tailscale network. A new PIN switches it on again."));
     if (form) {
       body.child(text(s.on ? "Choose the new PIN:" : "Choose a PIN for the page:")).child(h_flex().gap(8).child(fieldBox(t, Input.new(this.pin), 150)).child(fieldBox(t, Input.new(this.again), 150)));
       buttons.push(btn(t, "ph-send", this.busy ? "Working…" : s.on ? "Save PIN" : "Switch on", (_e, cx) => this.send(cx), "primary"));

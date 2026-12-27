@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { record, events, standing, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK, listId } from './nightstate.mjs'
 import { readJson } from './store.mjs'
-import { acceptTask, inspectTask, snapshotTask, catchUp } from './nightrepo.mjs'
+import { acceptTask, inspectTask, snapshotTask, catchUp, taskOf } from './nightrepo.mjs'
 import { nightEnv, isProduct } from './nightguard.mjs'
 import { isMain } from './program.mjs'
 
@@ -42,7 +42,7 @@ export function statusText(s, st, now = Date.now()) {
   for (const t of st.open) {
     if (t.state === 'working') { l.push('', t.id + ' is being worked on: ' + t.title); continue }
     l.push('', t.id + (t.state === 'reported' ? ' is READY FOR YOUR REVIEW: ' : ' is STUCK and waits for you: ') + t.title)
-    if (t.state === 'reported') l.push(...['changed', 'why', 'tested', 'unsure'].filter((k) => t.report[k]).map((k) => '  ' + k + ': ' + t.report[k]), ...t.report.choices.map((c) => '  chose: ' + c.choice + ' (' + c.reason + ')'), '  See it: git diff ' + s.night.branch + '...night-task/' + s.night.name + '/' + t.id, '  Then accept, sendback or park.')
+    if (t.state === 'reported') l.push(...['changed', 'why', 'tested', 'unsure'].filter((k) => t.report[k]).map((k) => '  ' + k + ': ' + t.report[k]), ...t.report.choices.map((c) => '  chose: ' + c.choice + ' (' + c.reason + ')'), '  See it: git diff ' + s.night.branch + '...' + taskOf(s.night, t.id).branch, '  Then accept, sendback or park.')
     else l.push(...Object.entries(t.trouble).map(([k, v]) => '  ' + k + ': ' + v), '  Then sendback with an answer, or park.')
     if (t.sentBack) l.push('  Sent back ' + t.sentBack + ' of at most ' + MAX_SENT_BACK + ' times.')
   }
@@ -103,7 +103,7 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
   const decision = o.decision ? pick(DECISION, o.decision) : null
   if (word === 'park' && o.task === 'new') { const id = 'T' + (st.tasks.length + 1); record(dir, 'park', { id, title: o.title, source: o.source, why: o.why, next: o.next, decision, snapshot: null }); return yes(id + ' is parked.\n' + statusText(s, standing(events(dir)), now)) }
   const t = st.open.find((x) => x.id === o.task); if (!t) return no(o.task + ' isn\'t open. Open: ' + (st.open.map((x) => x.id).join(', ') || 'none') + '.')
-  const task = { id: t.id, branch: 'night-task/' + s.night.name + '/' + t.id, worktree: join(s.night.dir, 'task-' + t.id) }
+  const task = taskOf(s.night, t.id)
   if (word === 'park') {
     if (t.state === 'working') return no(t.id + ' is still being worked on. Wait for its report.')
     const snapshot = existsSync(task.worktree) ? snapshotTask(s.night, task, t.id, t.title) : null // it may never have been begun

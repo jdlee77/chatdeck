@@ -43,10 +43,14 @@ export function openNight(repo, dir, date) {
   git(repo, ['worktree', 'add', '--quiet', '-b', branch, worktree, start])
   return { repo, main, start, branch, tag, worktree, name, dir: join(dir, name) }
 }
-/** A task's own branch and folder, from where the night is now. */
+/** Where a task's work is: a branch and a folder of its own. */
+export const taskOf = (night, id) => ({ id, branch: 'night-task/' + night.name + '/' + id, worktree: join(night.dir, 'task-' + id) })
+/** Where merges are tried. */
+export const trialDir = (night) => join(night.dir, 'trial')
+/** Makes them, from where the night is now. */
 export function openTask(night, id) {
   if (!/^[A-Za-z0-9][\w-]{0,40}$/.test(id)) throw new Error('a task id is letters, digits, - and _')
-  const branch = 'night-task/' + night.name + '/' + id, worktree = join(night.dir, 'task-' + id)
+  const { branch, worktree } = taskOf(night, id)
   if (existsSync(worktree)) throw new Error('task ' + id + ' already has a folder')
   const base = line(night.worktree, ['rev-parse', 'HEAD'])
   git(night.repo, ['worktree', 'add', '--quiet', '-b', branch, worktree, base])
@@ -103,7 +107,7 @@ export async function acceptTask(night, task, { message, head, check = async () 
 }
 /** The folder merges are tried in, on what the night branch has now. */
 export function trialFolder(night) {
-  const dir = join(night.dir, 'trial')
+  const dir = trialDir(night)
   if (!existsSync(dir)) git(night.repo, ['worktree', 'add', '--quiet', '--detach', dir, 'refs/heads/' + night.branch])
   git(dir, ['merge', '--abort'], { ok: true }); git(dir, ['reset', '--hard', '--quiet', 'refs/heads/' + night.branch]); git(dir, ['clean', '-fdq']); return dir
 }

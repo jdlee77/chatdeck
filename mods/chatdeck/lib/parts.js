@@ -1,7 +1,7 @@
 // The pieces Chatdeck's windows are made of, so they look and behave alike. They only draw.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { btn as plain } from "./common.js";
+import { btn as plain, mono } from "./common.js";
 
 /** A line or paragraph; small: a side note. */
 export const say = (t, x, color, size = 13) => div().text_size(size).line_height(1.5).text_color(color ?? t.muted).child(x);
@@ -12,6 +12,8 @@ export const labelled = (t, name, el, note) => v_flex().flex_none().gap(5).child
 /** Something in a list: a box of its own. */
 export const card = (t, id, color) => v_flex().id(id).flex_none().px(12).py(9).gap(4).rounded(8).border(1).border_color(color || t.border);
 export const tickBox = (t, on) => div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐");
+/** A line to tick; code: it is a command. */
+export const tick = (t, id, on, name, go, code) => h_flex().id(id).flex_none().gap(9).items_center().h(24).cursor_pointer().on_click(go).child(tickBox(t, on)).child(div().flex_1().min_w(0).text_size(13).when(Boolean(code), (e) => e.font_family(mono).text_size(12)).text_color(t.foreground).child(name));
 /** One of a few to choose from. */
 export const chip = (t, id, name, on, go) => div().id(id).flex_none().h(27).px(11).rounded_full().border(1).border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click(go).child(name);
 /** ✓ or ✕, what it is about and how it stands. */

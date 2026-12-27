@@ -35,7 +35,7 @@ await t('a profile\'s own limits: a smaller share of the week, and a share of th
 })
 await t('nearly used up, which only Claude Code\'s own first answer shows', () => assert.rejects(go('nearlyfull'), /nearly used up \(96%\)/))
 await t('counting: old figures don\'t lower it, and a new week goes on counting', () => {
-  const w = state.weekWatch(), a = days(1), b = days(8), used = (p, resets) => { w.hear({ p, resets }); return w.now().used }
+  const w = state.limitWatch(), a = days(1), b = days(8), used = (p, resets) => { w.hear({ p, resets }); return w.now().used }
   assert.equal(w.now(), null); assert.equal(used(90, a), 0); assert.equal(used(96, a), 6); assert.equal(used(80, a), 6); assert.equal(used(97, a + 30), 7)
   assert.equal(used(3, b), 10); assert.equal(used(99, a), 10); assert.equal(used(8, b), 15); w.hear(null); assert.equal(w.now().used, 15)
 })

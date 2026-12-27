@@ -1,14 +1,12 @@
 // The lock of the phone page (specs/phone-page.md): the PIN, what happens after wrong ones, and who is signed in. It knows nothing about what is
 // behind it. store: { load(), save(x) }, where the PIN's hash and the wrong tries are kept, so a restart doesn't forgive anything.
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
 import { readJson, writeJson } from './store.mjs'
+import { RULES } from './phonerules.mjs'
 
-const MIN = 60000, DAY = 1440 * MIN
-export const RULES = { digits: 6, inRow: 5, wait: 15 * MIN, perDay: 15, idle: 15 * MIN, longest: 720 * MIN }
+const DAY = 1440 * 60000
 /** In a file only this account can read. One that is missing or broken means: no PIN, so nobody gets in. */
-export const fileStore = (file) => ({ load: () => readJson(file), save: (x) => { mkdirSync(dirname(file), { recursive: true }); writeJson(file, x, { mode: 0o600 }) } })
+export const fileStore = (file) => ({ load: () => readJson(file), save: (x) => writeJson(file, x, { mode: 0o600 }) })
 /** Gone when the program ends: for the made-up page and for tests. */
 export const memoryStore = () => { let s = null; return { load: () => s && JSON.parse(s), save: (x) => { s = JSON.stringify(x) } } }
 

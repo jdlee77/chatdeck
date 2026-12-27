@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // What the Phone page window (lib/phone.js) asks for: node phonedesk.mjs look | pad | on <digits> | pin <digits> | off. Always one line of JSON.
 // The page itself runs in bin/phonerun.mjs, which Chatdeck starts (lib/phonenow.js) while the page is on.
-import { mkdirSync, rmSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { rmSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
 import { readJson, writeJson } from './store.mjs'
-import { phoneLock, fileStore, RULES } from './phonelock.mjs'
+import { phoneLock, fileStore } from './phonelock.mjs'
+import { RULES } from './phonerules.mjs'
 import { lockFile, shareFile, runFile, padFile } from './phonedata.mjs'
 import { tailscaleNow, sharedNow, freePort, portUse, addressOf } from './phoneshare.mjs'
 import { qr } from './qr.mjs'
@@ -13,7 +13,7 @@ import { isMain } from './program.mjs'
 
 const PRIVATE = { mode: 0o600 }
 export function desk(word, given, env = process.env) {
-  const lock = phoneLock(fileStore(lockFile(env))), share = readJson(shareFile(env)), save = (f, x) => { mkdirSync(dirname(f), { recursive: true }); writeJson(f, x, PRIVATE) }
+  const lock = phoneLock(fileStore(lockFile(env))), share = readJson(shareFile(env)), save = (f, x) => writeJson(f, x, PRIVATE)
   if (word === 'look') {
     const about = lock.about(), on = Boolean(share?.owner && about.pin && about.why !== 'off'), url = on ? addressOf(share.name, share.port) : null, { owner, ...ts } = tailscaleNow(env)
     return { ok: true, tailscale: ts, on, lock: about, url, code: url && qr(url), run: on ? readJson(runFile(env)) : null }

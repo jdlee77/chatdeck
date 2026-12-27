@@ -7,7 +7,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { stopTree, quoted, isMain, answer, WIN } from './program.mjs'
 import { readJson } from './store.mjs'
-import { recover, runningFile } from './nightshift.mjs'
+import { recover } from './nightshift.mjs'
+import { runningFile } from './nightstate.mjs'
 
 const ID = /^[\w.-]+@[\w.-]+$/
 const OWN = new Set(['chatdeck-team', 'team-digest', 'design-board', 'improvement-round'])

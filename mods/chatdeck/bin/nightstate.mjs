@@ -5,17 +5,22 @@ import { join, basename, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { newestLimits } from './limits.mjs'
-import { dataHome } from './store.mjs'
+import { dataHome, readJson, writeJson } from './store.mjs'
 import { stopTree } from './program.mjs'
 
 export const nightHome = (env) => join(dataHome(env), 'night-shift')
 /** The shift that runs now: { pid, project, dir }, and how the last start went. */
 export const runningFile = (env) => join(nightHome(env), 'running.json')
 export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
+export const tellOutcome = (env, x) => writeJson(outcomeFile(env), { at: Date.now(), ...x })
 /** Where a shift's document is; kind: 'briefing' or 'handoff'. */
 export const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 /** The project's own folder there. The short code keeps two projects with the same name apart. */
 export const projectHome = (repo, env) => join(nightHome(env), basename(resolve(repo)).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + createHash('sha256').update(resolve(repo)).digest('hex').slice(0, 6))
+/** What the person chose for a project: { commands, offLimits, profiles, ... }. */
+const settingsFile = (repo, env) => join(projectHome(repo, env), 'settings.json')
+export const settingsOf = (repo, env) => readJson(settingsFile(repo, env), {})
+export const saveSettings = (repo, set, env) => writeJson(settingsFile(repo, env), set)
 const lines = (f) => { let s = ''; try { s = readFileSync(f, 'utf8') } catch {} return s.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : [] } catch { return [] } }) }
 
 export const record = (dir, kind, more = {}) => { mkdirSync(dir, { recursive: true }); const e = { at: new Date().toISOString(), kind, ...more }; appendFileSync(join(dir, 'events.jsonl'), JSON.stringify(e) + '\n'); return e }
@@ -116,7 +121,7 @@ export function useOf(kind, info = {}) {
   return info.rateLimitType === kind && Number.isFinite(info.utilization) ? { p: info.utilization <= 1 ? info.utilization * 100 : info.utilization, resets: info.resetsAt ?? null } : null
 }
 /** Counts how much of the weekly limit (or, the same way, the 5-hour one) went since the first reading. Within one week it only goes up, so a lower figure is an old one; after a weekly reset it goes on counting from 0. now(): { from, p, resets, used }, or null before the first reading. */
-export function weekWatch() {
+export function limitWatch() {
   let from = null, last = null, base = 0, before = 0
   return {
     hear(r) {

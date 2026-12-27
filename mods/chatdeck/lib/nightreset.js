@@ -6,9 +6,9 @@ import { openOverlay, closeOverlay, notify, window as win } from "herdr";
 import { S, setS, waiting } from "./common.js";
 import { btn } from "./nighttips.js";
 import { labelled } from "./parts.js";
-import { ask, oops } from "./nightkit.js";
+import { ask, oops, go } from "./nightkit.js";
 import { profileLine, NOTICE } from "../bin/profiles.mjs";
-import { some, clock } from "../bin/looks.mjs";
+import { some, clock, duration } from "../bin/looks.mjs";
 
 const KEY = "chatdeck-reset-notice";
 /** Once per start time: the notice, from 5 minutes before. A window that doesn't take the keyboard, so typing goes on. */
@@ -19,7 +19,7 @@ export function noticeOf(p) {
   openOverlay({ mod: "chatdeck", props: { part: "night", notice: p.id }, kind: "window", key: KEY, width: 440, height: 270 });
   if (win()?.active === false) notify({ title: "A shift on " + p.name + (p.then?.length ? " and " + p.then.length + " more" : "") + " starts at " + clock(p.at), body: "It starts by itself. Open Chatdeck to wait or cancel.", action: { name: "chatdeck.night" } });
 }
-const until = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(s / 60); return m >= 60 ? Math.floor(m / 60) + " h " + (m % 60) + " min" : m >= 5 ? m + " min" : m + ":" + String(s % 60).padStart(2, "0"); };
+const until = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(s / 60); return m >= 5 ? duration(m) : m + ":" + String(s % 60).padStart(2, "0"); };
 const choose = (v, word, cx) => v.act("One moment…", cx, async (cx) => {
   const r = await ask("reset-" + word, { id: v.st.plan.id });
   if (!r?.ok) v.msg = oops(r);
@@ -37,7 +37,7 @@ export function drawPlan(v, t, body, foot, text, close) {
   else body.child(text("It starts by itself and works through the " + (n === 1 ? "one task" : some(n, "task")) + " you approved" + (many ? " in " + many.length + " projects, one after another" : "") + ", and nothing else." + (small ? "" : " It starts even if you're working then, and your own use counts too.")));
   if (many && small) body.child(text(many.map((x, i) => (i + 1) + ". " + x.name + (x.tasks ? "" : " (not approved)")).join("   "), t.foreground));
   else if (many) body.child(v_flex().gap(4).children(many.map((x, i) => h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child((i + 1) + ". " + x.name)).child(div().flex_none().text_size(12).text_color(x.tasks ? t.dim : t.blocked).child(x.tasks ? some(x.tasks, "task") : "not approved, left out"))
-    .child(btn(t, "nr-list-" + i, "Its list", (_e, cx) => { cx.spawn(async (cx) => { await v.list_(x.repo, cx); }); })))));
+    .child(btn(t, "nr-list-" + i, "Its list", go((cx) => v.resetList(x.repo, cx)))))));
   if (!small) {
     body.child(labelled(t, "Profile", text(p.profile ? p.profile.name : "This profile was deleted, so the shift can't start.", t.foreground), p.profile && profileLine(p.profile)));
     body.child(text(now < p.resets ? "Your 5-hour limit resets at " + clock(p.resets) + ". A notice comes then, with 5 minutes to choose Start now, Wait an hour or Cancel. Without an answer it starts." : "Your 5-hour limit has reset."));
@@ -45,7 +45,7 @@ export function drawPlan(v, t, body, foot, text, close) {
   }
   if (due) { foot.push(null, btn(t, "nr-close", "Close", close)); return; }
   foot.push(btn(t, "nr-cancel", many ? "Cancel" : "Cancel the shift", (_e, cx) => choose(v, "cancel", cx)));
-  if (!small && !many) foot.push(btn(t, "nr-list", "Its list", (_e, cx) => { cx.spawn(async (cx) => { await v.list_(p.repo, cx); }); }));
+  if (!small && !many) foot.push(btn(t, "nr-list", "Its list", go((cx) => v.resetList(p.repo, cx))));
   foot.push(null);
   if (p.canWait) foot.push(btn(t, "nr-later", "Wait an hour", (_e, cx) => choose(v, "later", cx)));
   if (now >= p.resets) foot.push(btn(t, "nr-now", "Start now", (_e, cx) => choose(v, "now", cx), "primary"));

@@ -1,6 +1,7 @@
 // Profiles: how a Night Shift runs, in a named set that fits any project (specs/reset-shift.md, section 4). Pure: the window (lib/nightprofiles.js) and
 // the helper (nightdesk.mjs) both use it. What a project may run and what to leave alone is never in here: that belongs to the project.
 //   { id, name, workers, minutes, week, five, internet, notes, speakUp }   week and five: percent of the limit; five and speakUp: null for none
+import { duration } from './looks.mjs'
 export const LIMITS = { workers: [1, 4], minutes: [10, 480], week: [1, 50], five: [10, 100], speakUp: [50, 90] }
 /** Those limits in words: "1 to 4". */
 export const span = (k) => (k === 'minutes' ? LIMITS.minutes[0] + ' minutes to ' + LIMITS.minutes[1] / 60 + ' hours' : LIMITS[k].join(' to '))
@@ -13,7 +14,6 @@ export const FIRST_PROFILES = [
   { id: 'after-reset', name: 'After reset', workers: 2, minutes: 180, week: 15, five: 50, internet: true, notes: '', speakUp: 80 },
   { id: 'light', name: 'Light', workers: 1, minutes: 60, week: 5, five: 25, internet: true, notes: '', speakUp: 80 },
 ]
-export const duration = (m) => (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''))
 /** Minutes from "3", "1.5", "3 h", "1 h 30 min" or "45 min" (a number by itself is hours); null when it can't be read. */
 export function minutesOf(text) {
   const x = String(text ?? '').trim().toLowerCase().replace(',', '.'); let m

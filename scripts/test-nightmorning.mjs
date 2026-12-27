@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { stubUi } from './lib-stubui.mjs'
 import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
+import { g } from './lib-git.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk, minutesTo } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { openShift, sweep, allShifts } from '../mods/chatdeck/bin/nightmorning.mjs'
@@ -16,7 +17,6 @@ import { projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
 import { readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightmorning-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url))
-const g = (d, ...a) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...a], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }
 const has = (d, b) => spawnSync('git', ['rev-parse', '-q', '--verify', 'refs/heads/' + b], { cwd: d }).status === 0
 // A computer where git was never told who you are: its own process, since the name is looked up once.
 async function nameless() {

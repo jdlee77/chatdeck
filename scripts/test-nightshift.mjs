@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { shift, times, recover, CannotStart, suggestCommands } from '../mods/chatdeck/bin/nightshift.mjs'
 import { standing, countFailed, worse, events, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
 import { readJson } from '../mods/chatdeck/bin/store.mjs'
+import { g } from './lib-git.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { askHook } from '../mods/chatdeck/bin/nightdemo.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightshift-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), said = []
-const g = (d, ...a) => { const r = spawnSync('git', a, { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }
 const go = (project, how, more = {}) => shift({ project, minutes: 20, allow: ['npm test'], claude: [process.execPath, fake, how], say: (x) => said.push(x), ...more })
 
 await t('times: short and long shifts', () => { const a = times(0, 20); assert.equal(a.end, 1200000); assert.equal(a.workUntil, 960000); assert.ok(a.lastBegin > 600000); const b = times(0, 9999); assert.equal(b.end, 8 * 3600000); assert.equal(b.workUntil - b.lastBegin, 30 * 60000) })

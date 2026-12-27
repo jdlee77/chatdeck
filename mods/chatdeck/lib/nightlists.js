@@ -6,8 +6,8 @@ import { openOverlay, closeOverlay, terminals, notify, window as win, checking }
 import { S, setS, patchS, waiting, fieldBox, statusOf, sendingOf, convos, currentAddress, isPast, listTeams, latestLimits, liveLimits, openConvo } from "./common.js";
 import { btn, link, tipOf } from "./nighttips.js";
 import { small, heading, card, tickBox, chip } from "./parts.js";
-import { ask, oops, openNight } from "./nightkit.js";
-import { LIMITS, MAX_TASKS, profileLine } from "../bin/profiles.mjs";
+import { ask, oops, openNight, profileMenu, go } from "./nightkit.js";
+import { LIMITS, MAX_TASKS } from "../bin/profiles.mjs";
 import { some, clock } from "../bin/looks.mjs";
 
 const took = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
@@ -97,8 +97,7 @@ function profileRow(v, t, r, i, all) {
   const now = all.find((p) => p.id === r.profile); if (!now) return div();
   const open = v.menu === "row" + i;
   return v_flex().gap(4).child(h_flex().id("nl-prof" + i).tooltip(tipOf("nl-prof")).gap(5).items_center().cursor_pointer().on_click((_e, cx) => { v.menu = open ? false : "row" + i; cx.notify(); }).child(div().text_size(12).text_color(t.dim).child("After the reset with the profile")).child(div().text_size(12).text_color(t.foreground).child(now.name + (open ? " ▴" : " ▾"))))
-    .when(open, (e) => e.child(v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden().children(all.map((p) => v_flex().id("nl-prof" + i + "-" + p.id).px(9).py(5).gap(1).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { v.menu = false; cx.notify(); cx.spawn(async (cx) => { const x = await ask("reset-profile", { repo: r.repo, profile: p.id }); if (x?.ok) r.profile = p.id; else v.msg = oops(x); cx.notify(); }); })
-      .child(div().text_size(12.5).text_color(p.id === r.profile ? t.accent : t.foreground).child(p.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(p)))))));
+    .when(open, (e) => e.child(profileMenu(t, "nl-prof" + i, all, r.profile, (p, cx) => { v.menu = false; cx.notify(); cx.spawn(async (cx) => { const x = await ask("reset-profile", { repo: r.repo, profile: p.id }); if (x?.ok) r.profile = p.id; else v.msg = oops(x); cx.notify(); }); })));
 }
 export function drawCard(v, t, body, foot, text, close) {
   const k = v.seen; if (!k) { body.child(waiting(t, "Looking…")); return; }
@@ -131,7 +130,7 @@ export const cardSub = (v) => { const f = v.seen?.five; return v.seen ? (f ? "Yo
 export function drawList(v, t, body, foot, text) {
   const l = v.list; if (!l) { body.child(waiting(t, "Looking…")); return; }
   const note = (x, c) => small(t, x, c);
-  if (v.repos.length > 1) body.child(h_flex().flex_wrap().gap(6).children(v.repos.map((r, i) => chip(t, "nl-p" + i, r.name, r.repo === v.at, (_e, cx) => { cx.spawn(async (cx) => { await openList(v, r.repo, cx); }); }))));
+  if (v.repos.length > 1) body.child(h_flex().flex_wrap().gap(6).children(v.repos.map((r, i) => chip(t, "nl-p" + i, r.name, r.repo === v.at, go((cx) => openList(v, r.repo, cx))))));
   for (const w of l.writing) {
     const q = S("queue", {})[w.addr] ?? [], held = q.some((x) => x.text.startsWith("This is from Chatdeck.")), st = statusOf(w.addr), age = Date.now() - w.at, live = convos().some((c) => c.address === w.addr);
     const [on, say] = !st && age > 60000 ? [false, " isn't open any more."] : held && q[0].failed ? [false, " didn't get the message."] : st === "blocked" ? [false, " is waiting for your answer."] : held && st === "working" ? [true, " is busy. It's asked as soon as it's done."]
@@ -156,7 +155,7 @@ export function drawList(v, t, body, foot, text) {
     if (!l.approved) body.child(note("Without an answer, the team leaves what depends on it."));
   }
   const ok = l.approved && !v.dirty, run = tasks.filter((k) => !v.gone.has(k.id) && !k.night).length;
-  foot.push(btn(t, "nl-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await openCards(v, cx); }); }));
+  foot.push(btn(t, "nl-back", "Back", go((cx) => openCards(v, cx))));
   if (ok) foot.push(btn(t, "nl-change", "Change it", (_e, cx) => { v.dirty = true; cx.notify(); }));
   foot.push(null);
   if (ok && l.plan) foot.push(btn(t, "nl-plan", "Starts at " + clock(l.plan), (_e, cx) => { v.mode = "plan"; cx.notify(); cx.spawn(async (cx) => { await v.look(cx); }); }, "primary"));

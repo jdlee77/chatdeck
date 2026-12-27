@@ -6,16 +6,16 @@ import { join, resolve, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { git, mainBranch, waitingNights } from './nightrepo.mjs'
 import { badApproval } from './nightguard.mjs'
-import { nightHome, projectHome, events, standing, tally, limitsNow, weekFull, docOf } from './nightstate.mjs'
+import { nightHome, projectHome, events, standing, tally, limitsNow, weekFull, docOf, runningFile, tellOutcome, outcomeFile, settingsOf, saveSettings } from './nightstate.mjs'
 import { readJson, writeJson } from './store.mjs'
-import { suggestCommands, recover, WAITING_MAX, runningFile, outcomeFile } from './nightshift.mjs'
+import { suggestCommands, recover, WAITING_MAX } from './nightshift.mjs'
 import { FIRST_PROFILES, profileTrouble, cleanProfile, freeName, NOTICE } from './profiles.mjs'
 import { statusText } from './nightlead.mjs'
 import { viewOf, shiftNow } from './nightview.mjs'
 import { askFor, lookList, approve, approvedList, readList } from './resetlist.mjs'
 import { projectOf } from './project.mjs'
 import { look, mayAsk } from './resetcard.mjs'
-import { makePlan, changePlan, lookPlan, canWait, planned, lookQueue, cutQueue, endQueue } from './resetplan.mjs'
+import { makePlan, changePlan, lookPlan, canWait, planned, lookQueue, cutQueue, missed, finish } from './resetplan.mjs'
 import { openShift, allShifts, toShow, SHOWN, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 import { isMain, answer } from './program.mjs'
 
@@ -30,7 +30,7 @@ export function profiles(env = process.env) {
   return ok.length ? ok : FIRST_PROFILES.map((p) => ({ ...p }))
 }
 function writeProfiles(list, env) {
-  const f = profilesFile(env); mkdirSync(nightHome(env), { recursive: true })
+  const f = profilesFile(env)
   if (existsSync(f) && !Array.isArray(readJson(f)?.profiles)) renameSync(f, f + '.damaged') // what couldn't be read is kept
   writeJson(f, { profiles: list })
 }
@@ -53,7 +53,7 @@ function profileFor(repo, set, env) {
   const own = { ...FIRST_PROFILES[0], id: '', workers: set.workers ?? 2, internet: set.internet !== false, notes: String(set.notes || '').trim() }
   if (own.workers === 2 && own.internet && !own.notes) return first.id
   own.name = freeName(basename(repo), list); const r = saveProfile(own, env); if (!r.ok) return first.id
-  writeJson(join(projectHome(repo, env), 'settings.json'), { ...set, profiles: { night: r.profile.id } }); return r.profile.id
+  saveSettings(repo, { ...set, profiles: { night: r.profile.id } }, env); return r.profile.id
 }
 
 /** The profile for a shift after a reset: the one chosen for the project, else After reset. */
@@ -64,7 +64,7 @@ const FIRST = ['npm test', 'npm run build', 'npm run lint']
 export function project(folder, env = process.env) {
   const repo = projectOf(folder)?.repo; if (!repo) return { folder, bad: 'This folder isn\'t a git project, so a night\'s work couldn\'t be undone. Ask your agent to set up git first.' }
   try { mainBranch(repo) } catch { return { folder, repo, bad: 'This project has no main branch with work on it yet.' } }
-  const set = readJson(join(projectHome(repo, env), 'settings.json'), {}), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, { five, week } = limitsNow(env)
+  const set = settingsOf(repo, env), suggested = suggestCommands(repo), waiting = waitingNights(repo).length, { five, week } = limitsNow(env)
   const profile = profileFor(repo, set, env), l = readList(repo, env)
   return { folder, repo, name: basename(repo), settings: set, list: { tasks: (l.approved?.tasks || l.tasks).length, approved: Boolean(l.approved) }, five, profile, resetProfile: resetProfile(set, env).id, profiles: profiles(env), suggested, fresh: set.commands ? suggested.filter((c) => !(set.offered || FIRST).includes(c)) : [], dirty: Boolean(git(repo, ['status', '--porcelain']).out.trim()),
     bad: waiting >= WAITING_MAX ? waiting + ' nights on this project still wait for your review. Look at one of those first.' : weekFull(week) ? 'Your weekly usage limit is nearly used up (' + week.p + '%).' : null }
@@ -92,17 +92,17 @@ export function request(o, env = process.env) {
   const q = lookQueue(env).queue; if (readJson(runningFile(env)) || (q && q.id !== o.several)) return { ok: false, why: 'A Night Shift is already running.' }
   const minutes = o.after || o.several ? o.minutes : minutesTo(o.until); if (minutes == null) return { ok: false, why: 'Write the end time like 7:00.' }
   if (!(minutes >= 10)) return { ok: false, why: o.after ? 'There were less than 10 minutes left in this 5-hour period.' : 'That is less than 10 minutes from now.' }
-  const home = projectHome(p.repo, env), file = join(home, 'request.json'); mkdirSync(home, { recursive: true })
+  const file = join(projectHome(p.repo, env), 'request.json')
   const set = { ...p.settings, commands, offered: [...new Set([...(p.settings.offered || FIRST), ...p.suggested])], workers: prof.workers, offLimits, internet: prof.internet, ...(o.after ? {} : { until: String(o.until).trim() }), profiles: { ...p.settings.profiles, [o.after ? 'reset' : 'night']: prof.id } }
   delete set.notes // standing notes are in the profile; what is typed in the form is for this night
   const notes = [prof.notes, String(o.notes || '').trim()].filter(Boolean).join('\n\n'), runs = Math.min(minutes, prof.minutes)
-  writeJson(join(home, 'settings.json'), set); writeJson(file, { project: p.repo, minutes: runs, notes, workers: prof.workers, internet: prof.internet, week: o.several ? o.week : prof.week, five: o.several ? o.five : prof.five, profile: prof.name, ...(o.several ? { several: true } : {}), ...(o.after ? { after: true } : {}), ...(tasks ? { list: tasks } : {}) }); writeJson(outcomeFile(env), { state: 'starting', project: p.name, at: Date.now() })
+  saveSettings(p.repo, set, env); writeJson(file, { project: p.repo, minutes: runs, notes, workers: prof.workers, internet: prof.internet, week: o.several ? o.week : prof.week, five: o.several ? o.five : prof.five, profile: prof.name, ...(o.several ? { several: true } : {}), ...(o.after ? { after: true } : {}), ...(tasks ? { list: tasks } : {}) }); tellOutcome(env, { state: 'starting', project: p.name })
   return { ok: true, file, repo: p.repo, minutes: runs }
 }
 const waits = (env) => { const { plan: p } = nowPlanned(env); return p ? { ok: false, why: 'A shift on ' + p.name + ' already waits to start. Cancel that one first.' } : null }
 const noReset = { ok: false, why: 'Your 5-hour usage isn\'t known right now, so there is no reset to wait for. Send a message in a conversation, or start the shift yourself.' }
 /** The next form offers the profile that was used now; kind: 'night' or 'reset'. */
-const remember = (p, kind, id, env) => { const home = projectHome(p.repo, env); mkdirSync(home, { recursive: true }); writeJson(join(home, 'settings.json'), { ...p.settings, profiles: { night: p.profile, ...p.settings.profiles, [kind]: id } }) }
+const remember = (p, kind, id, env) => saveSettings(p.repo, { ...p.settings, profiles: { night: p.profile, ...p.settings.profiles, [kind]: id } }, env)
 /** A shift that starts by itself after the 5-hour limit resets, with the approved list. The window then opens the program that waits (resetshift.mjs). */
 export function plan(o, env = process.env) {
   if (o.items) return planAll(o, env)
@@ -125,7 +125,7 @@ function planAll(o, env) {
   } else if (!five) return noReset
   for (const c of cs) remember(c.p, tonight ? 'night' : 'reset', prof.id, env)
   const one = (c) => ({ repo: c.p.repo, commands: c.commands, offLimits: c.offLimits, notes: c.notes }), p = makePlan({ ...one(cs[0]), then: cs.slice(1).map(one), profile: prof.id, ...(tonight ? { tonight: true, until: String(o.until).trim(), end: now + Math.min(minutes, prof.minutes) * 60000 } : { resets: five.resets }) }, env, now)
-  if (tonight) writeJson(outcomeFile(env), { state: 'starting', project: cs[0].p.name, at: now })
+  if (tonight) tellOutcome(env, { state: 'starting', project: cs[0].p.name, at: now })
   return { ok: true, repo: cs[0].p.repo, plan: p }
 }
 // Several projects that are being worked through. When their program is gone, what became of them is written down for the window.
@@ -134,12 +134,12 @@ function nowQueue(env) {
   recover(env); if (readJson(runningFile(env))) return { ...lost, cut: true } // the shift itself still goes on, but nothing starts after it
   const gone = 'The computer was restarted, or the terminal was closed.', newest = (q) => allShifts(env).find((x) => x.s.repo === q.repo && x.s.start0 >= q.at)?.s
   const items = lost.items.map((x) => { if (x.state === 'next') return { ...x, state: 'left', why: gone }; if (x.state !== 'running') return x; const s = newest(x), st = s && standing(events(s.dir)); return st?.ended ? { ...x, state: 'done', dir: s.dir, why: st.ended.why, ...tally(st) } : { ...x, state: 'left', why: gone } })
-  writeJson(outcomeFile(env), { state: 'all', items, at: Date.now() }); endQueue(env); return null
+  finish(items, env); return null
 }
 // The plan as the window shows it. One that nothing waits for any more is taken away, and the person is told.
 function nowPlanned(env) {
   const { plan: p, lost } = lookPlan(env)
-  if (lost) writeJson(outcomeFile(env), { state: 'refused', project: lost.name, list: lost.repo, why: 'The shift after the reset didn\'t start: the computer was restarted, or the terminal that waited was closed. Your list is kept.', at: Date.now() })
+  if (lost) missed(lost, 'The shift after the reset didn\'t start: the computer was restarted, or the terminal that waited was closed. Your list is kept.', env)
   const items = p ? planned(p).map((x) => ({ repo: x.repo, name: x.name, tasks: approvedList(x.repo, env)?.tasks.length || 0 })) : []
   return { plan: p ? { ...p, notice: p.at - NOTICE, canWait: canWait(p), items, tasks: items.reduce((a, x) => a + x.tasks, 0), profile: profiles(env).find((x) => x.id === p.profile) || null } : null }
 }
@@ -174,7 +174,7 @@ export async function desk(word, o = {}, env = process.env) {
     if (word === 'reset-list') return { ok: true, list: listOf(repo, env) }
     if (word === 'reset-ask') return { ok: true, send: askFor(repo, o.who || [], env) }
     if (word === 'reset-approve') { const r = approve(repo, o, env); return { ...r, list: listOf(repo, env) } }
-    if (word === 'reset-profile') { const f = join(projectHome(repo, env), 'settings.json'), set = readJson(f, {}); if (!profiles(env).some((p) => p.id === o.profile)) return { ok: false, why: 'That profile isn\'t there any more.' }; mkdirSync(projectHome(repo, env), { recursive: true }); writeJson(f, { ...set, profiles: { night: profileFor(repo, set, env), ...set.profiles, reset: o.profile } }); return { ok: true } }
+    if (word === 'reset-profile') { const set = settingsOf(repo, env); if (!profiles(env).some((p) => p.id === o.profile)) return { ok: false, why: 'That profile isn\'t there any more.' }; saveSettings(repo, { ...set, profiles: { night: profileFor(repo, set, env), ...set.profiles, reset: o.profile } }, env); return { ok: true } }
     if (word === 'reset-may') return mayAsk(repo, o.yes === true, env)
   }
   if (word === 'project') return project(o.folder, env)

@@ -5,7 +5,8 @@
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pickNow, pickShift, pickNights, pickBriefing } from './phoneview.mjs'
-import { phoneLock, memoryStore, RULES } from './phonelock.mjs'
+import { phoneLock, memoryStore } from './phonelock.mjs'
+import { RULES } from './phonerules.mjs'
 import { sample, SAMPLES } from './phonesample.mjs'
 import { isMain } from './program.mjs'
 

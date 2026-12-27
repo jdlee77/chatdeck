@@ -11,7 +11,9 @@ export const some = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : man
 /** 7:05 in the evening is 19:05. at: a time in milliseconds or as text. */
 export const clock = (at) => new Date(at).toTimeString().slice(0, 5)
 export const comma = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',') // Herdr's toLocaleString puts none
-export const left = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min' }
+/** m: whole minutes. */
+export const duration = (m) => (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''))
+export const left = (ms) => duration(Math.max(0, Math.round(ms / 60000)))
 
 // ---- a Night Shift, as bin/nightview.mjs describes it ----
 const WORKER = { working: ['working', 'working'], review: ['with the lead', 'done'], free: ['waiting', 'idle'] }
@@ -33,4 +35,4 @@ export const noShift = (v) => (!v ? 'Looking…' : v.phase === 'cut' ? 'The shif
 /** One line about where a shift is, when there is something to say. */
 export const shiftLine = (v) => (v?.phase === 'over' ? 'Shift finished: ' + v.done + ' done, ' + v.parked + ' parked' + (v.broke ? '. It broke off early; the briefing says why.' : '') : v?.phase === 'closing' ? 'Clocking out: writing the briefing' : null)
 /** What became of a night's work (the states of bin/nightmorning.mjs reviewOf). */
-export const nightWord = (state) => ({ waiting: 'to review', empty: 'nothing changed', kept: 'kept', some: 'partly kept', aside: 'set aside', undone: 'taken out again' })[state] || ''
+export const nightWord = (state) => ({ running: 'running', waiting: 'to review', empty: 'nothing finished', kept: 'kept', some: 'partly kept', aside: 'set aside', undone: 'taken out again', gone: 'not kept' })[state] || ''

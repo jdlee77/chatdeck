@@ -2,12 +2,12 @@
 // may run, what comes next while one runs, and how each one went. bin/nightdesk.mjs checks it and bin/resetshift.mjs works through them.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { BIN, waiting, runNode, fieldBox } from "./common.js";
+import { waiting, fieldBox } from "./common.js";
 import { btn, link } from "./nighttips.js";
-import { small, heading, labelled, card, tickBox } from "./parts.js";
-import { ask, oops, commandsOf, chosen, drawRules, drawSleep } from "./nightkit.js";
-import { duration, startAfter } from "../bin/profiles.mjs";
-import { some, clock } from "../bin/looks.mjs";
+import { small, heading, labelled, card, tick } from "./parts.js";
+import { ask, oops, commandsOf, chosen, drawRules, drawSleep, waitIn, go } from "./nightkit.js";
+import { startAfter } from "../bin/profiles.mjs";
+import { some, clock, duration } from "../bin/looks.mjs";
 
 const inp = (placeholder) => InputState.new({ placeholder });
 /** repos: the projects to begin with, in order. after: they start by themselves after the reset. */
@@ -27,10 +27,8 @@ function start(v, cx) {
   v.act(v.after ? "Setting it up…" : "Starting…", cx, async (cx) => {
     const r = await ask("reset-plan", { items: going(v).map((x) => ({ folder: x.repo, commands: runs(x), offLimits: x.off.value().split(","), notes: x.notes.value() })), profile: v.profile, after: v.after, ...(v.after ? {} : { until: v.until.value() }) });
     if (!r?.ok) { v.msg = oops(r); return; }
-    const h = await runNode(v.after ? "reset-shift" : "night-shift", [BIN() + "/resetshift.mjs", "wait", r.plan.id], r.repo).catch(() => null);
-    if (!h || (h.code ?? 0) !== 0) { await ask("reset-cancel", { id: r.plan.id }); v.msg = { bad: true, text: "Herdr couldn't open a terminal for the shifts." }; return; }
-    v.p.form = v.p.dir = null;
-    if (v.after) { v.after = false; v.mode = "plan"; await v.look(cx); } else { v.mode = "running"; v.stopping = false; v.st = { running: null, nights: [], outcome: { state: "starting", at: Date.now() } }; }
+    if (!(await waitIn(v, r, v.after ? "reset-shift" : "night-shift", "shifts"))) return;
+    if (v.after) await v.planned(cx); else { v.p.form = v.p.dir = null; v.starting(); }
   });
 }
 export function drawMany(v, t, body, foot, text) {
@@ -38,7 +36,7 @@ export function drawMany(v, t, body, foot, text) {
   const label = (x, el, under) => labelled(t, x, el, under), box = (el) => fieldBox(t, el);
   body.child(text("One team works on these projects one after another, each on a separate copy and each with its own briefing. Your projects don't change until you say so."));
   drawSleep(t, body, text);
-  if (!l) { body.child(waiting(t, "Looking at the projects…")); foot.push(btn(t, "nm-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await v.cards(cx); }); }), null); return; }
+  if (!l) { body.child(waiting(t, "Looking at the projects…")); foot.push(btn(t, "nm-back", "Back", go((cx) => v.cards(cx))), null); return; }
   const run = going(v), five = l.find((x) => x.pr.five)?.pr.five;
   if (v.after) body.child(five ? text("They start by themselves at " + clock(startAfter(five.resets)) + ", 5 minutes after your 5-hour limit resets.") : text("Your 5-hour usage isn't known right now, so there's no reset to wait for. Send a message in a conversation first.", t.blocked));
   const prof = v.drawProfile(t, body, label);
@@ -51,17 +49,17 @@ export function drawMany(v, t, body, foot, text) {
     if (on) links.child(link(t, "nm-open-" + i, x.open ? "Less" : "Change", (_e, cx) => { x.open = !x.open; cx.notify(); }));
     if (ok && i > 0) links.child(link(t, "nm-up-" + i, "Up", move(-1))); if (ok && i < l.length - 1) links.child(link(t, "nm-down-" + i, "Down", move(1)));
     if (ok) links.child(link(t, "nm-out-" + i, on ? "Leave out" : "Put back", (_e, cx) => { x.on = !x.on; cx.notify(); }));
-    else if (!x.pr.bad) links.child(link(t, "nm-list-" + i, "Open its list", (_e, cx) => { cx.spawn(async (cx) => { await v.list_(x.repo, cx); }); }));
+    else if (!x.pr.bad) links.child(link(t, "nm-list-" + i, "Open its list", go((cx) => v.resetList(x.repo, cx))));
     body.child(card(t, "nm-row" + i).when(!on, (e) => e.opacity(0.6))
       .child(heading(t, (on ? ++nr + ". " : "") + x.name))
       .child(x.pr.bad ? note(x.pr.bad, t.blocked) : !ok ? note(x.pr.list?.tasks ? "Its list isn't approved yet, so it isn't included." : "It has no list yet, so it isn't included.") : note(some(x.pr.list.tasks, "task") + ". May run: " + (cmds.join(", ") || "no tests, so it only writes documentation, research and tests") + ".", t.muted))
       .when(ok && x.pr.dirty, (e) => e.child(note("It has changes that aren't committed. The shift won't have them.", t.blocked)))
-      .when(on && x.open, (e) => e.child(v_flex().gap(8).pt(4).children(x.commands.map((c, j) => h_flex().id("nm-c" + i + "-" + j).gap(9).items_center().h(22).cursor_pointer().on_click((_e, cx) => { c.on = !c.on; cx.notify(); }).child(tickBox(t, c.on)).child(note(c.line + (c.fresh ? "  (new suggestion)" : ""), t.foreground))))
+      .when(on && x.open, (e) => e.child(v_flex().gap(8).pt(4).children(x.commands.map((c, j) => tick(t, "nm-c" + i + "-" + j, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true)))
         .child(box(Input.new(x.more))).child(box(Input.new(x.off))).child(box(Input.new(x.notes)))))
       .child(links));
   });
   drawRules(t, body, text);
-  foot.push(btn(t, "nm-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await v.cards(cx); }); }), null);
+  foot.push(btn(t, "nm-back", "Back", go((cx) => v.cards(cx))), null);
   if (run.length && prof && (five || !v.after)) foot.push(btn(t, "nm-start", (v.after ? "Start after the reset" : "Start") + (run.length > 1 ? " (" + run.length + " projects)" : ""), (_e, cx) => start(v, cx), "primary"));
 }
 /** In the window of a running shift: which project this is, and what comes after it. */
@@ -80,6 +78,6 @@ export function drawRuns(v, t, body, foot, text, close) {
   items.forEach((x, i) => { const done = x.state === "done"; body.child(h_flex().id("nm-r" + i).flex_none().px(12).py(9).gap(10).items_center().rounded(8).border(1).border_color(t.border)
     .child(v_flex().flex_1().min_w(0).gap(3).child(heading(t, x.name))
       .child(small(t, done ? some(x.done, "task") + " done" + (x.parked ? ", " + x.parked + " parked" : "") + ". It ended because " + x.why + "." : "Didn't start. " + (x.why ?? ""), done ? t.muted : t.blocked)))
-    .child(done ? btn(t, "nm-brief-" + i, "Briefing", (_e, cx) => { v.msg = null; cx.spawn(async (cx) => { await v.brief(x.dir, cx); }); }) : btn(t, "nm-its-" + i, "Its list", (_e, cx) => { cx.spawn(async (cx) => { await v.list_(x.repo, cx); }); }))); });
+    .child(done ? btn(t, "nm-brief-" + i, "Briefing", (_e, cx) => { v.msg = null; cx.spawn(async (cx) => { await v.brief(x.dir, cx); }); }) : btn(t, "nm-its-" + i, "Its list", go((cx) => v.resetList(x.repo, cx))))); });
   foot.push(null, btn(t, "ni-close", "Close", close));
 }

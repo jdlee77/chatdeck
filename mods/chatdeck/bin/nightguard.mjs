@@ -164,9 +164,9 @@ const pathParts = (a) => { const v = a.startsWith('--') ? (a.includes('=') ? a.s
 const readArgs = (args, ctx) => { for (const a of args) for (const p of pathParts(a)) { if (p.startsWith('-')) continue; const b = badRead(ctx, p); if (b && (!a.startsWith('-') || /[\\/]|^\.\.?$/.test(p) || /secrets/.test(b))) return b } return null }
 const only = (args, re, name) => { const f = flags(args).find((x) => !re.test(x)); return f ? name + ' ' + f + ' is not on the list.' : null }
 
-const PURE = (name) => (args, ctx) => readArgs(args, ctx)
+const PURE = (args, ctx) => readArgs(args, ctx)
 const SAFE = {
-  ls: PURE(), cat: PURE(), head: PURE(), tail: PURE(), wc: PURE(), cut: PURE(), diff: PURE(), cmp: PURE(), stat: PURE(), nl: PURE(), test: PURE(), '[': PURE(),
+  ls: PURE, cat: PURE, head: PURE, tail: PURE, wc: PURE, cut: PURE, diff: PURE, cmp: PURE, stat: PURE, nl: PURE, test: PURE, '[': PURE,
   pwd: () => null, true: () => null, false: () => null, echo: () => null, printf: (a) => (flags(a.slice(0, 1)).length ? 'printf ' + a[0] + ' is not on the list.' : null), basename: () => null, dirname: () => null, which: () => null, tr: () => null,
   date: (a) => (a.every((x) => x.startsWith('+') || x === '-u') ? null : 'date can only show the time.'),
   sleep: (a) => (a.length === 1 && Number(a[0]) <= 60 ? null : 'sleep is limited to 60 seconds.'),

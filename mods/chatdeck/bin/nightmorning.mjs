@@ -2,7 +2,7 @@
 // folder of the shift's own first; the person's main branch moves only when that worked, by one merge commit, so one command takes it all back.
 import { join, resolve, sep, basename } from 'node:path'
 import { existsSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
-import { git, gitWord, trialFolder, closeFolder, mainBranch, changedIn } from './nightrepo.mjs'
+import { git, gitWord, trialFolder, closeFolder, mainBranch, changedIn, trialDir } from './nightrepo.mjs'
 import { nightEnv, realPlace } from './nightguard.mjs'
 import { nightHome, events, standing, runChecks, prepare, worse } from './nightstate.mjs'
 import { readJson, writeJson } from './store.mjs'
@@ -70,7 +70,7 @@ export async function keep(s, ids = null, { env = process.env } = {}) {
   // One at a time: the window can be closed and opened again while this is still testing.
   const lock = join(s.dir, 'keeping'), other = Number(readJson(lock)); if (other) { try { process.kill(other, 0); return no('It is already being tested. Give it a few minutes.') } catch { rmSync(lock, { force: true }) } }
   try { writeFileSync(lock, String(process.pid), { flag: 'wx' }) } catch { return no('It is already being tested. Give it a few minutes.') }
-  const from = line(s.repo, ['rev-parse', 'refs/heads/' + main]), trial = join(s.night.dir, 'trial'), e = nightEnv(env, join(s.dir, 'empty'), s.keep), check = async () => (await prepare(trial, e)) ? null : runChecks(s.commands, trial, e, s.checkMs)
+  const from = line(s.repo, ['rev-parse', 'refs/heads/' + main]), trial = trialDir(s.night), e = nightEnv(env, join(s.dir, 'empty'), s.keep), check = async () => (await prepare(trial, e)) ? null : runChecks(s.commands, trial, e, s.checkMs)
   try {
     trialFolder(s.night); const b = bundle(s, st, ids, trial); if (!b.head) return no(b.why, { needs: b.needs, task: b.task })
     git(trial, ['reset', '--hard', '--quiet', from])

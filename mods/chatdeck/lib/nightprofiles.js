@@ -4,9 +4,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
 import { fieldBox } from "./common.js";
 import { btn } from "./nighttips.js";
-import { small, heading, labelled, card, tickBox, chip } from "./parts.js";
+import { small, heading, labelled, card, tick, chip } from "./parts.js";
 import { ask, oops } from "./nightkit.js";
-import { LIMITS, span, duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
+import { LIMITS, span, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
+import { duration } from "../bin/looks.mjs";
 export function profileInputs(v) {
   const inp = (placeholder) => InputState.new({ placeholder });
   v.pf = { name: inp("Name"), minutes: inp("3 h"), week: inp("15"), five: inp("no limit"), speakUp: inp("never"), notes: TextareaState.new({ placeholder: "For every shift with this profile, e.g. only tests and documentation" }) };
@@ -50,7 +51,7 @@ function drawOne(v, t, body, foot) {
   body.child(label("Share of a 5-hour limit (%)", box(Input.new(v.pf.five), 130), span("five") + ", counted the same way. Empty means no limit: then it waits at a full 5-hour limit and carries on after the reset."));
   body.child(label("Speak up at (%)", box(Input.new(v.pf.speakUp), 130), span("speakUp") + ". When your 5-hour limit is used this far, Chatdeck offers to prepare a Reset List. Empty means never. For now the After reset profile decides this for every project."));
   const on = v.edit.internet;
-  body.child(h_flex().id("np-net").flex_none().gap(9).items_center().h(24).cursor_pointer().on_click((_e, cx) => { v.edit.internet = !on; cx.notify(); }).child(tickBox(t, on)).child(div().flex_1().min_w(0).text_size(13).text_color(t.foreground).child("It may search and read the internet")));
+  body.child(tick(t, "np-net", on, "It may search and read the internet", (_e, cx) => { v.edit.internet = !on; cx.notify(); }));
   body.child(label("Standing notes (optional)", box(Textarea.new(v.pf.notes).h(54))));
   foot.push(null, btn(t, "np-cancel", "Cancel", (_e, cx) => { v.edit = null; v.msg = null; cx.notify(); }), btn(t, "np-save", "Save", (_e, cx) => {
     const p = typed(v), why = profileTrouble(p, v.profiles); if (why) { v.msg = { bad: true, text: why }; cx.notify(); return; }

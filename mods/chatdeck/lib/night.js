@@ -3,14 +3,14 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState, TextView } from "gpui-base";
 import { theme, props, closeOverlay, run, spaces, checking } from "herdr";
-import { BIN, DATA, S, setS, waiting, mono, readJson, runNode, fieldBox } from "./common.js";
+import { DATA, S, setS, waiting, mono, readJson, fieldBox } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
 import { lookPower } from "./awake.js";
-import { say, small, labelled, tickBox, chip, frame } from "./parts.js";
-import { ask, oops, openNight, openNightView, commandsOf, chosen, drawSleep, drawRules } from "./nightkit.js";
+import { say, small, labelled, tick, tickBox, chip, frame } from "./parts.js";
+import { ask, oops, openNight, openNightView, commandsOf, chosen, drawSleep, drawRules, inTerminal, waitIn, go, profileMenu } from "./nightkit.js";
 import { copyBtn } from "./copy.js";
-import { duration, profileLine, startAfter } from "../bin/profiles.mjs";
-import { left, clock, some } from "../bin/looks.mjs";
+import { profileLine, startAfter } from "../bin/profiles.mjs";
+import { left, clock, some, duration } from "../bin/looks.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
 import { drawPlan, noticeOf } from "./nightreset.js";
 import { openMany, drawMany, drawNext, drawRuns } from "./nightmany.js";
@@ -88,7 +88,7 @@ export class Night extends View {
   }
   showRuns(items, cx) { this.runs = items; this.mode = "runs"; cx.notify(); }
   // The ways to the other pages, for the pages.
-  list_(repo, cx) { return openList(this, repo, cx); }
+  resetList(repo, cx) { return openList(this, repo, cx); }
   cards(cx) { return openCards(this, cx); }
   several(repos, after, cx) { return openMany(this, repos, after, cx); }
   // after: for a shift that starts by itself after the reset, with the approved list.
@@ -113,20 +113,20 @@ export class Night extends View {
     this.busy = word; this.msg = null; cx.notify();
     cx.spawn(async (cx) => { try { await f(cx); } catch { this.msg = oops(); } this.busy = null; cx.notify(); pollNight(true).catch(() => {}); });
   }
+  // What the window shows once a shift was set up: that it waits for the reset, or that it begins.
+  async planned(cx) { this.after = false; this.p.form = this.p.dir = null; this.mode = "plan"; await this.look(cx); }
+  starting() { this.mode = "running"; this.stopping = false; this.st = { running: null, nights: [], outcome: { state: "starting", at: Date.now() } }; }
   start(cx) {
     const commands = chosen(this.commands, this.more);
-    const open = (repo, name, args) => runNode(name, args, repo).then((h) => (h?.code ?? 0) === 0 && Boolean(h), () => false);
     if (this.after) return this.act("Setting it up…", cx, async (cx) => {
       const r = await ask("reset-plan", { folder: this.folder, notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(",") });
       if (!r?.ok) { this.msg = oops(r); return; }
-      if (!(await open(r.repo, "reset-shift", [BIN() + "/resetshift.mjs", "wait", r.plan.id]))) { await ask("reset-cancel", { id: r.plan.id }); this.msg = { bad: true, text: "Herdr couldn't open a terminal for the shift to wait in." }; return; }
-      this.after = false; this.p.form = this.p.dir = null; this.mode = "plan"; await this.look(cx);
+      if (await waitIn(this, r, "reset-shift", "shift to wait in")) await this.planned(cx);
     });
     this.act("Starting…", cx, async (cx) => {
       const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(","), list: Boolean(this.useList) });
       if (!r?.ok) { this.msg = oops(r); return; }
-      if (!(await open(r.repo, "night-shift", [BIN() + "/nightshift.mjs", "start", "--request", r.file]))) { this.msg = { bad: true, text: "Herdr couldn't open a terminal for the shift." }; return; }
-      this.mode = "running"; this.stopping = false; this.st = { running: null, nights: [], outcome: { state: "starting", at: Date.now() } };
+      if (await inTerminal("night-shift", ["nightshift.mjs", "start", "--request", r.file], r.repo)) this.starting(); else this.msg = oops(null, "Herdr couldn't open a terminal for the shift.");
     });
   }
   choose(word, o, cx) {
@@ -185,11 +185,10 @@ export class Night extends View {
   drawForm(t, body, foot, text, close) {
     const label = (x, el, note) => labelled(t, x, el, note);
     const box = (el) => fieldBox(t, el);
-    const tick = (id, on, name, go, face) => h_flex().id(id).gap(9).items_center().h(24).cursor_pointer().on_click(go).child(tickBox(t, on)).child(div().flex_1().min_w(0).text_size(13).when(Boolean(face), (e) => e.font_family(mono).text_size(12)).text_color(t.foreground).child(name));
     const list = spaces().filter((s) => s.folder && !s.machine), p = this.pr;
     body.child(text("A team works on one project while you're away, on a separate copy. Your project doesn't change until you say so."));
     drawSleep(t, body, text);
-    if (this.after) { this.drawAfter(t, body, foot, text, label, box, tick); return; }
+    if (this.after) { this.drawAfter(t, body, foot, text, label, box); return; }
     if (this.folder && !list.some((s) => same(s.folder, this.folder))) list.push({ folder: this.folder }); // a list's project whose space is another folder of it
     if (!list.length) body.child(text("Add a project first: click + beside Spaces and choose its folder."));
     else body.child(label("Project", h_flex().flex_wrap().gap(6).children(list.map((s, i) => chip(t, "ni-p" + i, s.name || s.folder.replace(/\\/g, "/").split("/").pop(), same(s.folder, this.folder), (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.form(cx, s.folder); }); })))));
@@ -198,31 +197,29 @@ export class Night extends View {
     else if (p) {
       const prof = this.drawProfile(t, body, label);
       body.child(label("Ends at", div().w(110).child(box(Input.new(this.until))), prof ? "It never runs longer than " + duration(prof.minutes) + " with this profile." : null));
-      if (p.list?.approved) body.child(tick("ni-list", this.useList, "Work through its Reset List, " + some(p.list.tasks, "task") + ", and nothing else", (_e, cx) => { this.useList = !this.useList; cx.notify(); }));
-      this.drawRest(t, body, text, label, box, tick);
+      if (p.list?.approved) body.child(tick(t, "ni-list", this.useList, "Work through its Reset List, " + some(p.list.tasks, "task") + ", and nothing else", (_e, cx) => { this.useList = !this.useList; cx.notify(); }));
+      this.drawRest(t, body, text, label, box);
       if (p.dirty) body.child(text("Your project has changes that aren't committed. The night won't include them.", t.blocked));
     }
     if (this.st?.nights?.length) foot.push(btn(t, "ni-last", "Last briefing", (_e, cx) => { this.msg = null; cx.spawn(async (cx) => { await this.brief(this.st.nights[0].dir, cx); }); }));
-    if (p && !p.bad) foot.push(btn(t, "ni-profiles", "Profiles", (_e, cx) => openProfiles(this, cx)), btn(t, "ni-lists", "Reset Lists", (_e, cx) => { cx.spawn(async (cx) => { await openCards(this, cx); }); }));
+    if (p && !p.bad) foot.push(btn(t, "ni-profiles", "Profiles", (_e, cx) => openProfiles(this, cx)), btn(t, "ni-lists", "Reset Lists", go((cx) => openCards(this, cx))));
     foot.push(null, btn(t, "ni-close", "Cancel", close));
     if (p && !p.bad) foot.push(btn(t, "ni-start", "Start", (_e, cx) => this.start(cx), "primary"));
   }
   drawProfile(t, body, label) {
     const prof = this.profiles?.find((x) => x.id === this.profile), pick = h_flex().id("ni-profile").gap(8).items_center().h(32).px(9).rounded(7).border(1).border_color(t.border).bg(t.background).cursor_pointer().on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); })
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(prof?.name ?? "Choose a profile")).child(div().flex_none().text_size(12).text_color(t.dim).child(this.menu ? "▴" : "▾"));
-    const menu = v_flex().rounded(7).border(1).border_color(t.border).overflow_hidden().children((this.profiles ?? []).map((x) => v_flex().id("ni-prof-" + x.id).px(9).py(6).gap(1).cursor_pointer().hover((h) => h.bg(t.hover)).on_click((_e, cx) => { this.profile = x.id; this.menu = false; this.msg = null; cx.notify(); })
-      .child(div().text_size(13).text_color(x.id === this.profile ? t.accent : t.foreground).child(x.name)).child(div().text_size(12).text_color(t.dim).child(profileLine(x)))));
-    body.child(label("Profile", v_flex().gap(4).child(pick).when(Boolean(this.menu), (e) => e.child(menu)), prof && !this.menu ? profileLine(prof) : null));
+    body.child(label("Profile", v_flex().gap(4).child(pick).when(Boolean(this.menu), (e) => e.child(profileMenu(t, "ni-prof", this.profiles, this.profile, (p, cx) => { this.profile = p.id; this.menu = false; this.msg = null; cx.notify(); }))), prof && !this.menu ? profileLine(prof) : null));
     return prof;
   }
-  drawRest(t, body, text, label, box, tick) {
+  drawRest(t, body, text, label, box) {
     body.child(label("Notes for this shift (optional)", box(Textarea.new(this.notes).h(54))));
-    body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick("ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
+    body.child(label("Commands it may run to check its work", v_flex().gap(2).children(this.commands.map((c, i) => tick(t, "ni-c" + i, c.on, c.line + (c.fresh ? "  (new suggestion)" : ""), (_e, cx) => { c.on = !c.on; cx.notify(); }, true))).child(box(Input.new(this.more))), this.commands.some((c) => c.on) ? null : "Without tests, it only writes documentation, research and tests."));
     body.child(label("Leave alone (optional)", box(Input.new(this.off))));
     drawRules(t, body, text);
   }
   // The same choices as the start form, for a shift that starts by itself.
-  drawAfter(t, body, foot, text, label, box, tick) {
+  drawAfter(t, body, foot, text, label, box) {
     const p = this.pr, back = (cx) => { cx.spawn(async (cx) => { await openList(this, p?.repo ?? this.folder, cx); }); };
     if (!p) body.child(waiting(t, "Looking at the project…"));
     else if (p.bad) body.child(text(p.bad, t.blocked));
@@ -230,7 +227,7 @@ export class Night extends View {
     else {
       body.child(text("The shift on " + p.name + " starts by itself at " + clock(startAfter(p.five.resets)) + ", 5 minutes after your 5-hour limit resets. It works through the " + (p.list.tasks === 1 ? "one task" : some(p.list.tasks, "task")) + " you approved, and nothing else."));
       this.drawProfile(t, body, label);
-      this.drawRest(t, body, text, label, box, tick);
+      this.drawRest(t, body, text, label, box);
       if (p.dirty) body.child(text("Your project has changes that aren't committed. The shift only has them if you save them before it starts.", t.blocked));
     }
     foot.push(btn(t, "ni-back-list", "Back", (_e, cx) => back(cx)), null);

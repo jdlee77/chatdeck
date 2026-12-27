@@ -15,7 +15,8 @@ import { some } from './looks.mjs'
 import { MAX_TASKS } from './profiles.mjs'
 
 export const WAIT_MS = 2 * 3600000
-const FILE = 'reset-list.json', arr = (x) => (Array.isArray(x) ? x : []), str = (x) => (typeof x === 'string' ? x.trim() : ''), same = (x) => str(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const FILE = 'reset-list.json'
+const  arr = (x) => (Array.isArray(x) ? x : []), str = (x) => (typeof x === 'string' ? x.trim() : ''), same = (x) => str(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 export function readList(repo, env = process.env) {
   const l = readJson(join(projectHome(repo, env), FILE)); if (!l?.id) return { id: null, repo, next: 1, tasks: [], questions: [], asked: [], approved: null }
   return { id: l.id, repo, next: Number(l.next) || 1, tasks: arr(l.tasks), questions: arr(l.questions), asked: arr(l.asked), approved: l.approved?.text ? l.approved : null }

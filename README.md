@@ -26,11 +26,11 @@ A chat-first layout for [Herdr](https://herdr.dev). Claude Code conversations re
   - The [Frugal](https://github.com/tdl338/frugal) Claude Code plugin, for the Frugal readout in the status bar (`/plugin install frugal --marketplace tdl338/frugal`). Without it, that part stays empty.
 
 What it touches:
-- It runs programs: `node` and `hc`.
+- It runs programs: `node`, `hc` and `git`, and `claude`, `gh` and `tailscale` for the parts that need them.
 - It reads Claude Code's logs in `~/.claude/projects`.
 - It keeps its own state in `~/.config/herdr-app/chatdeck-data`.
 - Deleting a conversation moves its log to `chatdeck-data/trash` rather than erasing it.
-- The only network use is the optional Jev call above, and none when Jev is off.
+- It asks GitHub once a day whether there is a newer release. Other network use is off until you switch it on or set a key. [SECURITY.md](SECURITY.md) lists all of it.
 
 ## Install
 

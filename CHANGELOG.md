@@ -4,6 +4,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **SECURITY.md lists everything Chatdeck runs and sends.** It named two programs and one network request; there are more. The phone page and Reports now use the same words for how a night ended.
 - Fixed: **Night Shift keeps approved commands in the night's own copy.** An approved command could be given another folder, as in `npm run build -C ../other`. Now nothing added to it may point outside the copy. Package lists of more kinds of project are protected (`requirements/`, Gradle, Deno and others), a project without tests really gets only documentation, research and tests, and the Lead leaves alone what a night waiting for your review already changed.
 - **Night Shift reads its own rules in one place.** Usage, the project a folder belongs to and why a shift ended each have one answer now. A weekly limit seen as nearly used up holds until it resets, not for 6 hours; a second working copy of a project counts as that project; and what happens after a shift no longer depends on the wording of a sentence.
 - **Commands** at the bottom of the sidebar opens the command palette, so you don't need to know its keys. It shows them too.

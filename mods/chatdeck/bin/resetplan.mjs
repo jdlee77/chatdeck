@@ -8,7 +8,7 @@ import { rmSync, renameSync, mkdirSync, existsSync, writeFileSync } from 'node:f
 import { join, basename } from 'node:path'
 import { uptime } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { nightHome } from './nightstate.mjs'
+import { nightHome, tellOutcome } from './nightstate.mjs'
 import { alive } from './program.mjs'
 import { readJson, writeJson } from './store.mjs'
 import { startAfter } from './profiles.mjs'
@@ -23,7 +23,6 @@ export const readPlan = (env = process.env) => { const p = readJson(file(env)); 
 /** Whether "Wait an hour" is still possible: later than that, the shift would run into the next 5-hour period. */
 export const canWait = (p) => p.at + HOUR <= p.resets + 3 * HOUR
 export function makePlan(o, env = process.env, now = Date.now()) {
-  mkdirSync(nightHome(env), { recursive: true })
   const one = (x) => ({ repo: x.repo, name: basename(x.repo), commands: x.commands, offLimits: x.offLimits, notes: x.notes })
   const p = { id: randomUUID().slice(0, 8), ...one(o), profile: o.profile, ...(o.then?.length ? { then: o.then.map(one) } : {}), ...(o.tonight ? { tonight: true, end: o.end, until: o.until, resets: now, at: now } : { resets: o.resets, at: startAfter(o.resets) }), made: now }
   writeJson(file(env), p); return p
@@ -56,6 +55,10 @@ export function lookQueue(env = process.env) {
   const q = readJson(queueFile(env)); if (!Array.isArray(q?.items)) return { queue: null, lost: null }
   return alive(q.pid) && Math.abs(boot() - q.boot) < 5 * MIN ? { queue: { ...q, cut: isCut(env) }, lost: null } : { queue: null, lost: q }
 }
+/** All of them are through: the window shows how each one went. */
+export function finish(items, env = process.env) { tellOutcome(env, { state: 'all', items }); endQueue(env) }
+/** One didn't start: the window shows why, next to the list, which is kept. p: a plan. */
+export const missed = (p, why, env = process.env) => tellOutcome(env, { state: 'refused', project: p.name, list: p.repo, why })
 export const isCut = (env = process.env) => existsSync(cutFile(env))
 export function cutQueue(id, env = process.env) { if (lookQueue(env).queue?.id !== id) return { ok: false, why: 'It isn\'t running any more.' }; writeFileSync(cutFile(env), ''); return { ok: true } }
 /** The plan, unless nothing waits for it any more (the computer restarted, its terminal was closed): then it is taken away and { lost } says so. */

@@ -1,10 +1,10 @@
 // What the Reset List card shows (specs/reset-shift.md, section 1): how much of the 5-hour limit is used, and the projects worked in since it began.
-import { statSync, readdirSync, mkdirSync } from 'node:fs'
+import { statSync, readdirSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { git, mainBranch } from './nightrepo.mjs'
-import { nightHome, projectHome, limitsNow, weekFull } from './nightstate.mjs'
+import { nightHome, limitsNow, weekFull, runningFile, settingsOf, saveSettings } from './nightstate.mjs'
 import { dataHome, readJson, writeJson } from './store.mjs'
-import { lookList } from './resetlist.mjs'
+import { lookList, FILE } from './resetlist.mjs'
 import { projectOf } from './project.mjs'
 
 const HOURS5 = 5 * 3600000
@@ -30,19 +30,19 @@ export function look(o, profiles, env = process.env, now = Date.now()) {
     let at = 0; try { at = statSync(j.transcript_path).mtimeMs } catch { at = Date.parse(j.at) || 0 }
     const r = row(p.repo); r.tops.add(p.top); r.who.push({ addr: w.addr, name: w.name, at, worked: at >= from })
   }
-  if (!o.auto) { let names = []; try { names = readdirSync(nightHome(env)) } catch {} for (const n of names) { const l = readJson(join(nightHome(env), n, 'reset-list.json')); if (l?.tasks?.length && l.repo && projectOf(l.repo)?.repo === l.repo) row(l.repo) } }
+  if (!o.auto) { let names = []; try { names = readdirSync(nightHome(env)) } catch {} for (const n of names) { const l = readJson(join(nightHome(env), n, FILE)); if (l?.tasks?.length && l.repo && projectOf(l.repo)?.repo === l.repo) row(l.repo) } }
   const full = weekFull(week), at = (id, list) => list.find((p) => p.id === id) || list.find((p) => p.id === 'after-reset') || list[0]
   const out = [...rows.values()].map((r) => {
-    const set = readJson(join(projectHome(r.repo, env), 'settings.json'), {}), worked = r.who.filter((w) => w.worked), last = [...r.who].sort((a, b) => b.at - a.at), u = unsaved(r.tops.size ? r.tops : [r.repo]), l = lookList(r.repo, env, now)
+    const set = settingsOf(r.repo, env), worked = r.who.filter((w) => w.worked), last = [...r.who].sort((a, b) => b.at - a.at), u = unsaved(r.tops.size ? r.tops : [r.repo]), l = lookList(r.repo, env, now)
     return { repo: r.repo, name: basename(r.repo), worked: worked.length > 0, inView: r.who.some((w) => w.addr === o.view), who: (worked.length ? worked : last.slice(0, 1)).map(({ addr, name }) => ({ addr, name })), last: last[0]?.addr || null, noAsk: set.noAsk === true, speakUp: at(set.profiles?.reset, profiles).speakUp, profile: at(set.profiles?.reset, profiles).id, ...u, tasks: l.tasks.length, approved: l.approved, writing: l.writing.length }
   }).sort((a, b) => b.inView - a.inView || b.worked - a.worked || a.name.localeCompare(b.name))
   if (!o.auto) return { five, week, weekFull: full, rows: out }
   const mine = out.filter((r) => r.worked && !r.noAsk), f = join(nightHome(env), 'reset.json'), told = readJson(f)?.told || 0
-  const show = Boolean(five && Math.abs(five.resets - told) > 3600000 && !readJson(join(nightHome(env), 'running.json')) && mine.some((r) => r.speakUp != null && five.p >= r.speakUp))
-  if (show) { mkdirSync(nightHome(env), { recursive: true }); writeJson(f, { told: five.resets }) }
+  const show = Boolean(five && Math.abs(five.resets - told) > 3600000 && !readJson(runningFile(env)) && mine.some((r) => r.speakUp != null && five.p >= r.speakUp))
+  if (show) writeJson(f, { told: five.resets })
   return { five, week, weekFull: full, rows: mine, show }
 }
 /** Whether Chatdeck may bring up a project by itself. */
 export function mayAsk(repo, yes, env = process.env) {
-  const home = projectHome(repo, env), f = join(home, 'settings.json'), { noAsk, ...set } = readJson(f, {}); mkdirSync(home, { recursive: true }); writeJson(f, yes ? set : { ...set, noAsk: true }); return { ok: true }
+  const { noAsk, ...set } = settingsOf(repo, env); saveSettings(repo, yes ? set : { ...set, noAsk: true }, env); return { ok: true }
 }

@@ -2,12 +2,13 @@
 // commands, FYIs), the usage limits, and the permission rules proposed from what members ran.
 import { hcSpawn } from './hcguard.mjs'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, renameSync, existsSync, realpathSync, rmSync } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync, existsSync, realpathSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { appendLogLine, archiveLog as archiveLogIn, readLogSince } from './logarchive.mjs'
 import { asShaped } from './qshape.mjs'
 import { codeStamp } from './codestamp.mjs'
+import { readJson, writeJson } from './store.mjs'
 
 export const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 export const ROOT = join(HOME, 'chatdeck-data', 'teams')
@@ -18,9 +19,9 @@ export const now = () => new Date().toISOString()
 // it change restarts on the new code; a team command that finds one still on old code restarts it. stamp: what is
 // compared; at: when the newest of the files changed.
 export { codeStamp }
-export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
+export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'store.mjs', 'codestamp.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
-export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'limits.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
+export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'limits.mjs', 'teamkit.mjs', 'store.mjs', 'codestamp.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
 export const helperCode = () => codeStamp(HELPER_FILES)
 
 // A call that does not answer in HC_TIMEOUT_MS is killed and counts as failed: a stuck hc must not freeze the watchdog
@@ -42,9 +43,7 @@ export const beatAge = (S, at = Date.now()) => { const b = S && S.beat ? Date.pa
 export const hcJson = (args) => { const r = hc([...args, '--json']); try { return JSON.parse(r.stdout) } catch { return null } }
 export const labelsOf = (t) => (t && (t.labels || (t.terminal && t.terminal.labels))) || {}
 
-export function readJson(path, fallback) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return fallback } }
-// Written whole to a side file first, so a reader never sees half a file.
-export function writeJson(path, v) { mkdirSync(dirname(path), { recursive: true }); const tmp = path + '.tmp'; writeFileSync(tmp, JSON.stringify(v, null, 2)); renameSync(tmp, path) }
+export { readJson, writeJson }
 export const teamFile = (id, name) => join(dirOf(id), name)
 export function appendLog(id, entry) { appendLogLine(dirOf(id), { t: now(), ...entry }) }
 export function readLog(id) { try { return readFileSync(join(dirOf(id), 'log.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }

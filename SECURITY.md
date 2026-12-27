@@ -1,6 +1,26 @@
 # Security
 
-Chatdeck runs on your machine inside Herdr. It runs `node` and `hc`, reads Claude Code's logs in `~/.claude/projects`, and keeps its own state in `~/.config/herdr-app/chatdeck-data`. Its only network request is the optional Jev call, made only when `TYPESAFE_API_KEY` is set.
+Chatdeck runs on your machine inside Herdr, with your account's rights.
+
+**What it reads and writes.** It reads Claude Code's logs in `~/.claude/projects` and keeps its own state in `~/.config/herdr-app/chatdeck-data`. Set up Chatdeck can add its keys to Herdr's `keys.json` and its status bar to Claude Code's `settings.json`, each only when you press its button and after a copy is kept. Teams and Night Shift work in your projects through git.
+
+**Programs it runs.** `node`, `hc` and `git`. Also, when you use the part that needs them:
+
+- `claude`: conversations, teams and Night Shift, and `claude plugin` to list, install and remove plugins in the Skills window. A plugin is other people's code: install only what you trust.
+- `gh`: Night Shift reads the project's open issues labelled `night-shift` once, when it starts. Teams can use the GitHub account you name for a project.
+- `tailscale`: the phone page.
+- Your system's own tools: to read the sleep settings, and to unpack and install an update.
+
+**What it sends over the network itself.**
+
+- To GitHub, at most once a day: which release is the newest. Nothing about you or your work is in that request, and the update note can switch it off. An update is downloaded only when you press the button.
+- To Anthropic, only when `CHATDECK_ANTHROPIC_KEY` or `ANTHROPIC_API_KEY` is set: a team task's text and the files given with it, to count their tokens. `CHATDECK_COUNT_TOKENS=off` stops it.
+- To Jev, only when `TYPESAFE_API_KEY` is set: see [Running without Jev](README.md#running-without-jev). `CHATDECK_JEV=off` stops it.
+- To ActivityWatch, only when you switch that on: what you work on, to the ActivityWatch on this computer unless you allow another address.
+
+The programs above use the network too. Claude Code sends your conversations to Anthropic, and `git` and `gh` talk to GitHub.
+
+**Night Shift** runs agents while you're away. A guard refuses every command that isn't on its list, and they work in copies of the project, on branches of their own. It is a check on what they ask to do, not a sandbox: the project's own tests run with your account's rights. See `specs/night-shift.md`.
 
 The phone page is off until you switch it on. It then runs a read-only web server on 127.0.0.1, which Tailscale Serve shares with your own Tailscale account, behind a PIN. See `specs/phone-page.md`.
 
