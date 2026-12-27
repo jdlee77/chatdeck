@@ -2,19 +2,19 @@
 // a Weekly Budget per project. bin/report.mjs does the counting; this adds up the chosen weeks and draws them.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, exec } from "herdr";
-import { BIN, btn, mono, waiting } from "./common.js";
-import { openNight } from "./night.js";
+import { theme, props, closeOverlay, openOverlay } from "herdr";
+import { askWord, fieldBox, btn, mono, waiting } from "./common.js";
+import { openNight } from "./nightkit.js";
+import { say, heading, frame } from "./parts.js";
+import { some, comma } from "../bin/looks.mjs";
 
-const ask = async (word, o, timeout = 900000) => { try { return JSON.parse((await exec("node", [BIN() + "/report.mjs", word, ...(o ? [JSON.stringify(o)] : [])], { timeout })).stdout); } catch { return null; } };
+const ask = askWord("report.mjs", 900000);
 export const openReport = () => openOverlay({ mod: "chatdeck", props: { part: "report" }, kind: "dialog", modal: true, width: 760, height: 720 });
 
 // ---- words and numbers ----
-const comma = (k) => String(k).replace(/\B(?=(\d{3})+$)/g, ",");
 export const money = (x) => (x <= 0 ? "$0" : x < 0.01 ? "under $0.01" : x < 100 ? "$" + x.toFixed(2) : "$" + comma(Math.round(x)));
 export const tok = (x) => (x < 1000 ? String(Math.round(x)) : x < 999500 ? Math.round(x / 1000) + "k" : x < 999.5e6 ? (x / 1e6).toFixed(x < 9.95e6 ? 1 : 0) + "M" : (x / 1e9).toFixed(1) + "B");
 export const pct = (x) => (x > 0 && x < 1 ? "under 1%" : Math.round(x) + "%");
-const n = (k, one, many = one + "s") => k + " " + (k === 1 ? one : many);
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (ms) => { const d = new Date(ms); return d.getDate() + " " + MONTH[d.getMonth()]; };
 
@@ -48,8 +48,8 @@ export function totals(d, sel) {
 /** One plain sentence on whether the nights were worth it. */
 export function verdict(x) {
   if (!x.shifts) return "No Night Shifts in this time.";
-  if (!x.each) return x.waiting ? "Nothing kept yet. " + n(x.waiting, "task waits", "tasks wait") + " for your choice in the Morning Briefing." : x.kept ? n(x.kept, "task") + " kept. What that cost isn't known: Claude's records of it were already gone." : "Nothing was kept, so this use brought you nothing yet.";
-  return n(x.paid, "task") + " kept, at about " + tok(x.each.tokens) + " tokens (" + money(x.each.cost) + ") each. " + (x.waste < 0.5 ? "Everything decided so far was kept." : pct(x.waste) + " of the use went to work that was parked or not kept.");
+  if (!x.each) return x.waiting ? "Nothing kept yet. " + some(x.waiting, "task waits", "tasks wait") + " for your choice in the Morning Briefing." : x.kept ? some(x.kept, "task") + " kept. What that cost isn't known: Claude's records of it were already gone." : "Nothing was kept, so this use brought you nothing yet.";
+  return some(x.paid, "task") + " kept, at about " + tok(x.each.tokens) + " tokens (" + money(x.each.cost) + ") each. " + (x.waste < 0.5 ? "Everything decided so far was kept." : pct(x.waste) + " of the use went to work that was parked or not kept.");
 }
 const RESULT = { running: "Running", waiting: "Waiting for you", kept: "Kept", some: "Partly kept", aside: "Set aside", undone: "Taken out again", empty: "Nothing finished", gone: "Not kept" };
 
@@ -65,8 +65,8 @@ export class Report extends View {
     cx.spawn(async (cx) => { const r = await ask("budget", { key, pct }, 30000); if (r?.ok) { this.d.budgets = r.budgets; this.edit = null; this.msg = null; } else this.msg = r?.why ?? "That didn't work. Try again."; cx.notify(); });
   }
   render() {
-    const t = theme(), d = this.d, close = () => closeOverlay(this.p.overlay), text = (s, c, size = 12.5) => div().text_size(size).line_height(1.45).text_color(c ?? t.muted).child(s);
-    const body = v_flex().id("rp-body").flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(18);
+    const t = theme(), d = this.d, close = () => closeOverlay(this.p.overlay), text = (s, c, size = 12.5) => say(t, s, c, size);
+    const body = v_flex().id("rp-body");
     if (!d) body.child(waiting(t, "Counting. The first time can take a minute or two…"));
     else if (!d.ok) body.child(text(d.why, t.blocked));
     else {
@@ -74,14 +74,9 @@ export class Report extends View {
       body.child(this.weeks(t, d, text)).child(this.tiles(t, x, text)).child(this.nights(t, d, x, text)).child(this.projects(t, d, x, text));
       if (d.unpriced.length) body.child(text("No price is known for " + d.unpriced.join(", ") + ", so its tokens count but its cost doesn't.", t.dim, 12));
     }
-    return v_flex().id("report").size_full().bg(t.popover ?? t.surface)
-      .child(v_flex().flex_none().px(18).pt(16).pb(12).gap(4).border_b(1).border_color(t.border)
-        .child(div().text_size(15).font_semibold().text_color(t.foreground).child("Reports"))
-        .child(text("Counted from Claude Code's records on this computer. Dollar values are what this use would cost without a subscription.", t.dim, 12)))
-      .child(body)
-      .child(h_flex().flex_none().px(14).py(10).gap(8).items_center().justify_end().border_t(1).border_color(t.border).child(btn(t, "rp-close", "Close", close)));
+    return frame(t, "report", "Reports", body, [btn(t, "rp-close", "Close", close)], { gap: 18, sub: "Counted from Claude Code's records on this computer. Dollar values are what this use would cost without a subscription." });
   }
-  head(t, s, more) { return h_flex().gap(8).items_center().child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(s)).child(div().flex_1()).when(Boolean(more), (e) => e.child(more)); }
+  head(t, s, more) { return h_flex().gap(8).items_center().child(heading(t, s)).child(div().flex_1()).when(Boolean(more), (e) => e.child(more)); }
   key(t, color, s) { return h_flex().flex_none().gap(6).items_center().child(div().size(9).rounded(2).bg(color)).child(div().text_size(12).text_color(t.muted).child(s)); }
   // Two colours that also stay apart for colour-blind eyes, on light and on dark.
   hues(t) { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(t.popover ?? t.surface ?? "")), dark = m ? m.slice(1).reduce((a, h) => a + parseInt(h, 16), 0) < 384 : false; return dark ? { day: "#338ced", night: "#e76624", kept: "#00a888", lost: "#9887ef" } : { day: "#257de0", night: "#f47230", kept: "#00b894", lost: "#6a4ce2" }; }
@@ -113,13 +108,13 @@ export class Report extends View {
     const all = g.use.kept.tokens + g.use.waiting.tokens + g.use.lost.tokens, parts = [["kept", "Kept", c.kept], ["waiting", "Waiting for your choice", t.dim], ["lost", "Parked or not kept", c.lost]].filter(([k]) => g.use[k].tokens > 0);
     if (all > 0) el.child(h_flex().h(10).gap(2).children(parts.map(([k, , c]) => div().h(10).rounded(3).bg(c).flex_basis(0).flex_grow(Math.max(0.02, g.use[k].tokens / all)))))
       .child(h_flex().gap(16).flex_wrap().children(parts.map(([k, name, c]) => this.key(t, c, name + ": " + tok(g.use[k].tokens) + " tokens, " + pct((g.use[k].tokens / all) * 100)))));
-    if (g.parked) el.child(text(n(g.parked, "task was", "tasks were") + " parked: not finished, or waiting for an answer from you.", t.dim, 12));
+    if (g.parked) el.child(text(some(g.parked, "task was", "tasks were") + " parked: not finished, or waiting for an answer from you.", t.dim, 12));
     const show = this.every ? x.shifts : x.shifts.slice(0, 5);
     el.children(show.map((s, i) => h_flex().id("rp-s" + i).flex_none().gap(10).items_center().px(10).py(6).rounded(7).border(1).border_color(t.border).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip("Opens this shift's Morning Briefing.")
       .on_click(() => { closeOverlay(this.p.overlay); openNight({ dir: s.dir }); })
       .child(div().flex_none().w(56).text_size(12.5).text_color(t.muted).child(day(s.at))).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(d.names[s.project] ?? ""))
       .child(div().flex_none().text_size(12).text_color(t.dim).child([s.ended ? spell((s.ended - s.at) / 60000) : null, s.known ? tok(s.tokens) + " tokens, " + money(s.cost) : "use not known"].filter(Boolean).join(" · ")))
-      .child(div().flex_none().w(150).text_size(12).text_color(s.state === "waiting" ? t.accent : t.muted).child((RESULT[s.state] ?? s.state) + (s.kept || s.waiting ? ", " + n(s.kept || s.waiting, "task") : "")))));
+      .child(div().flex_none().w(150).text_size(12).text_color(s.state === "waiting" ? t.accent : t.muted).child((RESULT[s.state] ?? s.state) + (s.kept || s.waiting ? ", " + some(s.kept || s.waiting, "task") : "")))));
     if (x.shifts.length > 5) el.child(h_flex().child(btn(t, "rp-every", this.every ? "Show fewer" : "Show all " + x.shifts.length, (_e, cx) => { this.every = !this.every; cx.notify(); }).tooltip("The shifts in the chosen time.")));
     return el;
   }
@@ -131,7 +126,7 @@ export class Report extends View {
   }
   project(t, d, p, i, now, text) {
     const b = d.budgets[p.key] ?? null, editing = this.edit === p.key, full = b && p.share != null ? (p.share / b) * 100 : null, over = full != null && full > 100, color = over ? t.blocked : full >= 80 ? t.working : t.accent;
-    const did = [p.done && n(p.done, "team task") + " finished" + (p.back ? " (" + p.back + " sent back first)" : ""), p.kept && n(p.kept, "night task") + " kept", p.lost && p.lost + " not kept", p.waiting && p.waiting + " waiting"].filter(Boolean).join(", ");
+    const did = [p.done && some(p.done, "team task") + " finished" + (p.back ? " (" + p.back + " sent back first)" : ""), p.kept && some(p.kept, "night task") + " kept", p.lost && p.lost + " not kept", p.waiting && p.waiting + " waiting"].filter(Boolean).join(", ");
     const row = v_flex().id("rp-p" + i).flex_none().gap(5).px(12).py(10).rounded(9).border(1).border_color(over ? t.blocked : t.border)
       .child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(p.name)).child(div().flex_none().font_family(mono).text_size(12.5).text_color(t.foreground).child(money(p.cost))))
       .child(text("By day " + money(p.day.cost) + " · Night Shift " + money(p.night.cost) + " · " + tok(p.tokens) + " tokens" + (did ? " · " + did : ""), t.muted, 12));
@@ -141,7 +136,7 @@ export class Report extends View {
     if (!editing) return row.child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).child(text(say ?? (b ? "Budget: " + b + "% of the weekly limit." : ""), over ? t.blocked : t.dim, 12)))
       .child(btn(t, "rp-b" + i, b ? "Change budget" : "Set a budget", (_e, cx) => { this.edit = p.key; this.msg = null; this.inp.set_value(b ? String(b) : ""); cx.notify(); }).tooltip("How much of your weekly limit this project may use. It warns you here; it doesn't stop anything.")));
     return row.child(text("How much of your weekly limit may this project use? It warns you here; it doesn't stop anything.", t.dim, 12))
-      .child(h_flex().gap(8).items_center().child(div().w(120).px(9).py(4).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(Input.new(this.inp))).child(text("%")).child(btn(t, "rp-save", "Save", (_e, cx) => this.save(cx, p.key), "primary").tooltip("Saves this budget."))
+      .child(h_flex().gap(8).items_center().child(fieldBox(t, Input.new(this.inp), 120)).child(text("%")).child(btn(t, "rp-save", "Save", (_e, cx) => this.save(cx, p.key), "primary").tooltip("Saves this budget."))
         .when(Boolean(b), (e) => e.child(btn(t, "rp-none", "No budget", (_e, cx) => this.save(cx, p.key, true)).tooltip("Takes the budget away."))).child(btn(t, "rp-cancel", "Cancel", (_e, cx) => { this.edit = null; this.msg = null; cx.notify(); }).tooltip("Leaves the budget as it was.")))
       .when(Boolean(this.msg), (e) => e.child(text(this.msg ?? "", t.blocked, 12)));
   }

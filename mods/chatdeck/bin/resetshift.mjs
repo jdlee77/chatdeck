@@ -2,16 +2,19 @@
 // Waits for the 5-hour limit to reset, then starts the shift the person planned (specs/reset-shift.md, section 3).
 //   node resetshift.mjs wait <plan>      the window opens this in a terminal of its own, so Herdr's window can be closed. Ctrl+C: it won't start.
 // Cancel, Start now and Wait an hour change the plan's file, which is read every few seconds. That also makes a computer that wakes up start it.
-import { mkdirSync, realpathSync } from 'node:fs'
-import { join, resolve, dirname } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { nightHome, readJson, writeJson, events, standing, limitsNow } from './nightstate.mjs'
+import { nightHome, events, standing, tally, limitsNow } from './nightstate.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { runningFile, outcomeFile, recover } from './nightshift.mjs'
 import { request, profiles } from './nightdesk.mjs'
 import { readPlan, imWaiting, takePlan, planned, lookQueue, writeQueue, endQueue, isCut, LATE } from './resetplan.mjs'
+import { isMain } from './program.mjs'
+import { clock } from './looks.mjs'
 
-const HERE = dirname(fileURLToPath(import.meta.url)), MIN = 60000, clock = (ms) => new Date(ms).toTimeString().slice(0, 5)
+const HERE = dirname(fileURLToPath(import.meta.url)), MIN = 60000
 /** What to do now: 'gone', 'wait', 'start' or 'late'. */
 export function step(id, env = process.env, now = Date.now()) {
   const p = readPlan(env); if (p?.id !== id) return 'gone'
@@ -45,7 +48,7 @@ export async function runAll(p, { env = process.env, say = console.log, start, s
     await start(r.file)
     const o = readJson(outcomeFile(env)), dir = o?.dir, st = dir && standing(events(dir)), u = dir && readJson(join(dir, 'usage.json'))
     if (o?.state !== 'done') { Object.assign(it, { state: 'refused', why: o?.why || 'It broke off before it began.' }); halt = { limit: 'The limit was used up.', stopped: 'You stopped it.' }[o?.how] ?? null; save(); continue }
-    Object.assign(it, { state: 'done', dir, why: st.ended?.why, done: st.tasks.filter((k) => k.state === 'done').length, parked: st.tasks.filter((k) => k.state === 'parked').length }); save()
+    Object.assign(it, { state: 'done', dir, why: st.ended?.why, ...tally(st) }); save()
     used.week += u?.used || 0; used.five += u?.five?.used || 0
     if (st.ended?.how === 'stopped') halt = 'You stopped it.'
     else if (st.ended?.how === 'limit' || prof.week - used.week < 1 || (prof.five != null && (p.tonight ? prof.five - used.five < 1 : u?.five?.p >= prof.five))) halt = 'The limit these projects share was used up.'
@@ -71,7 +74,7 @@ export async function waitFor(id, { env = process.env, say = console.log, every 
     await new Promise((r) => setTimeout(r, every))
   }
 }
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+if (isMain(import.meta.url)) {
   const [word, id] = process.argv.slice(2)
   if (word !== 'wait' || !id) { console.error('node resetshift.mjs wait <plan>'); process.exitCode = 1 }
   else { let child = null, asked = false; waitFor(id, { stopped: () => asked, start: (f) => new Promise((done) => {

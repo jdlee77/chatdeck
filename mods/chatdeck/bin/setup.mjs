@@ -7,10 +7,10 @@
 //   node setup.mjs keys               adds Chatdeck's keys to keys.json; a key you already use for something else stays yours
 //   node setup.mjs bar [--replace]    points Claude Code's status line at Chatdeck; one you already have needs --replace
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, copyFileSync, realpathSync } from 'node:fs'
-import { join, dirname, basename, resolve } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { isMain } from './program.mjs'
 
 // The same as keys.json in the repository, which isn't installed (scripts/test-setup.mjs keeps them equal).
 export const SECTION = 'layout:chatdeck'
@@ -117,7 +117,7 @@ export function connect(p = paths(), replace = false, platform = process.platfor
   return { ok: !bad.length, ...(bad.length ? { error: bad.join('; ') } : {}), backup: k.backup || b.backup || null }
 }
 
-if (process.argv[1] && (() => { try { return fileURLToPath(import.meta.url) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+if (isMain(import.meta.url)) {
   const [cmd, ...rest] = process.argv.slice(2)
   let out
   try { out = cmd === 'status' ? status() : cmd === 'power' ? powerStatus() : cmd === 'keys' ? addKeys() : cmd === 'bar' ? connectBar(paths(), rest.includes('--replace')) : cmd === 'connect' ? connect(paths(), rest.includes('--replace')) : { ok: false, error: 'usage: setup.mjs status | power | connect [--replace] | keys | bar [--replace]' } } catch (e) { out = { ok: false, error: e.message } }

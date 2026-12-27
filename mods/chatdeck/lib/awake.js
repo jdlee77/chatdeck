@@ -4,7 +4,8 @@ import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay, exec, window as win } from "herdr";
 import { S, setS, btn } from "./common.js";
-import { askSetup, say, mark, frame } from "./setup.js";
+import { askSetup } from "./setup.js";
+import { say, mark, frame } from "./parts.js";
 import { SYSTEMS, systemOf } from "../bin/systems.mjs";
 
 export const openAwake = () => openOverlay({ mod: "chatdeck", props: { part: "awake" }, kind: "dialog", modal: true, width: 540, height: 460 });

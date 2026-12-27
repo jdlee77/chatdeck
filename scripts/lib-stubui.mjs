@@ -19,7 +19,8 @@ const make = () => {
     if (k === 'child') return (...a) => { rec.calls.push(['child']); rec.children.push(...a); return p }
     if (k === 'children') return (arr) => { rec.calls.push(['children']); rec.children.push(...arr); return p }
     if (k === 'when') return (cond, fn) => { rec.calls.push(['when', cond]); return cond ? fn(p) : p }
-    return (...a) => { rec.calls.push([k, ...a]); return p }
+    // Herdr refuses a view whose colour or id isn't a text, so a test must too.
+    return (...a) => { if (['id', 'bg', 'text_color', 'border_color'].includes(k) && a[0] !== undefined && typeof a[0] !== 'string') throw new Error(k + ': expected a string, got ' + typeof a[0] + ' (' + String(a[0]) + ')'); rec.calls.push([k, ...a]); return p }
   } })
   return p
 }

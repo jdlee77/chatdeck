@@ -12,7 +12,8 @@ import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk, minutesTo } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { openShift, sweep, allShifts } from '../mods/chatdeck/bin/nightmorning.mjs'
-import { readJson, writeJson, projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightmorning-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url))
 const g = (d, ...a) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...a], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }
@@ -88,7 +89,7 @@ await t('a start that is refused says why, for the window', async () => {
 })
 
 // ---- the window ----
-const ui = await stubUi(), { Night, summary, shown, left, dayPrompt } = await ui.load('night.js')
+const ui = await stubUi(), { Night, summary, shown, dayPrompt } = await ui.load('night.js'), { left } = await ui.load('../bin/looks.mjs')
 const inp = (v = '') => ({ v, value() { return this.v }, set_value(x) { this.v = x } }), cx = { notify() {}, sleep: async () => {}, spawn(f) { this.last = f(this); return this.last } }
 let sent
 const host = (answers = {}) => { sent = []; ui.host.set({ shared: { 'chatdeck.night': null }, setShared() {}, appHome: () => '/a', spaces: [{ id: 's1', name: 'Bill', folder: '/p', active: true }], openOverlay: () => 'o', closeOverlay() { sent.push(['closed']) }, run: async (...a) => { sent.push(['run', ...a]) }, hc: async (a) => { sent.push(['hc', a]); return { code: 0, stdout: '{}' } }, exec: async (_n, a) => { sent.push([a[1], a[2] ? JSON.parse(a[2]) : null]); return { stdout: JSON.stringify(answers[a[1]] ?? {}) } } }) }

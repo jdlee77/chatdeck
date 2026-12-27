@@ -2,6 +2,12 @@
 // the helper (nightdesk.mjs) both use it. What a project may run and what to leave alone is never in here: that belongs to the project.
 //   { id, name, workers, minutes, week, five, internet, notes, speakUp }   week and five: percent of the limit; five and speakUp: null for none
 export const LIMITS = { workers: [1, 4], minutes: [10, 480], week: [1, 50], five: [10, 100], speakUp: [50, 90] }
+/** Those limits in words: "1 to 4". */
+export const span = (k) => (k === 'minutes' ? LIMITS.minutes[0] + ' minutes to ' + LIMITS.minutes[1] / 60 + ' hours' : LIMITS[k].join(' to '))
+/** The most tasks on a Reset List. */
+export const MAX_TASKS = 5
+/** After the 5-hour limit resets, a notice comes and a waiting shift starts this much later. */
+export const NOTICE = 5 * 60000, startAfter = (resets) => resets + NOTICE
 export const FIRST_PROFILES = [
   { id: 'overnight', name: 'Overnight', workers: 2, minutes: 480, week: 15, five: null, internet: true, notes: '', speakUp: 80 },
   { id: 'after-reset', name: 'After reset', workers: 2, minutes: 180, week: 15, five: 50, internet: true, notes: '', speakUp: 80 },
@@ -23,11 +29,11 @@ export function profileTrouble(p, others = []) {
   if (!name) return 'Give the profile a name.'
   if (name.length > 40) return 'That name is too long. Use at most 40 letters.'
   if (others.some((o) => o.id !== p.id && o.name.trim().toLowerCase() === name.toLowerCase())) return 'There is already a profile called ' + name + '.'
-  if (out(p.workers, LIMITS.workers)) return 'Choose 1 to 4 workers.'
-  if (out(p.minutes, LIMITS.minutes)) return 'Write the longest time as 10 minutes to 8 hours, like 3 h or 45 min.'
-  if (out(p.week, LIMITS.week)) return 'Write 1 to 50 for the weekly limit.'
-  if (p.five != null && out(p.five, LIMITS.five)) return 'Write 10 to 100 for the 5-hour limit, or leave it empty.'
-  if (p.speakUp != null && out(p.speakUp, LIMITS.speakUp)) return 'Chatdeck can speak up at 50 to 90%, or never.'
+  if (out(p.workers, LIMITS.workers)) return 'Choose ' + span('workers') + ' workers.'
+  if (out(p.minutes, LIMITS.minutes)) return 'Write the longest time as ' + span('minutes') + ', like 3 h or 45 min.'
+  if (out(p.week, LIMITS.week)) return 'Write ' + span('week') + ' for the weekly limit.'
+  if (p.five != null && out(p.five, LIMITS.five)) return 'Write ' + span('five') + ' for the 5-hour limit, or leave it empty.'
+  if (p.speakUp != null && out(p.speakUp, LIMITS.speakUp)) return 'Chatdeck can speak up at ' + span('speakUp') + '%, or never.'
   return null
 }
 /** Only the known fields, tidied. */

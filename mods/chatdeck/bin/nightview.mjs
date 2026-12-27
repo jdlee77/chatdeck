@@ -1,6 +1,8 @@
 // What Night View shows (specs/night-view.md), worked out from a shift's records. Titles and plain words only: no code, no file names.
 import { join } from 'node:path'
-import { readJson, writeJson, events, standing, limitsNow, alive, runningFile } from './nightstate.mjs'
+import { events, standing, limitsNow, runningFile } from './nightstate.mjs'
+import { alive } from './program.mjs'
+import { readJson, writeJson } from './store.mjs'
 
 const LEAD = { assign: 'Handing out a task', accept: 'Testing finished work', sendback: 'Sending work back', park: 'Parking a task', decision: 'Noting a decision', finish: 'Wrapping up', closing: 'Writing the briefing', status: 'Checking on the workers', report: 'Reporting to the Lead', stuck: 'Asking the Lead for help' }
 /** One step of an agent in plain words. */

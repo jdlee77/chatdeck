@@ -113,7 +113,7 @@ await t('keeping awake: says what is wrong, opens the settings, and each system 
   assert.match(sleepWarning(p), /sleep after 30 minutes/); assert.match(sleepWarning({ sleep: 0, hibernate: 10800 }), /hibernates after 3 hours/); for (const x of [null, undefined, { sleep: 0, hibernate: 0 }, { sleep: null, hibernate: null }]) assert.equal(sleepWarning(x), null)
 })
 await t('the Night Shift form warns when the computer would sleep, and leads to the settings', async () => {
-  const { drawRules, drawSleep } = await ui.load('night.js'), { div } = await import('gpui-kit'), form = (power) => { host(); shared['chatdeck.power'] = power; const b = div(); const text = (x) => div().child(x); drawSleep({}, b, text); drawRules({}, b, text); return { b, text: ui.texts(b).out.join('\n') } }
+  const { drawRules, drawSleep } = await ui.load("nightkit.js"), { div } = await import("gpui-kit"), { theme } = await import("herdr"), form = (power) => { host(); shared['chatdeck.power'] = power; const b = div(); const text = (x) => div().child(x); drawSleep(theme(), b, text); drawRules(theme(), b, text); return { b, text: ui.texts(b).out.join('\n') } }
   assert.match(form({ power: { sleep: 1800 } }).text, /^This computer goes to sleep after 30 minutes/); assert.match(form(null).text, /^Always off[\s\S]*plugged in and awake/); ui.calls(ui.find(form(null).b, 'ni-awake'), 'on_click')[0][0]({}, cx); assert.deepEqual(calls, [['open', 'awake']])
 })
 console.log('test-setup: ' + passed + ' passed')

@@ -7,7 +7,8 @@ import { useCx, currentAddress, onScreen, isCoord, isDash, openDash, dispatchQue
 import { openCopy } from "./copy.js";
 import { openSetup, offerSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
-import { openNight, openNightView, pollNight } from "./night.js";
+import { pollNight } from "./night.js";
+import { openNight, openNightView } from "./nightkit.js";
 import { tellPhone } from "./phonenow.js";
 import { openPhone } from "./phone.js";
 import { pollReset } from "./nightlists.js";

@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // What the Phone page window (lib/phone.js) asks for: node phonedesk.mjs look | pad | on <digits> | pin <digits> | off. Always one line of JSON.
 // The page itself runs in bin/phonerun.mjs, which Chatdeck starts (lib/phonenow.js) while the page is on.
-import { mkdirSync, rmSync, realpathSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { randomInt } from 'node:crypto'
-import { readJson, writeJson } from './nightstate.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { phoneLock, fileStore, RULES } from './phonelock.mjs'
 import { lockFile, shareFile, runFile, padFile } from './phonedata.mjs'
 import { tailscaleNow, sharedNow, freePort, portUse, addressOf } from './phoneshare.mjs'
 import { qr } from './qr.mjs'
+import { isMain } from './program.mjs'
 
 const PRIVATE = { mode: 0o600 }
 export function desk(word, given, env = process.env) {
@@ -37,4 +37,4 @@ export function desk(word, given, env = process.env) {
   }
   return { ok: false, why: 'Not known: ' + word }
 }
-if (process.argv[1] && (() => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } })()) { let r; try { r = desk(...process.argv.slice(2)) } catch { r = { ok: false, why: 'That didn\'t work.' } } console.log(JSON.stringify(r)) }
+if (isMain(import.meta.url)) { let r; try { r = desk(...process.argv.slice(2)) } catch { r = { ok: false, why: 'That didn\'t work.' } } console.log(JSON.stringify(r)) }

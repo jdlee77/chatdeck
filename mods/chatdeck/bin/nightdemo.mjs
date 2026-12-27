@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'nod
 import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { selfCheck, nightEnv, nightSettings, realPlace } from './nightguard.mjs'
 import { openNight, openTask, acceptTask, wasThere } from './nightrepo.mjs'
 

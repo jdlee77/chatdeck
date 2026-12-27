@@ -4,8 +4,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
 import { fieldBox } from "./common.js";
 import { btn } from "./nighttips.js";
-import { ask } from "./night.js";
-import { duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
+import { small, heading, labelled, card, tickBox, chip } from "./parts.js";
+import { ask, oops } from "./nightkit.js";
+import { LIMITS, span, duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
 export function profileInputs(v) {
   const inp = (placeholder) => InputState.new({ placeholder });
   v.pf = { name: inp("Name"), minutes: inp("3 h"), week: inp("15"), five: inp("no limit"), speakUp: inp("never"), notes: TextareaState.new({ placeholder: "For every shift with this profile, e.g. only tests and documentation" }) };
@@ -25,12 +26,12 @@ export function drawProfiles(v, t, body, foot, text) {
   body.child(text("A profile is how a shift runs, and fits any project. The commands it may run and what to leave alone stay with each project."));
   for (const p of v.profiles ?? []) {
     const ends = v.drop === p.id;
-    body.child(v_flex().id("np-" + p.id).flex_none().px(12).py(10).gap(8).rounded(8).border(1).border_color(t.border)
-      .child(v_flex().gap(2).child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(p.name)).child(div().text_size(12).line_height(1.4).text_color(t.dim).child(profileLine(p))))
+    body.child(card(t, "np-" + p.id).gap(8)
+      .child(v_flex().gap(2).child(heading(t, p.name)).child(small(t, profileLine(p))))
       .child(ends
         ? h_flex().gap(8).items_center().child(div().flex_1().min_w(0).text_size(12.5).text_color(t.blocked).child("Delete " + p.name + "? Projects that use it get another profile."))
           .child(btn(t, "np-no-" + p.id, "Keep it", (_e, cx) => { v.drop = null; cx.notify(); }))
-          .child(btn(t, "np-yes-" + p.id, "Delete", (_e, cx) => v.act("Deleting…", cx, async () => { const r = await ask("profile-delete", { id: p.id }); v.drop = null; if (r?.ok) took(v, r); else v.msg = { bad: true, text: r?.why ?? "That didn't work." }; })))
+          .child(btn(t, "np-yes-" + p.id, "Delete", (_e, cx) => v.act("Deleting…", cx, async () => { const r = await ask("profile-delete", { id: p.id }); v.drop = null; if (r?.ok) took(v, r); else v.msg = oops(r); })))
         : h_flex().gap(8)
           .child(btn(t, "np-change-" + p.id, "Change", (_e, cx) => open(v, p, cx)))
           .child(btn(t, "np-copy-" + p.id, "Copy", (_e, cx) => open(v, { ...p, id: "", name: freeName(p.name.slice(0, 26) + " copy", v.profiles) }, cx)))
@@ -40,20 +41,19 @@ export function drawProfiles(v, t, body, foot, text) {
 }
 
 function drawOne(v, t, body, foot) {
-  const label = (x, el, note) => v_flex().flex_none().gap(5).child(div().text_size(12).text_color(t.dim).child(x)).child(el).when(Boolean(note), (e) => e.child(div().text_size(12).line_height(1.4).text_color(t.dim).child(note)));
+  const label = (x, el, note) => labelled(t, x, el, note), [fewest, most] = LIMITS.workers;
   const box = (el, w) => fieldBox(t, el, w);
-  const chip = (n) => div().id("np-w" + n).flex_none().h(27).px(11).rounded_full().border(1).border_color(v.edit.workers === n ? t.accent : t.border).bg(v.edit.workers === n ? t.raised : "#00000000").text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click((_e, cx) => { v.edit.workers = n; cx.notify(); }).child(String(n));
   body.child(label("Name", box(Input.new(v.pf.name), 280)));
-  body.child(label("Workers", h_flex().gap(6).children([1, 2, 3, 4].map(chip)), "More workers get more done and use more of your Claude allowance."));
-  body.child(label("Longest time", box(Input.new(v.pf.minutes), 130), "10 minutes to 8 hours, like 3 h or 45 min."));
-  body.child(label("Share of your weekly limit (%)", box(Input.new(v.pf.week), 130), "1 to 50. The shift stops when usage has gone up by this much, your own use included."));
-  body.child(label("Share of a 5-hour limit (%)", box(Input.new(v.pf.five), 130), "10 to 100, counted the same way. Empty means no limit: then it waits at a full 5-hour limit and carries on after the reset."));
-  body.child(label("Speak up at (%)", box(Input.new(v.pf.speakUp), 130), "50 to 90. When your 5-hour limit is used this far, Chatdeck offers to prepare a Reset List. Empty means never. For now the After reset profile decides this for every project."));
+  body.child(label("Workers", h_flex().gap(6).children(Array.from({ length: most - fewest + 1 }, (_, i) => fewest + i).map((n) => chip(t, "np-w" + n, String(n), v.edit.workers === n, (_e, cx) => { v.edit.workers = n; cx.notify(); }))), "More workers get more done and use more of your Claude allowance."));
+  body.child(label("Longest time", box(Input.new(v.pf.minutes), 130), span("minutes") + ", like 3 h or 45 min."));
+  body.child(label("Share of your weekly limit (%)", box(Input.new(v.pf.week), 130), span("week") + ". The shift stops when usage has gone up by this much, your own use included."));
+  body.child(label("Share of a 5-hour limit (%)", box(Input.new(v.pf.five), 130), span("five") + ", counted the same way. Empty means no limit: then it waits at a full 5-hour limit and carries on after the reset."));
+  body.child(label("Speak up at (%)", box(Input.new(v.pf.speakUp), 130), span("speakUp") + ". When your 5-hour limit is used this far, Chatdeck offers to prepare a Reset List. Empty means never. For now the After reset profile decides this for every project."));
   const on = v.edit.internet;
-  body.child(h_flex().id("np-net").flex_none().gap(9).items_center().h(24).cursor_pointer().on_click((_e, cx) => { v.edit.internet = !on; cx.notify(); }).child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐")).child(div().flex_1().min_w(0).text_size(13).text_color(t.foreground).child("It may search and read the internet")));
+  body.child(h_flex().id("np-net").flex_none().gap(9).items_center().h(24).cursor_pointer().on_click((_e, cx) => { v.edit.internet = !on; cx.notify(); }).child(tickBox(t, on)).child(div().flex_1().min_w(0).text_size(13).text_color(t.foreground).child("It may search and read the internet")));
   body.child(label("Standing notes (optional)", box(Textarea.new(v.pf.notes).h(54))));
   foot.push(null, btn(t, "np-cancel", "Cancel", (_e, cx) => { v.edit = null; v.msg = null; cx.notify(); }), btn(t, "np-save", "Save", (_e, cx) => {
     const p = typed(v), why = profileTrouble(p, v.profiles); if (why) { v.msg = { bad: true, text: why }; cx.notify(); return; }
-    v.act("Saving…", cx, async () => { const r = await ask("profile-save", { profile: p }); if (r?.ok) { took(v, r); v.edit = null; } else v.msg = { bad: true, text: r?.why ?? "That didn't work." }; });
+    v.act("Saving…", cx, async () => { const r = await ask("profile-save", { profile: p }); if (r?.ok) { took(v, r); v.edit = null; } else v.msg = oops(r); });
   }, "primary"));
 }

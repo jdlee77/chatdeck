@@ -6,7 +6,7 @@ import { props, closeOverlay } from "herdr";
 import { S, setS, mono, dot, statusColor, meterBar } from "./common.js";
 import { btn } from "./nighttips.js";
 import { LINE, LEAD, followSize, onEllipse, boxAt, clearSpot, lineWidth, line, count, leadNode, cardNode } from "./map.js";
-import { ask, openNight } from "./night.js";
+import { ask, openNight } from "./nightkit.js";
 import { DARK as C, METERS, shiftNumbers, workerLook, leadStep, meterLook, noShift, shiftLine } from "../bin/looks.mjs";
 
 export const MIN = 25, LOW = 8000, CONTROLS = 4000, SLEEPS = [1, 2, 5, 10], SLEEP = 2;

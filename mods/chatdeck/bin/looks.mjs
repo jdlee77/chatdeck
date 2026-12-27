@@ -7,6 +7,10 @@ export const STATUSES = ['blocked', 'working', 'done', 'idle'] // what matters m
 export const statusWord = (st) => (st === 'blocked' ? 'needs you' : st === 'working' ? 'working' : st === 'done' ? 'done' : 'idle')
 /** t: a theme with Herdr's names. */
 export const statusColor = (t, st) => (st === 'blocked' ? t.blocked : st === 'working' ? t.working : st === 'done' ? t.done : t.dim)
+export const some = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+/** 7:05 in the evening is 19:05. at: a time in milliseconds or as text. */
+export const clock = (at) => new Date(at).toTimeString().slice(0, 5)
+export const comma = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',') // Herdr's toLocaleString puts none
 export const left = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min' }
 
 // ---- a Night Shift, as bin/nightview.mjs describes it ----

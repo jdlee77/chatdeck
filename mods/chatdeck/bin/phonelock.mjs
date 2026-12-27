@@ -3,7 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { readJson, writeJson } from './nightstate.mjs'
+import { readJson, writeJson } from './store.mjs'
 
 const MIN = 60000, DAY = 1440 * MIN
 export const RULES = { digits: 6, inRow: 5, wait: 15 * MIN, perDay: 15, idle: 15 * MIN, longest: 720 * MIN }

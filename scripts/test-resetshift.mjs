@@ -12,9 +12,11 @@ import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { shift, runningFile, outcomeFile } from '../mods/chatdeck/bin/nightshift.mjs'
 import { add } from '../mods/chatdeck/bin/resetlist.mjs'
-import { readPlan, changePlan, imWaiting, lookPlan, NOTICE, LATE } from '../mods/chatdeck/bin/resetplan.mjs'
+import { readPlan, changePlan, imWaiting, lookPlan, LATE } from '../mods/chatdeck/bin/resetplan.mjs'
+import { NOTICE } from '../mods/chatdeck/bin/profiles.mjs'
 import { step, begin, waitFor } from '../mods/chatdeck/bin/resetshift.mjs'
-import { dataHome, nightHome, projectHome, readJson, writeJson } from '../mods/chatdeck/bin/nightstate.mjs'
+import { nightHome, projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { dataHome, readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'resetshift-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), waiter = fileURLToPath(new URL('../mods/chatdeck/bin/resetshift.mjs', import.meta.url))
 const HOUR = 3600000, planFile = join(nightHome(), 'reset-plan.json'), sessions = join(dataHome(), 'sessions'); mkdirSync(sessions, { recursive: true })
@@ -97,7 +99,7 @@ await t('the sidebar and the window follow it, and say when it didn\'t start', a
 })
 await t('every button and link in these windows says what it does when the mouse rests on it', async () => {
   const { tipOf, TIPS } = await ui.load('nighttips.js'), used = new Set()
-  for (const f of ['night', 'nightlists', 'nightreset', 'nightprofiles', 'nightmany', 'nightview']) for (const m of readFileSync(new URL('../mods/chatdeck/lib/' + f + '.js', import.meta.url), 'utf8').matchAll(/\b(?:btn\((?:t|C), |copyBtn\(t, this, |link\()"([\w-]+)"/g)) { const id = m[1].replace(/-$/, ''); used.add(id); assert.ok(tipOf(id), f + ': ' + id) }
+  for (const f of ['night', 'nightkit', 'nightlists', 'nightreset', 'nightprofiles', 'nightmany', 'nightview']) for (const m of readFileSync(new URL('../mods/chatdeck/lib/' + f + '.js', import.meta.url), 'utf8').matchAll(/\b(?:btn\((?:t|C), |copyBtn\(t, this, |link\(t, )"([\w-]+)"/g)) { const id = m[1].replace(/-$/, ''); used.add(id); assert.ok(tipOf(id), f + ': ' + id) }
   assert.ok(used.size > 35, String(used.size)); assert.deepEqual(Object.keys(TIPS).filter((k) => !used.has(k) && k !== 'nl-prof'), []); assert.notEqual(tipOf('nl-no', 'Back'), tipOf('nl-no', 'Not now')); assert.equal(tipOf('nl-up-R1'), TIPS['nl-up']); assert.equal(tipOf('ni-p0'), null)
   host(); const v = view({ mode: 'list', list: L() }); v.order = ['R1']; const tree = v.render(); for (const id of ['nl-start', 'nl-after', 'nl-more-R1', 'nl-back']) assert.equal(ui.calls(ui.find(tree, id), 'tooltip').length, 1, id)
 })

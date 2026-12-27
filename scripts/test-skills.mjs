@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { list, change, inside, singles, search, add, found, maker, SUGGESTED } from '../mods/chatdeck/bin/skills.mjs'
-import { nightHome, writeJson } from '../mods/chatdeck/bin/nightstate.mjs'
+import { nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { writeJson } from '../mods/chatdeck/bin/store.mjs'
 import { runningFile } from '../mods/chatdeck/bin/nightshift.mjs'
 import { stubUi } from './lib-stubui.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }

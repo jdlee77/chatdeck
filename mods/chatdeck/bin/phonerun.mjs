@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 // Runs the person's own phone page (specs/phone-page.md): the web server (bin/phone.mjs) with the real data and the lock, shared by
 // bin/phoneshare.mjs. Chatdeck starts it (lib/phonenow.js) and it ends with Chatdeck.
-import { realpathSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
 import { phoneServer, listen } from './phone.mjs'
 import { phoneLock, fileStore } from './phonelock.mjs'
 import { phoneData, lockFile, shareFile, runFile, nowFile } from './phonedata.mjs'
 import { share, tailscaleNow, movedTo, sharedNow, portUse, addressOf, hostsOf } from './phoneshare.mjs'
-import { readJson, writeJson, alive } from './nightstate.mjs'
+import { alive, isMain } from './program.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { codeStamp } from './codestamp.mjs'
 
 // All it loads or shows: when one changes, it stops, and Chatdeck starts it again on the new code.
-export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'codestamp.mjs', 'nightstate.mjs', 'limits.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
+export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'codestamp.mjs', 'nightstate.mjs', 'store.mjs', 'program.mjs', 'limits.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
 const BEAT = 5000, GONE = 45000
 /** Why a page can't go on, or null. told: when Chatdeck last wrote its counts. use: what Tailscale shares on its port. PURE. */
 export const stopFor = ({ lock, told, use, now }) => (lock.why === 'off' ? 'off' : now - told > GONE ? 'closed' : use?.public ? 'public' : null)
@@ -36,4 +35,4 @@ export async function run(env = process.env) {
     if (use) up = use.busy; beat()
   }, BEAT)
 }
-if (process.argv[1] && (() => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } })()) run().catch((e) => { console.error(e.message); process.exitCode = 1 })
+if (isMain(import.meta.url)) run().catch((e) => { console.error(e.message); process.exitCode = 1 })

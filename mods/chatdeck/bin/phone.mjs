@@ -3,11 +3,11 @@
 // changes anything. The two things it can be told are a PIN and "lock", for bin/phonelock.mjs.
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
-import { readFileSync, realpathSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { pickNow, pickShift, pickNights, pickBriefing } from './phoneview.mjs'
 import { phoneLock, memoryStore, RULES } from './phonelock.mjs'
 import { sample, SAMPLES } from './phonesample.mjs'
+import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
@@ -58,4 +58,4 @@ async function main([word, kind = 'work']) {
   port = await listen(server, 4180).catch(() => listen(server, 0))
   console.log('The phone page with made-up data: http://127.0.0.1:' + port + '\nIts PIN: ' + PIN + '\nOnly this computer can open it. Stop it with Ctrl+C.')
 }
-if (process.argv[1] && (() => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } })()) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1 })
+if (isMain(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1 })

@@ -7,10 +7,11 @@
 //   Layer 3  nightEnv(env, dir)           the agents start without the person's logins
 // ctx: { worktree (the agent's own; the only place it changes), scratch (its notes folder), cwd, commands: approved command lines,
 //        readOnly: true for the Lead, which writes only its notes, leadTool: the agents' reporting program (nightlead.mjs), offLimits: folders or files in the project, internet: bool, isNew(abs) -> true for a file that wasn't there at the start }
-import { realpathSync, readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { realpathSync, readFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { resolve, dirname, join, relative, isAbsolute, sep, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isSecretFile } from './gaterules.mjs'
+import { isMain } from './program.mjs'
 
 const WIN = process.platform === 'win32', NOCASE = WIN || process.platform === 'darwin'
 const PARK = ' Not allowed during a Night Shift. Don\'t look for another way to do the same thing: park the task and move on.'
@@ -320,7 +321,7 @@ async function hook(shiftFile) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: why ? 'deny' : 'allow', permissionDecisionReason: why ? why + PARK : 'On the Night Shift list' } }))
 }
 
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+if (isMain(import.meta.url)) {
   const [cmd, arg] = process.argv.slice(2)
   // Not awaited here: nightrepo.mjs and nightdemo.mjs import this file, and would wait for it forever. "Blocked" until the hook has answered.
   if (cmd === 'hook') { process.exitCode = 2; hook(arg).then(() => { process.exitCode = 0 }, (e) => { process.stderr.write('The night guard failed (' + e.message + '), so nothing runs.') }) }

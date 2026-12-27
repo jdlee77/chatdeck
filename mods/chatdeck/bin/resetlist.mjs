@@ -3,14 +3,18 @@
 // it, and run only after the person approved exactly that text. Kept in Chatdeck's folder, never in the project.
 //   node resetlist.mjs add <request> [file]    a conversation adds its tasks (JSON in the file, else on stdin). The request comes from the window.
 // { id, repo, next, tasks: [{ id: 'R1', title, what, done, from }], questions: [{ id: 'Q1', text, from, answer }], asked: [{ id, addr, name, at, done }], approved }
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, existsSync, realpathSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, statSync, existsSync } from 'node:fs'
 import { join, resolve, basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
-import { nightHome, projectHome, readJson, writeJson, events, standing, listId } from './nightstate.mjs'
+import { nightHome, projectHome, events, standing, listId } from './nightstate.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { openShift, reviewOf } from './nightmorning.mjs'
+import { isMain } from './program.mjs'
+import { some } from './looks.mjs'
+import { MAX_TASKS } from './profiles.mjs'
 
-export const MAX_TASKS = 5, WAIT_MS = 2 * 3600000
+export const WAIT_MS = 2 * 3600000
 const FILE = 'reset-list.json', arr = (x) => (Array.isArray(x) ? x : []), str = (x) => (typeof x === 'string' ? x.trim() : ''), same = (x) => str(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 export function readList(repo, env = process.env) {
   const l = readJson(join(projectHome(repo, env), FILE)); if (!l?.id) return { id: null, repo, next: 1, tasks: [], questions: [], asked: [], approved: null }
@@ -56,7 +60,7 @@ const TOOL = fileURLToPath(import.meta.url).replace(/\\/g, '/')
 function askText(id, repo, room, have) {
   return `This is from Chatdeck. The person pressed a button that asks you for a Reset List: small tasks a team could do in this project (${basename(repo)}) later, while nobody is there. Don't start on any of them, and don't change the project now.
 
-At most ${room} task${room === 1 ? '' : 's'}, the most useful first. Fewer is fine, and so is none. Each task:
+At most ${some(room, 'task')}, the most useful first. Fewer is fine, and so is none. Each task:
 - is small: one person could finish and test it in under an hour, without installing packages, pushing, deploying, passwords or anything outside this computer
 - can be done by someone who hasn't read this conversation: name the files and what was decided
 - only uses work that is committed on the main branch
@@ -91,12 +95,12 @@ export function add(id, form, env = process.env, now = Date.now()) {
     if (a.done) return no('You already added your tasks. The person can ask again in Chatdeck.')
     if (now - a.at > WAIT_MS) return no('That was too long ago. The person can ask again in Chatdeck.')
     const fresh = tasks.filter((t, i) => !l.tasks.some((x) => same(x.title) === same(t.title)) && tasks.findIndex((x) => same(x.title) === same(t.title)) === i), room = MAX_TASKS - l.tasks.length
-    if (fresh.length > room) return no('Nothing was added: there is room for ' + room + ' more task' + (room === 1 ? '' : 's') + (l.tasks.length ? '. Already on the list:\n' + l.tasks.map((x) => '- ' + x.title).join('\n') + '\nSend only your most useful ones.' : '.'))
+    if (fresh.length > room) return no('Nothing was added: there is room for ' + some(room, 'more task') + (l.tasks.length ? '. Already on the list:\n' + l.tasks.map((x) => '- ' + x.title).join('\n') + '\nSend only your most useful ones.' : '.'))
     const asks = questions.filter((q) => !l.questions.some((x) => same(x.text) === same(q)))
     for (const t of fresh) l.tasks.push({ id: 'R' + l.next++, title: str(t.title), what: str(t.what), done: str(t.done), from: a.name })
     for (const q of asks) l.questions.push({ id: 'Q' + l.next++, text: str(q), from: a.name, answer: '' })
     a.done = now; if (fresh.length || asks.length) l.approved = null
-    return { ok: true, say: 'Added ' + fresh.length + ' task' + (fresh.length === 1 ? '' : 's') + '. The person looks at the list and approves it in Chatdeck. Don\'t start on any of them.' }
+    return { ok: true, say: 'Added ' + some(fresh.length, 'task') + '. The person looks at the list and approves it in Chatdeck. Don\'t start on any of them.' }
   })
 }
 const textOf = (l, tasks) => tasks.map((t) => '## ' + t.id + ': ' + t.title + '\n\n' + t.what + '\n\nDone when: ' + t.done).join('\n\n')
@@ -117,7 +121,7 @@ export function approvedList(repo, env = process.env) { const l = readList(repo,
 /** An approval is for one shift. */
 export const spend = (repo, env = process.env) => change(repo, env, (l) => { l.approved = null })
 
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+if (isMain(import.meta.url)) {
   const [word, id, file] = process.argv.slice(2); let r
   // The conversation's shell may not know where Herdr's folder is. This file is in it: <folder>/mods/chatdeck/bin.
   const home = resolve(dirname(TOOL), '..', '..', '..'); if (!process.env.HERDR_APP_HOME && existsSync(join(home, 'chatdeck-data'))) process.env.HERDR_APP_HOME = home

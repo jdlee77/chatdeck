@@ -488,6 +488,10 @@ export function sendMessage(addr, text, opts = {}) {
 export const shortcutOf = (action) => { const k = (keys() ?? []).find((x) => x.section === "global" && x.action === action)?.keys; return k ? k.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("+") : null; };
 /** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
 export const runNode = (name, args, cwd) => hc(["run", "--bg", "--name", name, ...(cwd ? ["--cwd", cwd] : []), "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", ...args]);
+/** Asks one of Chatdeck's programs in bin; it answers with a line of JSON. null when it didn't. */
+export const askNode = async (file, args, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/" + file, ...args], { timeout })).stdout); } catch { return null; } };
+/** The same for a program that takes a word and an object with it. */
+export const askWord = (file, ms) => (word, o, timeout = ms) => askNode(file, [word, ...(o ? [JSON.stringify(o)] : [])], timeout);
 /** The frame around a text field. */
 export const fieldBox = (t, el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
 export const keysTo = (addr, ...k) => hc(["keys", addr, ...k]);

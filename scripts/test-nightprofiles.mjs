@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { stubUi } from './lib-stubui.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 import { desk } from '../mods/chatdeck/bin/nightdesk.mjs'
-import { readJson, writeJson, projectHome, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { projectHome, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 import { FIRST_PROFILES, minutesOf, percentOf, duration, profileTrouble, profileLine, freeName } from '../mods/chatdeck/bin/profiles.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightprofiles-')), file = join(nightHome(), 'profiles.json'), P = FIRST_PROFILES[0], names = async () => (await desk('profiles')).profiles.map((p) => p.name).join()

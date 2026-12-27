@@ -1,5 +1,6 @@
 // What each button and link in the Night Shift windows does, shown when the mouse rests on it. By id, without the part after it that names a row.
 // scripts/test-resetshift.mjs checks that none is missing.
+import { div } from "gpui-kit";
 import { btn as plain } from "./common.js";
 
 export const TIPS = {
@@ -80,4 +81,6 @@ export function tipOf(id, label) {
   return null;
 }
 export const tipped = (el, id, label) => { const x = tipOf(id, label); return x ? el.tooltip(x) : el; };
+/** A small button that looks like a link. */
+export const link = (t, id, name, go) => tipped(div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name), id);
 export const btn = (t, id, label, go, kind) => tipped(plain(t, id, label, go, kind), id, label);

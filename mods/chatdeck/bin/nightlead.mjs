@@ -2,12 +2,13 @@
 // How the agents of a Night Shift tell Chatdeck what they are doing: node nightlead.mjs <word> [file.json]. The file is in the agent's notes folder.
 // The Lead's words and a worker's words are different; which agent it is comes from its own shift file, which it can't change. The agents ask; this
 // decides. It runs the project's checks, and only it puts work on the night branch.
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { record, events, standing, readJson, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK, listId } from './nightstate.mjs'
+import { record, events, standing, runChecks, prepare, worse, PARKS_BEFORE_FALLBACK, MAX_SENT_BACK, listId } from './nightstate.mjs'
+import { readJson } from './store.mjs'
 import { acceptTask, inspectTask, snapshotTask, catchUp } from './nightrepo.mjs'
 import { nightEnv } from './nightguard.mjs'
+import { isMain } from './program.mjs'
 
 const text = (v) => typeof v === 'string' && v.trim().length > 0, list = (v) => Array.isArray(v) && v.length > 0 && v.every(text)
 const TASK = ['task', text, 'the task\'s number, such as "T1"']
@@ -126,7 +127,7 @@ export async function tell(file, word, form, { now = Date.now(), env = process.e
   return yes(t.id + ' is on the night branch, and your folder has it.\n' + statusText(s, standing(events(dir)), now))
 }
 
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) {
+if (isMain(import.meta.url)) {
   const f = process.env.CHATDECK_NIGHT_SHIFT
   if (!f) { console.error('This works only inside a Night Shift.'); process.exitCode = 1 }
   else tell(f, process.argv[2] || 'status', process.argv[3]).then((r) => { console.log(r.say); process.exitCode = r.ok ? 0 : 1 }, (e) => { console.error('That failed: ' + e.message); process.exitCode = 1 })

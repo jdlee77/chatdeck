@@ -2,14 +2,14 @@
 // What the Skills window shows and does (specs/skills-window.md; lib/skills.js draws it). It asks Claude Code's own plugin commands and prints
 // one line of JSON.   node skills.mjs list | on | off | update | remove | add   ['{"id":"name@list"}']   or   search '{"q":"words"}'
 import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { readJson, stopTree } from './nightstate.mjs'
-import { recover, runningFile, quoted } from './nightshift.mjs'
+import { join } from 'node:path'
+import { stopTree, quoted, isMain, answer, WIN } from './program.mjs'
+import { readJson } from './store.mjs'
+import { recover, runningFile } from './nightshift.mjs'
 
-const WIN = process.platform === 'win32', ID = /^[\w.-]+@[\w.-]+$/
+const ID = /^[\w.-]+@[\w.-]+$/
 const OWN = new Set(['chatdeck-team', 'team-digest', 'design-board', 'improvement-round'])
 export const OFFICIAL = 'claude-plugins-official'; const OFFICIAL_REPO = 'anthropics/claude-plugins-official'
 /** Read before they were put here (2026-12-26); read a new one the same way before adding it. */
@@ -133,5 +133,4 @@ export async function change(word, id, env = process.env, claude = ['claude']) {
   }
   return { ok: false, why: 'Unknown word.' }
 }
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })())
-  Promise.resolve().then(() => { const w = process.argv[2], o = JSON.parse(process.argv[3] || '{}'); return w === 'list' ? list() : w === 'search' ? search(o.q) : w === 'add' ? add(o.id) : change(w, o.id) }).catch((e) => ({ ok: false, why: e.message })).then((r) => console.log(JSON.stringify(r)))
+if (isMain(import.meta.url)) answer((w, o) => (w === 'list' ? list() : w === 'search' ? search(o.q) : w === 'add' ? add(o.id) : change(w, o.id)))

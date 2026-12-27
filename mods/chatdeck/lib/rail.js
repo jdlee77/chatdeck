@@ -11,7 +11,7 @@ import { openSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
 import { openReport } from "./report.js";
 import { openPhone } from "./phone.js";
-import { openNight, openNightView } from "./night.js";
+import { openNight, openNightView } from "./nightkit.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.

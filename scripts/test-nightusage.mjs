@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
-import * as state from '../mods/chatdeck/bin/nightstate.mjs'
+import * as nightstate from '../mods/chatdeck/bin/nightstate.mjs'
+import { readJson } from '../mods/chatdeck/bin/store.mjs'
+const state = { ...nightstate, readJson }
 import { viewOf } from '../mods/chatdeck/bin/nightview.mjs'
 import { makeSample } from '../mods/chatdeck/bin/nightsample.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }

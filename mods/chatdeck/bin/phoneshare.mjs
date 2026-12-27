@@ -1,9 +1,9 @@
 // Passes the phone page on to the person's own Tailscale network (specs/phone-page.md), and nowhere else: "tailscale serve", never "funnel".
 // It runs without --bg, so what is shared ends with the program that shares it. Another way in would replace this file alone.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { stopTree } from './nightstate.mjs'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { stopTree, isMain } from './program.mjs'
 
 const PLACES = { win32: ['C:\\Program Files\\Tailscale\\tailscale.exe'], darwin: ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/usr/local/bin/tailscale'] }
 /** Herdr may have started before Tailscale was installed, so its usual place is looked at first. */
@@ -54,4 +54,4 @@ function hold(port, from) {
   const done = () => { stopTree(c); process.exit(0) }; process.stdin.on('end', done).on('error', done).resume()
   c.on('error', (e) => { console.log(e.message); process.exit(1) }); c.on('exit', () => process.exit(1))
 }
-if (process.argv[2] === 'hold' && (() => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } })()) hold(Number(process.argv[3]), Number(process.argv[4]))
+if (process.argv[2] === 'hold' && isMain(import.meta.url)) hold(Number(process.argv[3]), Number(process.argv[4]))

@@ -1,10 +1,9 @@
 // The two documents of a Night Shift (specs/night-shift.md section 7). PURE. Results, commits, times and refusals come from Chatdeck's records;
 // the Lead's own words are used only where words are needed, so a shift that broke off still gets both.
 import { gitWord } from './nightrepo.mjs'
-const clock = (iso) => { const d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
+import { some, clock } from './looks.mjs'
 const long = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min' }
 const one = (s) => String(s ?? '').replace(/\s*\n\s*/g, ' ').trim()
-const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's')
 const bullets = (l, none) => (l.length ? l.map((x) => '- ' + one(x)).join('\n') : none)
 
 /** passed: every check is fine; same: some fail, as before; worse; none: no checks. */
@@ -20,7 +19,7 @@ export function briefing(f) {
   const s = f.standing, done = s.tasks.filter((t) => t.state === 'done'), parked = s.tasks.filter((t) => t.state === 'parked'), ask = parked.filter((t) => t.decision), h = health(s.checks.start, s.checks.end, f.worse)
   const words = s.closing, kept = f.commits.length > 0
   const out = ['# Morning Briefing: ' + f.project + ', ' + f.name, '',
-    '## Bottom line', '', words ? one(words.bottomLine) : n(done.length, 'task') + ' finished, ' + parked.length + ' parked.' + (f.cut ? ' The shift was cut short, so this was put together from its records.' : ''), '',
+    '## Bottom line', '', words ? one(words.bottomLine) : some(done.length, 'task') + ' finished, ' + parked.length + ' parked.' + (f.cut ? ' The shift was cut short, so this was put together from its records.' : ''), '',
     '*' + clock(f.start) + ' to ' + clock(f.end) + ' (' + long(f.start, f.end) + '). It ended because ' + f.why + '.*', '']
   if (ask.length) { out.push('## Needs your decision', ''); ask.forEach((t, i) => out.push((i + 1) + '. **' + one(t.decision.question) + '**', '   - Options: ' + t.decision.options.map(one).join('; '), '   - Recommended: ' + one(t.decision.recommendation), '   - Waiting for it: ' + one(t.decision.waiting), '')) }
   out.push('## Done', '', bullets(done.length && words?.finished.length ? words.finished : done.map((t) => t.done), 'Nothing was finished.'), '')
@@ -33,7 +32,7 @@ export function briefing(f) {
     'To keep nothing, do nothing.', '', 'To see what changed, run this in the project\'s folder:', '', '```bash', 'git diff --stat ' + f.night.tag + ' ' + f.night.branch, '```', '',
     'To keep all of it (on `' + f.night.main + '`, with your own changes committed first):', '', '```bash', gitWord(f.repo) + ' merge --no-ff -m "' + keepMessage(f.name) + '" ' + f.night.branch, '```', '',
     'To undo the whole night after keeping it:', '', '```bash', gitWord(f.repo) + ' revert --no-edit -m 1 ":/^' + keepMessage(f.name) + '"', '```', '')
-  out.push('## Refused by the guard', '', f.refused.length ? n(f.refused.length, 'action') + ' refused before running:' + '\n\n' + [...new Set(f.refused.map((r) => '- `' + one(r.refused).replace(/`/g, "'").slice(0, 90) + '`'))].slice(0, 6).join('\n') + (new Set(f.refused.map((r) => r.refused)).size > 6 ? '\n- and more, in the shift log' : '') : 'Nothing was refused.', '')
+  out.push('## Refused by the guard', '', f.refused.length ? some(f.refused.length, 'action') + ' refused before running:' + '\n\n' + [...new Set(f.refused.map((r) => '- `' + one(r.refused).replace(/`/g, "'").slice(0, 90) + '`'))].slice(0, 6).join('\n') + (new Set(f.refused.map((r) => r.refused)).size > 6 ? '\n- and more, in the shift log' : '') : 'Nothing was refused.', '')
   out.push('## Today', '', bullets(words?.suggestions?.slice(0, 4) || [ask.length ? 'Answer the question' + (ask.length > 1 ? 's' : '') + ' above.' : null, kept ? 'Look at the night\'s work, then keep it or leave it.' : null, parked.length ? 'Pick up what was parked.' : null].filter(Boolean), 'Nothing in particular.'), '')
   return out.join('\n')
 }

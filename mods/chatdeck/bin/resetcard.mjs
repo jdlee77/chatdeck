@@ -2,7 +2,8 @@
 import { statSync, readdirSync, mkdirSync } from 'node:fs'
 import { join, basename } from 'node:path'
 import { git, mainBranch } from './nightrepo.mjs'
-import { dataHome, nightHome, projectHome, readJson, writeJson, limitsNow, weekFull } from './nightstate.mjs'
+import { nightHome, projectHome, limitsNow, weekFull } from './nightstate.mjs'
+import { dataHome, readJson, writeJson } from './store.mjs'
 import { lookList } from './resetlist.mjs'
 import { projectOf } from './project.mjs'
 

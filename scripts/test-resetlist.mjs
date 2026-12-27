@@ -13,7 +13,8 @@ import { desk } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { shift } from '../mods/chatdeck/bin/nightshift.mjs'
 import { add, readList, approvedList } from '../mods/chatdeck/bin/resetlist.mjs'
 import { projectOf } from '../mods/chatdeck/bin/project.mjs'
-import { dataHome, projectHome, nightHome, readJson, writeJson } from '../mods/chatdeck/bin/nightstate.mjs'
+import { projectHome, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
+import { dataHome, readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'resetlist-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), tool = fileURLToPath(new URL('../mods/chatdeck/bin/resetlist.mjs', import.meta.url))
 const g = (d, ...a) => { const r = spawnSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...a], { cwd: d, encoding: 'utf8' }); assert.equal(r.status, 0, 'git ' + a.join(' ') + ': ' + r.stderr); return r.stdout.trim() }

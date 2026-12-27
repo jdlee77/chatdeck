@@ -5,7 +5,7 @@
 //   node nightshift.mjs start --project <folder> --minutes 20 [--allow "npm test"]... [--workers 2] [--notes "focus on X"] [--off-limits src/billing]...
 //   node nightshift.mjs stop | status
 // It stays in this terminal. Stop, or Ctrl+C, clocks out properly. If it is cut off, the next start (or status) writes that shift's documents.
-import { mkdirSync, writeFileSync, appendFileSync, readFileSync, existsSync, rmSync, realpathSync } from 'node:fs'
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join, resolve, basename, relative } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -13,15 +13,17 @@ import { fileURLToPath } from 'node:url'
 import { selfCheck, anyFile, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
 import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
-import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, limitsNow, weekFull, useOf, weekWatch, alive, outcomeFile, runningFile, docOf } from './nightstate.mjs'
+import { nightHome, projectHome, record, events, refusals, standing, runChecks, prepare, worse, limitsNow, weekFull, useOf, weekWatch, outcomeFile, runningFile, docOf } from './nightstate.mjs'
+import { stopTree, alive, quoted, isMain, WIN } from './program.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
-import { LIMITS } from './profiles.mjs'
+import { LIMITS, FIRST_PROFILES, span } from './profiles.mjs'
 import { approvedList, spend } from './resetlist.mjs'
 import { projectOf } from './project.mjs'
 import { FORMS, WORKER_FORMS, statusText } from './nightlead.mjs'
+import { some, clock } from './looks.mjs'
 
-export const MAX_HOURS = 8, WAITING_MAX = 3, WORKERS_MAX = 4
-const WIN = process.platform === 'win32', WEEK_CAP = 15
+export const WAITING_MAX = 3
 const LEAD_TOOL = fileURLToPath(new URL('./nightlead.mjs', import.meta.url)).replace(/\\/g, '/')
 const TOOLS = 'Bash,Read,Edit,Write,Grep,Glob,WebSearch,WebFetch'
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -32,12 +34,11 @@ export class CannotStart extends Error {} // how: 'limit' or 'stopped' when that
 
 /** When the parts of a shift end. Long shifts stop beginning tasks 30 minutes before the work ends; a short one keeps the same shape. */
 export function times(now, minutes) {
-  const total = Math.min(minutes, MAX_HOURS * 60), closing = clamp(total * 0.2, 2, 15), work = total - closing
+  const total = Math.min(minutes, LIMITS.minutes[1]), closing = clamp(total * 0.2, 2, 15), work = total - closing
   return { start: now, end: now + total * 60000, workUntil: now + work * 60000, lastBegin: now + (work - Math.min(30, work * 0.3)) * 60000, workerUntil: now + (work - clamp(work * 0.15, 0.75, 10)) * 60000 }
 }
 
 // ---- Claude Code ----
-export const quoted = (a) => (WIN && /[\s,"&|<>^()]/.test(a) ? '"' + a.replace(/"/g, '\\"') + '"' : a)
 /** The plugins that are installed, for a night to switch off; null when Claude Code can't say. */
 function plugins(claude, cwd, env) { const r = spawnSync(quoted(claude[0]), [...claude.slice(1), 'plugin', 'list', '--json'].map(quoted), { cwd, env, shell: WIN, input: '', encoding: 'utf8', timeout: 60000, windowsHide: true, maxBuffer: 1 << 26 }); return r.status === 0 ? pluginIds(r.stdout) : null }
 /** One run of Claude Code without a window. The words go in through stdin. { code, text, limited: ms|null } */
@@ -64,12 +65,11 @@ function tasksFor(repo, night, env) {
     const slug = url.replace(/^.*github\.com[:/]/, '').replace(/\.git$/, '')
     const r = spawnSync('gh', ['issue', 'list', '--repo', slug, '--label', 'night-shift', '--state', 'open', '--limit', '30', '--json', 'number,title,body'], { encoding: 'utf8', env, timeout: 30000, windowsHide: true })
     let l = []; try { l = JSON.parse(r.stdout) } catch {}
-    if (l.length) return { from: n(l.length, 'GitHub issue') + ' labelled night-shift', text: l.map((i) => '## Issue ' + i.number + ': ' + i.title + '\n\n' + String(i.body || '').slice(0, 4000)).join('\n\n') }
+    if (l.length) return { from: some(l.length, 'GitHub issue') + ' labelled night-shift', text: l.map((i) => '## Issue ' + i.number + ': ' + i.title + '\n\n' + String(i.body || '').slice(0, 4000)).join('\n\n') }
   }
   const b = git(repo, ['show', night.start + ':BACKLOG.md'], { ok: true })
   return b.code === 0 ? { from: 'BACKLOG.md', text: b.out } : { from: null, text: '' }
 }
-const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's')
 /** The commands this project most likely wants approved. */
 export function suggestCommands(repo) {
   const s = readJson(join(repo, 'package.json'))?.scripts || {}
@@ -87,7 +87,7 @@ ${s.offLimits.length ? '\nOFF LIMITS: ' + s.offLimits.join(', ') + '\n' : ''}${s
 
 export function leadPrompt(s, tasks, start) {
   const t = 'node "' + s.leadTool + '"', notes = slash(s.scratch)
-  return `You are the Night Shift Lead: a seasoned engineer leading ${n(s.workers, 'worker')}, unattended, on the project in this folder. Nobody can answer questions until morning.
+  return `You are the Night Shift Lead: a seasoned engineer leading ${some(s.workers, 'worker')}, unattended, on the project in this folder. Nobody can answer questions until morning.
 You plan, hand out tasks, review every result and decide what is parked. You don't write project code: your folder is for reading, and always holds the work accepted so far. Each worker has its own copy of the project. The person's own folder and main branch are out of everyone's reach.
 
 ${RULE}
@@ -186,8 +186,8 @@ export async function shift(o) {
   const home = projectHome(repo, env); mkdirSync(home, { recursive: true })
   const set = { commands: null, workers: 2, offLimits: [], internet: true, keep: [], ...readJson(join(home, 'settings.json'), {}) }
   if (o.allow?.length) set.commands = o.allow; if (o.noTests) set.commands = []; if (o.offLimits?.length) set.offLimits = o.offLimits; if (o.keep?.length) set.keep = o.keep; if (o.workers != null) set.workers = o.workers; if (o.internet != null) set.internet = o.internet
-  const cap = { week: o.week ?? WEEK_CAP, five: o.five ?? null }; for (const k of ['week', 'five']) if (cap[k] != null && !(cap[k] >= (o.several ? 0.5 : LIMITS[k][0]) && cap[k] <= LIMITS[k][1])) stop('The part of the ' + (k === 'week' ? 'weekly' : '5-hour') + ' limit it may use must be ' + LIMITS[k].join(' to ') + '%.')
-  if (!Number.isInteger(set.workers) || set.workers < 1 || set.workers > WORKERS_MAX) stop('Workers: 1 to ' + WORKERS_MAX + '.')
+  const cap = { week: o.week ?? FIRST_PROFILES[0].week, five: o.five ?? null }; for (const k of ['week', 'five']) if (cap[k] != null && !(cap[k] >= (o.several ? 0.5 : LIMITS[k][0]) && cap[k] <= LIMITS[k][1])) stop('The part of the ' + (k === 'week' ? 'weekly' : '5-hour') + ' limit it may use must be ' + span(k) + '%.')
+  if (!Number.isInteger(set.workers) || set.workers < 1 || set.workers > LIMITS.workers[1]) stop('Workers: 1 to ' + LIMITS.workers[1] + '.')
   if (!set.commands) { const c = suggestCommands(repo); stop('Which commands may it run to check its work? It remembers your answer.\n' + (c.length ? 'Suggested for this project: ' + c.map((x) => '--allow "' + x + '"').join(' ') : 'For example: --allow "npm test"') + '\nIf the project has no tests: --no-tests') }
   for (const c of set.commands) { const b = badApproval(c); if (b) stop('"' + c + '" can\'t be approved: ' + b + '.') }
   const waiting = waitingNights(repo); if (waiting.length >= WAITING_MAX) stop(WAITING_MAX + ' nights on this project still wait for your review: ' + waiting.join(', ') + '. Keep or delete one first.')
@@ -204,10 +204,10 @@ export async function shift(o) {
   let dir = null, asked = false; const ask = () => { asked = true }, signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']
   for (const x of signals) { try { process.on(x, ask) } catch {} }
   try {
-    say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, MAX_HOURS * 60) + ' minutes, with ' + n(set.workers, 'worker') + '.')
+    say('Clocking in on ' + basename(repo) + ' for ' + Math.min(o.minutes, LIMITS.minutes[1]) + ' minutes, with ' + some(set.workers, 'worker') + '.')
     const night = openNight(repo, join(home, 'shifts'), date), task = openTask(night, 'lead'); dir = night.dir
     const scratch = join(dir, 'notes'), empty = join(dir, 'empty'); mkdirSync(scratch); mkdirSync(empty)
-    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start: night.start, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, after: o.after === true, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
+    const s = { role: 'lead', readOnly: true, dir, workers: set.workers, repo, home, main, night, task, worktree: task.worktree, scratch, start0: now, ...t, start: night.start, commands: set.commands, offLimits: set.offLimits, internet: set.internet, keep: set.keep, notes: o.notes || '', cap, after: o.after === true, profile: o.profile || null, ...(o.list ? { list: { id: o.list.id, tasks: o.list.tasks } } : {}), warnings, hasTests: set.commands.length > 0, checkMs: clamp(o.minutes * 60000 / 4, 60000, 20 * 60000), leadTool: LEAD_TOOL, log: join(dir, 'refused.jsonl'), models: { lead: o.model || 'opus', worker: o.workerModel || 'sonnet' }, who: 'lead', controller: process.pid, endHard: t.end + 30 * 60000 }
     const file = join(dir, 'shift.json'), settings = join(dir, 'claude-settings.json'); writeJson(file, s); writeJson(runningFile(env), { pid: process.pid, project: basename(repo), dir })
     record(dir, 'clock-in', { text: 'Branch ' + night.branch + ', tag ' + night.tag + '.' + (o.profile ? ' Profile: ' + o.profile + '.' : '') + (set.keep.length ? ' Left in the agents\' environment: ' + set.keep.join(', ') + '.' : '') }); say('  Branch ' + night.branch + ', starting point ' + night.tag + '. Your folder and ' + main + ' stay as they are.')
     const agentEnv = { ...nightEnv(env, empty, set.keep), ...signer(repo), CHATDECK_NIGHT_SHIFT: file, BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' }
@@ -248,7 +248,7 @@ export async function shift(o) {
     // Work.
     const session = randomUUID(), model = ['--model', o.model || 'opus'], workerModel = ['--model', o.workerModel || 'sonnet'], stopFile = join(dir, 'stop'), now2 = () => standing(events(dir))
     let shown = events(dir).length, leadRan = false, idle = 0, end = null, pausedTo = 0, toldPause = false, trouble = ''
-    const show = () => { for (const e of events(dir).slice(shown)) { shown++; const at = new Date(e.at).toTimeString().slice(0, 5), x = { assign: () => e.id + ' to a worker: ' + e.title, report: () => e.id + ' ready for review', stuck: () => e.id + ' stuck: ' + e.trouble.why, sendback: () => e.id + ' sent back: ' + e.orders.split('\n')[0], accept: () => e.id + ' DONE: ' + e.done, park: () => e.id + ' PARKED: ' + e.why, 'not-accepted': () => e.id + ' not accepted: ' + e.why[0], decision: () => 'Decided: ' + e.choice }[e.kind]; if (x) say(at + '  ' + x()) } }
+    const show = () => { for (const e of events(dir).slice(shown)) { shown++; const at = clock(e.at), x = { assign: () => e.id + ' to a worker: ' + e.title, report: () => e.id + ' ready for review', stuck: () => e.id + ' stuck: ' + e.trouble.why, sendback: () => e.id + ' sent back: ' + e.orders.split('\n')[0], accept: () => e.id + ' DONE: ' + e.done, park: () => e.id + ' PARKED: ' + e.why, 'not-accepted': () => e.id + ' not accepted: ' + e.why[0], decision: () => 'Decided: ' + e.choice }[e.kind]; if (x) say(at + '  ' + x()) } }
     // why it ends: { why: words for the person, how: what the program acts on }
     const because = (why, how) => ({ why, how }), over = () => {
       if (use.now()?.used >= cap.week) return because('usage went up by ' + cap.week + '% of your weekly limit', 'limit')
@@ -297,7 +297,7 @@ export async function shift(o) {
       if (!end && !st.open.length && !leading) end = st.stuck ? because('too many tasks in a row were parked') : st.finished ? because('there was no work left') : t0 >= s.lastBegin ? because('there was no time for another task') : null
       if (!end && pausedTo > t0 && (o.after || pausedTo >= s.lastBegin)) end = because('your usage limit was reached', 'limit')
       if (end) break
-      if (pausedTo > t0) { if (!toldPause) { toldPause = true; say('Usage limit reached. Carrying on at ' + new Date(pausedTo).toTimeString().slice(0, 5) + '.') } await wait(500); continue }
+      if (pausedTo > t0) { if (!toldPause) { toldPause = true; say('Usage limit reached. Carrying on at ' + clock(pausedTo) + '.') } await wait(500); continue }
       toldPause = false
       for (const t of st.open) {
         if (t.state !== 'working' || t0 >= s.workerUntil && !team.has(t.id)) { if (t.state === 'working') record(dir, 'stuck', { id: t.id, trouble: { why: 'There was no time left to begin it.', tried: 'Nothing yet.', needs: 'More time.' } }); continue }
@@ -354,4 +354,4 @@ async function cli([cmd, ...a]) {
   if (cmd === 'status') { if (!r?.dir) { console.log('No shift is running.'); return } console.log(r.project + '\n' + statusText(readJson(join(r.dir, 'shift.json')), standing(events(r.dir)))); return }
   console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 7).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exitCode = cmd ? 1 : 0
 }
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })()) cli(process.argv.slice(2)).catch((e) => { console.error(e instanceof CannotStart ? e.message : 'It failed: ' + (e.stack || e)); process.exitCode = 1 })
+if (isMain(import.meta.url)) cli(process.argv.slice(2)).catch((e) => { console.error(e instanceof CannotStart ? e.message : 'It failed: ' + (e.stack || e)); process.exitCode = 1 })

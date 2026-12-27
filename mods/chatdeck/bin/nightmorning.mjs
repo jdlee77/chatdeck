@@ -4,7 +4,8 @@ import { join, resolve, sep, basename } from 'node:path'
 import { existsSync, readdirSync, writeFileSync, rmSync } from 'node:fs'
 import { git, gitWord, trialFolder, closeFolder, mainBranch } from './nightrepo.mjs'
 import { nightEnv, realPlace } from './nightguard.mjs'
-import { nightHome, readJson, writeJson, events, standing, runChecks, prepare, worse } from './nightstate.mjs'
+import { nightHome, events, standing, runChecks, prepare, worse } from './nightstate.mjs'
+import { readJson, writeJson } from './store.mjs'
 import { keepMessage } from './nightdocs.mjs'
 
 export const KEEP_DAYS = 30

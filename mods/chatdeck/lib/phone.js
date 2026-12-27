@@ -2,13 +2,13 @@
 // work. bin/phonedesk.mjs does what the buttons ask; lib/phonenow.js starts the page itself. Nothing here can be reached from the phone.
 import { div, View } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, exec } from "herdr";
-import { BIN, btn, ago, mono, fieldBox } from "./common.js";
-import { say, mark, frame } from "./setup.js";
+import { theme, props, closeOverlay, openOverlay } from "herdr";
+import { askNode, btn, ago, mono, fieldBox } from "./common.js";
+import { say, mark, frame, copyText } from "./parts.js";
 import { tellPhone } from "./phonenow.js";
 
 export const openPhone = () => openOverlay({ mod: "chatdeck", props: { part: "phone" }, kind: "dialog", modal: true, width: 560, height: 600 });
-const ask = async (...args) => { try { return JSON.parse((await exec("node", [BIN() + "/phonedesk.mjs", ...args], { timeout: 60000 })).stdout); } catch { return null; } };
+const ask = (...args) => askNode("phonedesk.mjs", args);
 const GET = "https://tailscale.com/download", HTTPS = "https://login.tailscale.com/admin/dns";
 
 /** What Tailscale still needs: { ok, note, link: [label, address] }. PURE. */
@@ -74,7 +74,7 @@ export class Phone extends View {
       if (!this.edit) {
         body.child(h_flex().gap(18).items_center().child(qrView(s.code ?? [])).child(v_flex().flex_1().min_w(0).gap(8)
           .child(text("1. Install Tailscale on your phone and sign in with the same account.")).child(text("2. Point the phone's camera at the code.")).child(text("3. Enter your PIN, and add the page to your home screen."))))
-          .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.foreground).child(s.url)).child(btn(t, "ph-copy", this.copied ? "Copied" : "Copy", (_e, cx) => { cx.write_to_clipboard(s.url); this.copied = true; cx.notify(); })));
+          .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.foreground).child(s.url)).child(copyText(t, this, "ph-copy", s.url)));
       }
       body.child(text("Last opened: " + (!s.lock.last ? "not yet" : ago(s.lock.last) === "now" ? "just now" : ago(s.lock.last) + " ago") + ". Wrong PINs in the last day: " + s.lock.wrong + "."))
         .child(text("It works while this computer is awake and Chatdeck is open."));

@@ -4,13 +4,14 @@
 // the bottom of the sidebar stays until that is done ("setupLeft"). It is in the palette too.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, exec, run, spaces, pickFolder, checking, window as win } from "herdr";
-import { BIN, S, setS, btn, mono } from "./common.js";
+import { theme, props, closeOverlay, openOverlay, run, spaces, pickFolder, checking, window as win } from "herdr";
+import { askNode, S, setS, btn, mono } from "./common.js";
+import { say, mark, frame, copyText } from "./parts.js";
 import { SYSTEMS, systemOf, installLine, guideFor } from "../bin/systems.mjs";
 
 let openId = null; // one at a time: opening it again replaces it
 export const openSetup = () => { if (openId != null) closeOverlay(openId); openId = openOverlay({ mod: "chatdeck", props: { part: "setup" }, kind: "popup", at: "top", offset: 40, width: 540, height: 520 }); };
-export const askSetup = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/setup.mjs", ...args], { timeout: 60000 })).stdout); } catch { return null; } };
+export const askSetup = (args) => askNode("setup.mjs", args);
 
 // What still needs doing, from setup.mjs status (null: node didn't run). A status line of your own is a choice, not something open.
 const oldNode = (s) => Boolean(s?.node) && parseInt(s.node, 10) < 18;
@@ -39,16 +40,6 @@ export async function offerSetup() {
   setS("setupSeen", true); setS("setupLeft", isOpen(s));
   if (isOpen(s)) openSetup();
 }
-
-// ---- drawn here and in lib/awake.js ----
-export const say = (t, x) => div().text_size(13).line_height(1.5).text_color(t.muted).child(x);
-export const mark = (t, ok, name, note, optional) => h_flex().gap(10).items_center().min_h(26)
-  .child(div().w(16).flex_none().text_size(13).text_color(ok ? t.done : optional ? t.dim : t.blocked).child(ok ? "✓" : optional ? "–" : "✕"))
-  .child(div().w(110).flex_none().text_size(13).text_color(t.foreground).child(name)).child(div().flex_1().min_w(0).text_size(12.5).line_height(1.4).text_color(t.dim).child(note));
-export const frame = (t, id, title, body, buttons) => v_flex().id(id).size_full().bg(t.popover ?? t.surface)
-  .child(div().flex_none().px(18).pt(16).pb(12).border_b(1).border_color(t.border).text_size(15).font_semibold().text_color(t.foreground).child(title))
-  .child(body.flex_1().min_h(0).overflow_y_scroll().px(18).py(14).gap(10))
-  .child(h_flex().flex_none().px(14).py(10).gap(8).items_center().justify_end().border_t(1).border_color(t.border).children(buttons));
 
 export class Setup extends View {
   init(_p, cx) {
@@ -86,7 +77,7 @@ export class Setup extends View {
     const t = theme(), s = this.st, os = systemOf(s?.system ?? win()?.platform), sys = SYSTEMS[os], text = (x) => say(t, x), body = v_flex().id("su-body");
     const code = (x) => div().w_full().min_w(0).px(10).py(8).rounded(7).border(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.foreground).child(x);
     // A command to paste, with its Copy button, or the page to get it from.
-    const get = (what, page) => { const id = "su-copy-" + what, line = installLine(os, what); return !line ? text("Get it from " + page + ".") : v_flex().gap(6).child(text("Paste this in " + sys.where + ":")).child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).child(code(line))).child(btn(t, id, this.copied === id ? "Copied" : "Copy", (_e, cx) => { cx.write_to_clipboard(line); this.copied = id; cx.notify(); }))); };
+    const get = (what, page) => { const id = "su-copy-" + what, line = installLine(os, what); return !line ? text("Get it from " + page + ".") : v_flex().gap(6).child(text("Paste this in " + sys.where + ":")).child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).child(code(line))).child(copyText(t, this, id, line))); };
     const missing = !this.busy && need.check(s);
     let main = null;
     if (this.busy) body.child(text(s === undefined ? "Looking at what's installed…" : "Working…"));
@@ -107,6 +98,6 @@ export class Setup extends View {
     if (this.msg) body.child(text(this.msg));
     const link = (id) => div().id("su-guide-" + id).flex_none().text_size(12).text_color(t.accent).cursor_pointer().tooltip("Opens the guide for " + SYSTEMS[id].name + " in your browser.").on_click((_e, cx) => cx.open_url(guideFor(id))).child(SYSTEMS[id].name);
     body.child(h_flex().gap(8).items_center().child(div().text_size(12).text_color(t.dim).child("Set up for " + sys.name + ". Guides for other systems:")).children(Object.keys(SYSTEMS).filter((id) => id !== os).map(link)));
-    return frame(t, "setup", "Set up Chatdeck", body, [btn(t, "su-close", "Close", () => closeOverlay(this.p.overlay)), main]);
+    return frame(t, "setup", "Set up Chatdeck", body, [btn(t, "su-close", "Close", () => closeOverlay(this.p.overlay)), ...(main ? [main] : [])]);
   }
 }

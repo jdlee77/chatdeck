@@ -5,18 +5,19 @@
 //   node report.mjs look                       the figures, as JSON
 //   node report.mjs collect                    keeps the counts up to date; at most once in 20 hours
 //   node report.mjs budget '{"key":…,"pct":20}'  a project's Weekly Budget, in percent of the weekly limit (null: none)
-import { createReadStream, mkdirSync, readdirSync, statSync, existsSync, realpathSync, writeFileSync, renameSync } from 'node:fs'
+import { createReadStream, mkdirSync, readdirSync, statSync, existsSync, writeFileSync, renameSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join, resolve, dirname, basename, relative, isAbsolute, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { fileURLToPath } from 'node:url'
-import { dataHome, nightHome, readJson, writeJson, events, standing } from './nightstate.mjs'
+import { nightHome, events, standing } from './nightstate.mjs'
+import { dataHome, readJson, writeJson } from './store.mjs'
 import { allShifts } from './nightmorning.mjs'
 import { realPlace } from './nightguard.mjs'
 import { projectOf } from './project.mjs'
 import { limitReports } from './limits.mjs'
 import { usageCost } from './prices.mjs'
 import { completedTasks, archivedTasks } from './stats.mjs'
+import { isMain, answer } from './program.mjs'
 
 export const WEEKS = 8
 const DAY = 86400000, WEEK = 7 * DAY, KEEP = (WEEKS + 1) * WEEK
@@ -128,8 +129,7 @@ export function setBudget({ key, pct } = {}, env = process.env) {
   mkdirSync(home(env), { recursive: true }); const f = join(home(env), 'budgets.json'), b = readJson(f, {}); if (pct === null) delete b[key]; else b[key] = pct
   writeJson(f, b); return { ok: true, budgets: b }
 }
-if (process.argv[1] && (() => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1])) } catch { return false } })())
-  Promise.resolve().then(async () => { const w = process.argv[2]
+if (isMain(import.meta.url)) answer(async (w, o) => {
     if (w === 'collect') { if (Date.now() - (readJson(join(home(process.env), 'at.json'))?.at || 0) > 20 * 3600000) await collect(); return { ok: true } }
-    return w === 'look' ? look() : w === 'budget' ? setBudget(JSON.parse(process.argv[3] || '{}')) : { ok: false, why: 'Unknown word.' }
-  }).catch((e) => ({ ok: false, why: e.message })).then((r) => console.log(JSON.stringify(r)))
+    return w === 'look' ? look() : w === 'budget' ? setBudget(o) : { ok: false, why: 'Unknown word.' }
+  })

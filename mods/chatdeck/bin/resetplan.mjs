@@ -8,11 +8,12 @@ import { rmSync, renameSync, mkdirSync, existsSync, writeFileSync } from 'node:f
 import { join, basename } from 'node:path'
 import { uptime } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { nightHome, readJson, writeJson, alive } from './nightstate.mjs'
+import { nightHome } from './nightstate.mjs'
+import { alive } from './program.mjs'
+import { readJson, writeJson } from './store.mjs'
+import { startAfter } from './profiles.mjs'
 
 const MIN = 60000, HOUR = 60 * MIN
-/** It says so when the limit resets, and starts this much later. */
-export const NOTICE = 5 * MIN
 /** How long after its time it may still start, when the computer slept or another shift was running. */
 export const LATE = 2 * HOUR
 const file = (env) => join(nightHome(env), 'reset-plan.json'), waiterFile = (env) => join(nightHome(env), 'reset-waiter.json')
@@ -24,7 +25,7 @@ export const canWait = (p) => p.at + HOUR <= p.resets + 3 * HOUR
 export function makePlan(o, env = process.env, now = Date.now()) {
   mkdirSync(nightHome(env), { recursive: true })
   const one = (x) => ({ repo: x.repo, name: basename(x.repo), commands: x.commands, offLimits: x.offLimits, notes: x.notes })
-  const p = { id: randomUUID().slice(0, 8), ...one(o), profile: o.profile, ...(o.then?.length ? { then: o.then.map(one) } : {}), ...(o.tonight ? { tonight: true, end: o.end, until: o.until, resets: now, at: now } : { resets: o.resets, at: o.resets + NOTICE }), made: now }
+  const p = { id: randomUUID().slice(0, 8), ...one(o), profile: o.profile, ...(o.then?.length ? { then: o.then.map(one) } : {}), ...(o.tonight ? { tonight: true, end: o.end, until: o.until, resets: now, at: now } : { resets: o.resets, at: startAfter(o.resets) }), made: now }
   writeJson(file(env), p); return p
 }
 /** What the person chose: 'now', 'later' (an hour) or 'cancel'. It is for the plan they saw. */

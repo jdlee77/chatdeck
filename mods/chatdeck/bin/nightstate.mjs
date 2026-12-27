@@ -1,24 +1,21 @@
 // What a Night Shift remembers: one folder per shift with its settings (shift.json) and everything that happened (events.jsonl, only ever added to).
 // Also the project's checks (its approved test, type check, build and lint commands). Agents can't write here; they report through nightlead.mjs.
-import { appendFileSync, existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { join, basename, resolve } from 'node:path'
-import { homedir } from 'node:os'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { newestLimits } from './limits.mjs'
+import { dataHome } from './store.mjs'
+import { stopTree } from './program.mjs'
 
-export const dataHome = (env = process.env) => join(env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app'), 'chatdeck-data')
 export const nightHome = (env) => join(dataHome(env), 'night-shift')
 /** The shift that runs now: { pid, project, dir }, and how the last start went. */
 export const runningFile = (env) => join(nightHome(env), 'running.json')
 export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
-export const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 /** Where a shift's document is; kind: 'briefing' or 'handoff'. */
 export const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 /** The project's own folder there. The short code keeps two projects with the same name apart. */
 export const projectHome = (repo, env) => join(nightHome(env), basename(resolve(repo)).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + createHash('sha256').update(resolve(repo)).digest('hex').slice(0, 6))
-export const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
-export const writeJson = (f, v, how) => { const t = f + '.' + process.pid + '.tmp'; writeFileSync(t, JSON.stringify(v, null, 2) + '\n', how); renameSync(t, f) }
 const lines = (f) => { let s = ''; try { s = readFileSync(f, 'utf8') } catch {} return s.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : [] } catch { return [] } }) }
 
 export const record = (dir, kind, more = {}) => { mkdirSync(dir, { recursive: true }); const e = { at: new Date().toISOString(), kind, ...more }; appendFileSync(join(dir, 'events.jsonl'), JSON.stringify(e) + '\n'); return e }
@@ -56,6 +53,8 @@ export function standing(evs) {
   s.open = s.tasks.filter((x) => x.state !== 'done' && x.state !== 'parked')
   return s
 }
+/** How many tasks are done and how many wait for the person. */
+export const tally = (st) => { const n = (state) => st.tasks.filter((k) => k.state === state).length; return { done: n('done'), parked: n('parked') } }
 
 // ---- checks ----
 /** How many tests failed, read from the output of the usual test programs, or null when it can't be told. */
@@ -66,12 +65,6 @@ export function countFailed(out) {
   return /^\s*Tests:?\s+.*\d+ passed|^=+ \d+ passed|^\s*\d+ passing/m.test(t) ? 0 : null
 }
 const failedNames = (out) => [...new Set([...String(out).replace(/\x1b\[[\d;]*m/g, '').matchAll(/^\s*(?:not ok \d+ - |✖ (?!failing tests)|✕ |× |FAILED )(.+?)(?: \([\d.]+ ?ms\))?$/gm)].map((m) => m[1].trim()))].slice(0, 30)
-/** Stops a program and everything it started. */
-export function stopTree(child) {
-  if (!child?.pid || child.exitCode != null) return
-  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true })
-  else { try { process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} } }
-}
 /** Runs one line the person approved. { ok, code, slow, out } */
 export function runLine(line, cwd, env, ms = 10 * 60000) {
   return new Promise((done) => {
