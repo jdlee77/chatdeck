@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { selfCheck, anyFile, judge, badApproval, nightEnv, nightSettings, pluginIds, loadedPlugins, realPlace, NIGHT_ARGS } from './nightguard.mjs'
 import { stepKeeper } from './nightview.mjs'
 import { git, openNight, openTask, mainBranch, wasThere, waitingNights, snapshotTask, nightCommits, tidy, closeFolder, signer } from './nightrepo.mjs'
-import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed, weekOf, fiveOf, weekWatch } from './nightstate.mjs'
+import { nightHome, projectHome, readJson, writeJson, record, events, refusals, standing, runChecks, prepare, worse, stopTree, weekUsed, weekOf, fiveOf, weekWatch, alive, outcomeFile, runningFile, docOf } from './nightstate.mjs'
 import { briefing, handoff, shiftLog, decisionText } from './nightdocs.mjs'
 import { LIMITS } from './profiles.mjs'
 import { approvedList, spend } from './resetlist.mjs'
@@ -24,11 +24,9 @@ const WIN = process.platform === 'win32', WEEK_CAP = 15
 const LEAD_TOOL = fileURLToPath(new URL('./nightlead.mjs', import.meta.url)).replace(/\\/g, '/')
 const TOOLS = 'Bash,Read,Edit,Write,Grep,Glob,WebSearch,WebFetch'
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 /** How the last start went, for the window in Chatdeck. */
-export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
-export const runningFile = (env) => join(nightHome(env), 'running.json')
+export { outcomeFile, runningFile }
 export class CannotStart extends Error {} // full: a limit is the reason, so another project couldn't start either
 
 /** When the parts of a shift end. Long shifts stop beginning tasks 30 minutes before the work ends; a short one keeps the same shape. */
@@ -152,7 +150,7 @@ export function writeDocs(dir, { cut = false } = {}) {
   // The clock-in test of the guard is Chatdeck's own, not something the Lead tried.
   f.refused = f.refused.filter((r) => r.who !== 'self-check')
   for (const d of ['briefings', 'handoffs', 'shift-log']) mkdirSync(join(home, d), { recursive: true })
-  const out = { briefing: join(home, 'briefings', s.night.name + '-morning-briefing.md'), handoff: join(home, 'handoffs', s.night.name + '-handoff.md'), log: join(home, 'shift-log', s.night.name + '.md'), decisions: join(home, 'decision-log.md') }
+  const out = { briefing: docOf(s, 'briefing'), handoff: docOf(s, 'handoff'), log: join(home, 'shift-log', s.night.name + '.md'), decisions: join(home, 'decision-log.md') }
   writeFileSync(out.briefing, briefing(f)); writeFileSync(out.handoff, handoff(f)); writeFileSync(out.log, '# Shift log: ' + f.project + ', ' + f.name + '\n\n' + shiftLog(evs, refusals(dir)))
   if (!readJson(join(dir, 'logged.json'))) { appendFileSync(out.decisions, (existsSync(out.decisions) ? '' : '# Decision log: ' + f.project + '\n\n') + '## ' + s.night.name + '\n\n' + (st.decisions.map((d) => '### ' + d.choice + '\n\n' + decisionText(d) + '\n').join('\n') || 'No decisions recorded.\n') + '\n'); writeJson(join(dir, 'logged.json'), true) }
   return out

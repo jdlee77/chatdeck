@@ -45,15 +45,15 @@ const line = (t) => pieces(t).map((p) => (p.k ? el({ b: 'b', i: 'i', c: 'code' }
 const drawBlock = (b) => (b.items ? el(b.k, null, b.items.map((x) => el('li', null, line(x.t), x.sub.length > 0 && el('ul', null, x.sub.map((s) => el('li', null, line(s))))))) : b.k === 'code' ? el('pre', { tabIndex: 0 }, el('code', null, b.t)) : el(b.k, null, line(b.t)))
 
 // ---- what is on screen ----
-let data = null, lost = false, brief = null, locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says
+let data = null, got = 0, lost = false, brief = null, locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says
 const lockButton = () => el('button.lock', { type: 'button', onclick: lockUp }, 'Lock')
 const open = () => (/^#briefing-([\w-]+)$/.exec(location.hash) || [])[1] || null
 function main() {
   const d = data, age = Date.now() - (d.now.at ?? 0), empty = !d.now.spaces.length && !d.now.teams.length
-  return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at ? ago(age) : ''), lockButton()),
+  return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && el('p.quiet', null, 'Made-up data, to look at the page.'),
-    lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(age) + '.') : age > OLD && el('p.warn', null, 'Chatdeck hasn\'t reported for a while, so this may be out of date.'),
-    section('Now', empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map(group))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map(group))),
+    lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(Date.now() - got) + '.') : age > OLD && el('p.warn', null, d.now.at ? 'Chatdeck isn\'t reporting. Now and Teams are from ' + ago(age) + '.' : 'Chatdeck hasn\'t reported yet. Is it open on the computer?'),
+    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map(group))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map(group))),
     section('Night Shift', shift(d.shift)), section('Morning Briefings', nights(d.nights))]
 }
 function briefing(id) {
@@ -95,7 +95,7 @@ async function look() {
   if (leaving) return leave()
   if (locked) return
   if (Date.now() - touched >= idle) return shut() // also when the computer can't be reached to say so
-  try { data = (await get('/data')) || data; idle = data?.idle ?? idle; lost = false } catch { lost = true }
+  try { data = (await get('/data')) || data; idle = data?.idle ?? idle; got = Date.now(); lost = false } catch { lost = true }
   if (locked) data = null; draw()
 }
 async function showBriefing() {

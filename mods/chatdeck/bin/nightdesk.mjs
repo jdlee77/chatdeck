@@ -7,18 +7,17 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { git, mainBranch, waitingNights } from './nightrepo.mjs'
 import { badApproval, realPlace } from './nightguard.mjs'
-import { nightHome, projectHome, readJson, writeJson, events, standing, weekUsed } from './nightstate.mjs'
+import { nightHome, projectHome, readJson, writeJson, events, standing, weekUsed, docOf } from './nightstate.mjs'
 import { suggestCommands, recover, WAITING_MAX, runningFile, outcomeFile } from './nightshift.mjs'
 import { FIRST_PROFILES, profileTrouble, cleanProfile, freeName } from './profiles.mjs'
 import { statusText } from './nightlead.mjs'
-import { viewOf } from './nightview.mjs'
+import { viewOf, shiftNow } from './nightview.mjs'
 import { askFor, lookList, approve, approvedList, readList, projectOf } from './resetlist.mjs'
 import { look, mayAsk, limitsNow } from './resetcard.mjs'
 import { makePlan, changePlan, lookPlan, canWait, planned, lookQueue, cutQueue, endQueue, NOTICE } from './resetplan.mjs'
-import { openShift, allShifts, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
+import { openShift, allShifts, toShow, SHOWN, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 
 const repoOf = (p) => { try { return realPlace(git(resolve(p), ['rev-parse', '--show-toplevel']).out.trim()) } catch { return null } }
-const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 const about = ({ s, review }) => ({ dir: s.dir, project: basename(s.repo), repo: s.repo, name: s.night.name, start: s.start0, ...review, handoff: docOf(s, 'handoff') })
 
 // ---- profiles ----
@@ -146,7 +145,7 @@ export function state(env = process.env) {
   recover(env); const { plan } = nowPlanned(env), queue = nowQueue(env), r = readJson(runningFile(env)), shifts = allShifts(env); sweep(shifts)
   let running = null
   if (r) { const s = r.dir && readJson(join(r.dir, 'shift.json')), st = s && standing(events(r.dir)); running = { project: r.project, dir: r.dir || null, end: s?.end || null, phase: st?.phase || 'starting', warnings: s?.warnings || [], tasks: st ? st.tasks.map((t) => ({ id: t.id, title: t.title, state: t.state })) : [], text: s ? statusText(s, st) : '' } }
-  return { running, plan, queue, outcome: readJson(outcomeFile(env)), nights: shifts.filter((x) => x.review.state !== 'running' && x.review.state !== 'gone').slice(0, 12).map(about) }
+  return { running, plan, queue, outcome: readJson(outcomeFile(env)), nights: shifts.filter(toShow).slice(0, SHOWN).map(about) }
 }
 export function night(dir, env = process.env) {
   const s = openShift(dir, env), st = standing(events(s.dir)), f = docOf(s, 'briefing')
@@ -155,8 +154,8 @@ export function night(dir, env = process.env) {
 export async function desk(word, o = {}, env = process.env) {
   if (word === 'state') return state(env)
   if (word === 'view') { // o.dir: the shift that was shown last, so its end is seen too
-    recover(env); const r = readJson(runningFile(env)); if (r) return r.dir ? viewOf(r.dir, env) || { phase: 'starting' } : { phase: 'starting' }
-    return (o.dir && viewOf(openShift(o.dir, env).dir, env)) || { phase: 'none', outcome: readJson(outcomeFile(env)) }
+    recover(env)
+    return shiftNow(env) || (o.dir && viewOf(openShift(o.dir, env).dir, env)) || { phase: 'none', outcome: readJson(outcomeFile(env)) }
   }
   if (word === 'profiles') return { ok: true, profiles: profiles(env) }
   if (word === 'profile-save') return saveProfile(o.profile, env)

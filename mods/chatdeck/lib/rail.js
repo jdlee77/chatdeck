@@ -4,7 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { spaces, terminals, theme, run, exec, checking, settings, openOverlay, readTextFile, writeTextFile, setAgentOrder, pickFolder } from "herdr";
 import { openDev } from "./dev.js";
-import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
+import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
@@ -226,7 +226,7 @@ export class Rail extends View {
         for (const tm of list) {
           tm.log = await teamLog(tm.id);
           // A hidden team comes back while a question of its waits for you; a shown one doesn't need the count here.
-          if (hiddenOf(hiddenNow()).teams[tm.id]) { const q = await readJson(DATA() + "/teams/" + tm.id + "/questions.json"); tm.asks = (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
+          if (hiddenOf(hiddenNow()).teams[tm.id]) tm.asks = await openAsks(tm.id);
           // A team with live members has its watchdog running: checked once per team while Herdr is up ("team watch"
           // starts one only if none runs). Coordination used to do this for the team it showed, even while hidden.
           // Not a self-test's throwaway team: it runs without a watchdog on purpose, and one started here outlived it.
@@ -250,7 +250,7 @@ export class Rail extends View {
   // What is shown and what is hidden now (lib/hiding.js), from the live conversations, the ended ones and the teams.
   vis(all = convos()) {
     return visibility(hiddenNow(), { spaces: spaces(), live: all, past: this.hist, teams: this.teams.filter((tm) => !tm.system), archived: S("archived", {}),
-      members: terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({ team: x.labels.team, status: x.status })) });
+      members: liveMembers() });
   }
 
   // Something hidden counts only when it needs you, not when it finishes.

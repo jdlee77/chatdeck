@@ -8,7 +8,7 @@ import { rmSync, renameSync, mkdirSync, existsSync, writeFileSync } from 'node:f
 import { join, basename } from 'node:path'
 import { uptime } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { nightHome, readJson, writeJson } from './nightstate.mjs'
+import { nightHome, readJson, writeJson, alive } from './nightstate.mjs'
 
 const MIN = 60000, HOUR = 60 * MIN
 /** It says so when the limit resets, and starts this much later. */
@@ -16,7 +16,6 @@ export const NOTICE = 5 * MIN
 /** How long after its time it may still start, when the computer slept or another shift was running. */
 export const LATE = 2 * HOUR
 const file = (env) => join(nightHome(env), 'reset-plan.json'), waiterFile = (env) => join(nightHome(env), 'reset-waiter.json')
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 const boot = () => Math.round(Date.now() - uptime() * 1000)
 
 export const readPlan = (env = process.env) => { const p = readJson(file(env)); return p?.id && p.repo && Number.isFinite(p.at) && Number.isFinite(p.resets) ? p : null }

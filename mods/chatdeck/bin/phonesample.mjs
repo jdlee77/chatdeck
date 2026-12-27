@@ -1,5 +1,5 @@
 // Made-up data to look at the phone page with: "work", "over" (a shift that just ended) or "quiet" (nothing going on). It has the shape of the
-// real thing, things that must not be shown included, so it goes through the same picking (bin/phoneview.mjs).
+// real thing, things that must not be shown included, and it goes through the same picking (bin/phoneview.mjs).
 import { briefing } from './nightdocs.mjs'
 const H = 3600e3, c = (blocked, working, done, idle) => ({ blocked, working, done, idle })
 const task = (id, title, state, more = {}) => ({ id, title, state, report: { unsure: '' }, tries: [], ...more })
@@ -8,6 +8,7 @@ function doc(project, name, end, tasks, closing) {
     night: { branch: 'night-shift/' + name, tag: 'night-shift-start/' + name, main: 'main' }, standing: { tasks, closing, checks: { start: [{ ok: true }], end: [{ ok: true }] } } })
 }
 export const SAMPLES = ['work', 'over', 'quiet']
+/** The same two questions as bin/phonedata.mjs. */
 export function sample(kind = 'work', now = Date.now()) {
   const quiet = kind === 'quiet', over = kind === 'over'
   const spaces = [{ name: 'Bill splitter', counts: quiet ? c(0, 0, 0, 2) : c(1, 2, 0, 1), conversations: [{ title: 'NEVER SHOWN: a conversation title' }], folder: '/never/shown' }, { name: 'Recipe box', counts: c(0, 0, 1, 3) }, { name: 'Holiday planner with a rather long name for a small screen', counts: c(0, 0, 0, 1) }]
@@ -21,5 +22,6 @@ export function sample(kind = 'work', now = Date.now()) {
     { id: 'n1', project: 'Bill splitter', name: '2026-12-27', done: 2, parked: 1, state: 'waiting', dir: '/never/shown', text: doc('Bill splitter', '2026-12-27', now - H, [...done, ask], { bottomLine: 'Two tasks are finished and tested. One waits for a choice of yours.', finished: [], lookAt: ['Try a bill for three people: 10.00 now gives 3.34, 3.33 and 3.33.'], suggestions: ['Answer the question about currencies.', 'Look at the night\'s work, then keep it or leave it.'] }) },
     { id: 'n2', project: 'Recipe box', name: '2026-12-26', done: 2, parked: 0, state: 'kept', text: doc('Recipe box', '2026-12-26', now - 25 * H, done, null) },
     { id: 'n3', project: 'Recipe box', name: '2026-12-24', done: 0, parked: 1, state: 'empty', text: doc('Recipe box', '2026-12-24', now - 73 * H, [ask], null) }]
-  return { made: true, now: { at: now, spaces, teams: quiet ? [] : [{ name: 'Checkout redesign', counts: c(0, 3, 0, 1), lead: '@t1' }] }, shift, nights: quiet ? [] : nights }
+  const data = { made: true, now: { at: now, spaces, teams: quiet ? [] : [{ name: 'Checkout redesign', counts: c(0, 3, 0, 1), lead: '@t1' }] }, shift, nights: quiet ? [] : nights }
+  return { data: () => data, briefing: (id) => data.nights.find((n) => n.id === id) }
 }

@@ -1,6 +1,6 @@
 // What Night View shows (specs/night-view.md), worked out from a shift's records. Titles and plain words only: no code, no file names.
 import { join } from 'node:path'
-import { readJson, writeJson, events, standing, weekUsed } from './nightstate.mjs'
+import { readJson, writeJson, events, standing, weekUsed, alive, runningFile } from './nightstate.mjs'
 
 const LEAD = { assign: 'Handing out a task', accept: 'Testing finished work', sendback: 'Sending work back', park: 'Parking a task', decision: 'Noting a decision', finish: 'Wrapping up', closing: 'Writing the briefing', status: 'Checking on the workers', report: 'Reporting to the Lead', stuck: 'Asking the Lead for help' }
 /** One step of an agent in plain words. */
@@ -53,4 +53,9 @@ export function look(s, evs, steps = {}, week = null, usage = null) {
 }
 export function viewOf(dir, env = process.env) {
   const s = dir && readJson(join(dir, 'shift.json')), u = dir && readJson(join(dir, 'usage.json')); return s?.night ? look({ ...s, dir }, events(dir), readJson(join(dir, 'now.json')) || {}, u?.p ?? weekUsed(env), u) : null
+}
+/** The shift that runs now, or null. It only reads: one whose program is gone is 'cut', and finishing its papers is for nightshift.mjs recover. */
+export function shiftNow(env = process.env) {
+  const r = readJson(runningFile(env)); if (!r) return null
+  return !alive(r.pid) ? { phase: 'cut' } : (r.dir && viewOf(r.dir, env)) || { phase: 'starting' }
 }

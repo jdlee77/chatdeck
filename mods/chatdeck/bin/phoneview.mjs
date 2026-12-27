@@ -11,12 +11,11 @@ export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(gro
 /** v: what bin/nightview.mjs says about a shift. */
 export function pickShift(v) {
   if (!v) return null
-  if (!v.lead) return { phase: text(v.phase), outcome: v.outcome?.why ? { why: text(v.outcome.why) } : null }
-  return { phase: text(v.phase), end: num(v.end), why: text(v.why), done: num(v.done), working: num(v.working), parked: num(v.parked), meters: { five: meter(v.meters?.five), week: meter(v.meters?.week) },
+  if (!v.lead) return { phase: text(v.phase) } // not why it didn't start: that can name folders and commands
+  return { phase: text(v.phase), end: num(v.end), why: (/went wrong|cut off/.exec(v.why) || [null])[0], done: num(v.done), working: num(v.working), parked: num(v.parked), meters: { five: meter(v.meters?.five), week: meter(v.meters?.week) },
     lead: { model: text(v.lead.model), busy: v.lead.busy === true, step: text(v.lead.step) },
     workers: list(v.workers).map((w) => ({ name: text(w.name), model: text(w.model), state: text(w.state), title: text(w.title), step: text(w.step) })) }
 }
-export const LAST = 12
 /** The list of briefings. One is asked for by its id, never by a path. */
-export const pickNights = (l) => list(l).slice(0, LAST).map((n) => ({ id: text(n.id), project: text(n.project), name: text(n.name), done: num(n.done), parked: num(n.parked), state: text(n.state) }))
+export const pickNights = (l) => list(l).map((n) => ({ id: text(n.id), project: text(n.project), name: text(n.name), done: num(n.done), parked: num(n.parked), state: text(n.state) }))
 export const pickBriefing = (n) => (n ? { id: text(n.id), text: text(n.text) || 'There is no briefing for this night.' } : null)

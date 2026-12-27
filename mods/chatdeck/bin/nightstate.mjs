@@ -8,6 +8,12 @@ import { createHash } from 'node:crypto'
 
 export const dataHome = (env = process.env) => join(env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app'), 'chatdeck-data')
 export const nightHome = (env) => join(dataHome(env), 'night-shift')
+/** The shift that runs now: { pid, project, dir }, and how the last start went. */
+export const runningFile = (env) => join(nightHome(env), 'running.json')
+export const outcomeFile = (env) => join(nightHome(env), 'outcome.json')
+export const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+/** Where a shift's document is; kind: 'briefing' or 'handoff'. */
+export const docOf = (s, kind) => join(s.home, kind === 'briefing' ? 'briefings' : 'handoffs', s.night.name + (kind === 'briefing' ? '-morning-briefing.md' : '-handoff.md'))
 /** The project's own folder there. The short code keeps two projects with the same name apart. */
 export const projectHome = (repo, env) => join(nightHome(env), basename(resolve(repo)).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + createHash('sha256').update(resolve(repo)).digest('hex').slice(0, 6))
 export const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }

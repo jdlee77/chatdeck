@@ -684,6 +684,11 @@ export async function listTeams() {
   return out;
 }
 
+/** How many questions of a team wait for the person. */
+export async function openAsks(id) { const q = await readJson(DATA() + "/teams/" + id + "/questions.json"); return (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
+/** The live members of every team, as lib/hiding.js wants them. */
+export const liveMembers = () => terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({ team: x.labels.team, status: x.status }));
+
 // A team's log (log.jsonl), kept per team and read again only for the lines added since: the log only grows, and
 // parsing all of it every few seconds (one team's is hundreds of KB) was steady work on Herdr's UI thread. Coordination
 // and the sidebar share it. The last 5000 entries are kept.

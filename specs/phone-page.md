@@ -1,15 +1,16 @@
 # Phone page (spec)
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
-Agreed 2026-12-27, with the four choices at the end as written. Built so far: phases 1 and 2.
+Agreed 2026-12-27, with the four choices at the end as written. Built so far: phases 1 to 3.
 
 ## What it shows
 
 Everything is behind the PIN, the status too. Before the PIN the page shows only a PIN box: no project names, no numbers.
 
-1. **Now:** each space by name, with how many conversations are working, need you, are done or idle. Each team by name, with the same counts.
+1. **Now:** what the sidebar shows, so not what you hid: each space by name, with how many conversations are working, need you, are done or idle. Each team by name, with the same counts.
 2. **Night Shift:** what Night View shows: time left, done, being worked on, parked, both usage meters, and per worker its state, task title and
-   plain step ("Running the tests").
+   plain step ("Running the tests"). A shift that ended stays for 12 hours. When one didn't start, the page says so, not why: the reason can name
+   folders and commands.
 3. **Morning Briefings:** the last 12, newest first. Tap one to read all of it.
 
 It refreshes every 10 seconds while open and says how old the information is.
@@ -59,6 +60,8 @@ No part is written twice, and each does one job:
 | Part | Its one job |
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
+| `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
+| `lib/phonenow.js` | In Chatdeck: the counts for Now, written only while the page is on. |
 | `phone/` | The page in the browser. Only draws, and always as text. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |

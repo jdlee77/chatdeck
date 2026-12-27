@@ -28,12 +28,16 @@ export function reviewOf(s) {
   if (t === s.night.start) return { state: 'empty' }
   return git(s.repo, ['merge-base', '--is-ancestor', t, 'refs/heads/' + s.night.main], { ok: true }).code === 0 ? { state: 'kept' } : { state: 'waiting' } // kept: merged by hand
 }
-/** Every shift there is, newest first. */
-export function allShifts(env = process.env) {
+/** Every shift there is, newest first, from the folders alone. */
+export function shiftFolders(env = process.env) {
   const ls = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(d, e.name)) } catch { return [] } }, out = []
-  for (const p of ls(nightHome(env))) for (const d of ls(join(p, 'shifts'))) { const s = readJson(join(d, 'shift.json')); if (!s?.night || !existsSync(s.repo)) continue; try { out.push({ s: { ...s, dir: d }, review: reviewOf({ ...s, dir: d }) }) } catch {} }
-  return out.sort((a, b) => b.s.start0 - a.s.start0)
+  for (const p of ls(nightHome(env))) for (const d of ls(join(p, 'shifts'))) { const s = readJson(join(d, 'shift.json')); if (s?.night && existsSync(s.repo)) out.push({ ...s, dir: d }) }
+  return out.sort((a, b) => b.start0 - a.start0)
 }
+/** The same, with where each stands (which asks git). */
+export const allShifts = (env = process.env) => shiftFolders(env).flatMap((s) => { try { return [{ s, review: reviewOf(s) }] } catch { return [] } })
+/** The ones a list shows, and how many of them. */
+export const toShow = (x) => x.review.state !== 'running' && x.review.state !== 'gone', SHOWN = 12
 
 /** Makes the bundle in the trial folder: the whole night, or the chosen tasks picked onto the night's start. { head } | { why, needs } */
 function bundle(s, st, ids, trial) {

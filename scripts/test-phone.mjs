@@ -2,13 +2,16 @@
 import './lib-testenv.mjs'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { readFileSync, readdirSync, mkdtempSync, writeFileSync, statSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, statSync, rmSync, mkdirSync, realpathSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pickNow, pickShift, pickNights, pickBriefing } from '../mods/chatdeck/bin/phoneview.mjs'
 import { phoneServer, listen } from '../mods/chatdeck/bin/phone.mjs'
 import { phoneLock, memoryStore, fileStore, badPin, RULES } from '../mods/chatdeck/bin/phonelock.mjs'
 import { sample, SAMPLES } from '../mods/chatdeck/bin/phonesample.mjs'
+import { spawnSync } from 'node:child_process'
+import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
+import { stubUi } from './lib-stubui.mjs'
 import * as looks from '../mods/chatdeck/bin/looks.mjs'
 import { blocks, pieces } from '../mods/chatdeck/phone/brief.js'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
@@ -20,8 +23,8 @@ const all = { made: false, dir: S, now: spy({ at: 5, spaces: [spy({ name: 'Bill'
   nights: Array.from({ length: 14 }, (_, i) => spy({ id: 'n' + i, project: 'Bill', name: 'x', done: 1, parked: 0, state: 'kept', undo: S, repo: S, kept: [S], text: '# Briefing ' + i })) }
 await t('only what is named gets on the page', () => {
   const out = JSON.stringify([pickNow(all.now), pickShift(all.shift), pickNights(all.nights), pickBriefing(all.nights[0])]); assert.ok(!out.includes(S), out)
-  assert.deepEqual(pickNow(all.now).spaces, [{ name: 'Bill', counts: { blocked: 0, working: 1, done: 0, idle: 0 } }]); assert.equal(pickShift(all.shift).workers[0].title, 'Round'); assert.equal(pickNights(all.nights).length, 12)
-  for (const x of [undefined, null, {}, { spaces: 'x' }]) assert.deepEqual(pickNow(x).spaces, []); assert.equal(pickShift(null), null); assert.deepEqual(pickNights(null), []); assert.ok(!JSON.stringify(pickShift({ phase: 'none', outcome: { why: 'Late.', repo: S } })).includes(S))
+  assert.deepEqual(pickNow(all.now).spaces, [{ name: 'Bill', counts: { blocked: 0, working: 1, done: 0, idle: 0 } }]); assert.equal(pickShift(all.shift).workers[0].title, 'Round'); assert.equal(pickNights(all.nights).length, 14)
+  for (const x of [undefined, null, {}, { spaces: 'x' }]) assert.deepEqual(pickNow(x).spaces, []); assert.equal(pickShift(null), null); assert.deepEqual(pickNights(null), []); assert.deepEqual(pickShift({ phase: 'refused', outcome: { why: S } }), { phase: 'refused' }); assert.equal(pickShift({ ...all.shift, why: 'something went wrong (' + S + ')' }).why, 'went wrong')
 })
 // ---- the lock ----
 const PIN = '481516', MIN = 60000
@@ -47,7 +50,7 @@ await t('it asks again after 15 minutes without a tap and after 12 hours, and a 
   assert.ok(['12345', '1234567', 'abcdef', '111111', '123456', '987654', 123456, null].every(badPin)); assert.equal(badPin(PIN), null)
 })
 // ---- the server ----
-let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ read: () => { reads++; if (data instanceof Error) throw data; return data }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
+let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ source: { data: () => { reads++; if (data instanceof Error) throw data; return data }, briefing: (id) => { reads++; return data.nights.slice(0, 12).find((x) => x.id === id) } }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
@@ -68,16 +71,55 @@ await t('anything else is refused, and an error says nothing', async () => {
   data = new Error('C:\\Users\\' + S); const r = await ask('/data'); assert.equal(r.code, 500); assert.ok(!r.body.includes(S)); data = all
 })
 await t('the server and the page have no way to change anything', () => {
-  const at = (f) => readFileSync(new URL('../mods/chatdeck/' + f, import.meta.url), 'utf8'); for (const f of ['bin/phone.mjs', 'bin/phoneview.mjs', 'bin/phonelock.mjs', 'bin/looks.mjs', 'bin/phonesample.mjs']) assert.ok(!/child_process|writeFile|appendFile|rmSync|unlink|from '\.\/(nightdesk|nightshift|nightmorning)/.test(at(f)), f)
+  const at = (f) => readFileSync(new URL('../mods/chatdeck/' + f, import.meta.url), 'utf8'); for (const f of ['bin/phone.mjs', 'bin/phoneview.mjs', 'bin/phonelock.mjs', 'bin/phonedata.mjs', 'bin/looks.mjs', 'bin/phonesample.mjs']) assert.ok(!/child_process|writeFile|appendFile|rmSync|unlink|from '\.\/(nightdesk|nightshift)|writeJson.*nightmorning|\b(keep|discard|bringBack|sweep|recover)\(/.test(at(f)), f)
   for (const f of readdirSync(new URL('../mods/chatdeck/phone/', import.meta.url))) assert.ok(!/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|https?:|\bon\w+=|<style|style=/.test(at('phone/' + f)), f)
 })
 await t('a briefing is read as blocks, and HTML in it stays text', () => {
-  for (const x of sample('work').nights) { const b = blocks(x.text); assert.equal(b[0].k, 'h1'); assert.ok(b.filter((y) => y.k === 'h2').length >= 6); assert.ok(!b.some((y) => y.k === 'p' && /^(#|\s*- |\d+\. |```)/.test(y.t)), JSON.stringify(b)) }
-  const q = blocks(sample('work').nights[0].text).find((x) => x.k === 'ol'); assert.equal(q.items.length, 1); assert.equal(q.items[0].sub.length, 3)
+  for (const x of sample('work').data().nights) { const b = blocks(x.text); assert.equal(b[0].k, 'h1'); assert.ok(b.filter((y) => y.k === 'h2').length >= 6); assert.ok(!b.some((y) => y.k === 'p' && /^(#|\s*- |\d+\. |```)/.test(y.t)), JSON.stringify(b)) }
+  const q = blocks(sample('work').data().nights[0].text).find((x) => x.k === 'ol'); assert.equal(q.items.length, 1); assert.equal(q.items[0].sub.length, 3)
   assert.deepEqual(pieces('a **b** `c*d*` *e* 2 * 3'), [{ t: 'a ', k: null }, { t: 'b', k: 'b' }, { t: ' ', k: null }, { t: 'c*d*', k: 'c' }, { t: ' ', k: null }, { t: 'e', k: 'i' }, { t: ' 2 * 3', k: null }]); assert.deepEqual(blocks('<img src=x onerror=alert(1)>'), [{ k: 'p', t: '<img src=x onerror=alert(1)>' }]); assert.deepEqual(blocks('```bash\na\n# b\n```\n'), [{ k: 'code', t: 'a\n# b' }]); assert.deepEqual(blocks(null), [])
 })
 await t('the words are said for every kind of made-up data', () => {
-  for (const k of SAMPLES) { const v = pickShift(sample(k).shift); if (v.lead) { assert.ok(looks.shiftNumbers(v, Date.now()).every((x) => x.name && x.n != null)); assert.ok(v.workers.every((w) => looks.workerLook(w, false).word)) } else assert.equal(looks.noShift(v), 'No Night Shift is running.') }
+  for (const k of SAMPLES) { const v = pickShift(sample(k).data().shift); if (v.lead) { assert.ok(looks.shiftNumbers(v, Date.now()).every((x) => x.name && x.n != null)); assert.ok(v.workers.every((w) => looks.workerLook(w, false).word)) } else assert.equal(looks.noShift(v), 'No Night Shift is running.') }
   for (const s of ['waiting', 'empty', 'kept', 'some', 'aside', 'undone']) assert.ok(looks.nightWord(s), s); assert.equal(looks.meterLook({ p: 76, up: 1, stop: 80 }).near, true); assert.equal(looks.meterLook(null).note, 'not known yet')
 })
-server.close(); console.log('test-phone: ' + n + ' passed')
+server.close()
+// ---- the real data ----
+const top = realpathSync(mkdtempSync(join(tmpdir(), 'phonedata-'))), env = { ...process.env, HERDR_APP_HOME: top }, H = join(top, 'chatdeck-data', 'night-shift'), put = (f, x) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, typeof x === 'string' ? x : JSON.stringify(x)) }
+const repo = join(top, 'Bill'), git = (...a) => { const r = spawnSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: repo, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim() }
+mkdirSync(repo); git('init', '-q', '-b', 'main'); put(join(repo, 'a.txt'), 'a'); git('add', '-A'); git('commit', '-q', '-m', 'a'); const first = git('rev-parse', 'HEAD'); git('switch', '-q', '-c', 'night-shift/x'); put(join(repo, 'a.txt'), 'b'); git('commit', '-qam', 'b'); git('switch', '-q', 'main')
+let T = Date.parse('2026-12-27T08:00:00Z'); const iso = (x) => new Date(x).toISOString()
+/** A shift that ended `ago` hours before T (null: not ended). */
+function night(name, ago, more = {}) {
+  const home = join(H, 'bill-1'), dir = join(home, 'shifts', name), start0 = T - ((ago ?? 0) + 5) * 3600e3
+  put(join(dir, 'shift.json'), { repo, home, start0, end: start0 + 6 * 3600e3, workers: 2, commands: [], night: { name, branch: 'night-shift/x', main: 'main', start: first, tag: 't' }, ...more })
+  put(join(dir, 'events.jsonl'), [{ kind: 'checks', when: 'start', results: [] }, { kind: 'assign', id: 'T1', title: 'Round to cents' }, ...(ago == null ? [] : [{ kind: 'end', why: 'the time was up' }])].map((e, i) => JSON.stringify({ at: iso(i === 2 ? T - ago * 3600e3 : start0 + i), ...e })).join('\n') + '\n')
+  put(join(home, 'briefings', name + '-morning-briefing.md'), '# Briefing of ' + name); return dir
+}
+const tree = (d) => readdirSync(d, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const f = join(e.parentPath, e.name); return f + ' ' + statSync(f).mtimeMs + ' ' + readFileSync(f, 'base64') }).sort().join('\n')
+const fresh = () => phoneData(env, () => T)
+await t('the real data: nothing yet, a shift that runs, one that just ended, one that was refused', () => {
+  assert.deepEqual(fresh().data(), { now: null, shift: { phase: 'none' }, nights: [] }); assert.equal(looks.noShift(pickShift(fresh().data().shift)), 'No Night Shift is running.')
+  const dir = night('n1', null); put(join(H, 'running.json'), { pid: process.pid, project: 'Bill', dir }); let d = fresh().data(); assert.equal(d.shift.phase, 'work'); assert.equal(pickShift(d.shift).workers[0].title, 'Round to cents'); assert.deepEqual(d.nights, [], 'one that runs has no briefing yet')
+  put(join(H, 'running.json'), { pid: process.pid, project: 'Bill' }); assert.equal(fresh().data().shift.phase, 'starting'); rmSync(join(H, 'running.json')); rmSync(dir, { recursive: true })
+  night('n2', 2); d = fresh().data(); assert.equal(d.shift.phase, 'over'); assert.deepEqual(pickNights(d.nights).map((x) => [x.project, x.name, x.done, x.parked, x.state]), [['Bill', 'n2', 0, 0, 'waiting']])
+  put(join(H, 'outcome.json'), { state: 'refused', why: S, at: T - 1000 }); assert.deepEqual(pickShift(fresh().data().shift), { phase: 'refused' }); put(join(H, 'outcome.json'), { state: 'refused', why: S, at: T - 3 * 3600e3 }); assert.equal(fresh().data().shift.phase, 'over'); T += 24 * 3600e3; assert.equal(fresh().data().shift.phase, 'none')
+})
+await t('a briefing is opened only from the list, and the list is the newest twelve', () => {
+  for (let i = 10; i < 24; i++) night('m' + i, i); const p = fresh(), l = p.data().nights; assert.equal(l.length, 12); assert.equal(l[0].name, 'm10'); assert.equal(p.briefing(l[0].id).text, '# Briefing of m10'); assert.equal(new Set(l.map((x) => x.id)).size, 12); assert.ok(!JSON.stringify(l).includes(top))
+  for (const x of ['', 'm10', '../x', '0'.repeat(16), undefined]) assert.equal(p.briefing(x), null); assert.equal(fresh().briefing(l[3].id).text, '# Briefing of m13', 'also when it is the first thing asked')
+})
+await t('looking changes nothing, not even next to a shift that was cut off', () => {
+  const dir = night('cut', null), dead = spawnSync(process.execPath, ['-e', '']).pid; put(join(H, 'running.json'), { pid: dead, project: 'Bill', dir }); put(nowFile(env), { at: T, spaces: [], teams: [] })
+  const was = tree(top), p = fresh(), d = p.data(); assert.equal(d.shift.phase, 'cut'); assert.match(looks.noShift(pickShift(d.shift)), /cut off/); p.briefing(d.nights[0].id); assert.equal(tree(top), was)
+  writeFileSync(nowFile(env), '{"at": 1, "spa'); assert.equal(p.data().now.at, T, 'half a file: the last whole one'); assert.equal(fresh().data().now, null)
+})
+rmSync(top, { recursive: true, force: true })
+await t('Chatdeck counts what the sidebar shows, and no title gets into the file', async () => {
+  const ui = await stubUi(); ui.host.set({ shared: {}, appHome: () => '/a', home: () => '/a' }); const { countUp } = await ui.load('phonenow.js')
+  const c = (space, status, address) => ({ space, status, address, task: S, title: S }), o = { now: 7, spaces: [{ id: 's1', name: 'Bill' }, { id: 's2', name: 'Away' }, { id: 's3', name: 'Empty' }], live: [c('s1', 'working', 'a'), c('s1', 'blocked', 'b'), c('s1', 'strange', 'c'), c('s2', 'working', 'd')],
+    teams: [{ id: 't1', name: 'Team' }, { id: 't2', name: 'Nobody there' }, { id: 't3', name: 'System', system: true }, { id: 'selftest-1', name: 'x' }], members: [{ team: 't1', status: 'error' }, { team: 't1', status: 'done' }, { team: 't3', status: 'working' }, { team: 'selftest-1', status: 'working' }], hidden: { spaces: { s2: true }, convos: {}, teams: {} } }
+  const x = countUp(o); assert.deepEqual(x, { at: 7, spaces: [{ name: 'Bill', counts: { blocked: 1, working: 1, done: 0, idle: 1 } }, { name: 'Empty', counts: { blocked: 0, working: 0, done: 0, idle: 0 } }], teams: [{ name: 'Team', counts: { blocked: 1, working: 0, done: 1, idle: 0 } }] }); assert.ok(!JSON.stringify(x).includes(S))
+  o.live[3].status = 'blocked'; assert.deepEqual(countUp(o).spaces[1], { name: 'Away', counts: { blocked: 1, working: 0, done: 0, idle: 0 } })
+})
+console.log('test-phone: ' + n + ' passed')
