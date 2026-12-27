@@ -1,11 +1,14 @@
 // Where the phone page's data comes from (specs/phone-page.md): Chatdeck's own records. It only reads, and it picks nothing: what may be shown is
 // bin/phoneview.mjs.
 import { join, basename } from 'node:path'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { events, standing, outcomeFile, docOf, tally } from './nightstate.mjs'
+import { events, lines, standing, outcomeFile, docOf, tally } from './nightstate.mjs'
 import { dataHome, readJson } from './store.mjs'
 import { shiftNow, viewOf } from './nightview.mjs'
+import { readTranscript } from './transcript.mjs'
+import { isBetween } from './teammap.mjs'
+import { levelOf } from './phonerules.mjs'
 import { shiftFolders, reviewOf, toShow, SHOWN } from './nightmorning.mjs'
 
 const home = (env) => join(dataHome(env), 'phone')
@@ -17,6 +20,11 @@ export const runFile = (env = process.env) => join(home(env), 'run.json')
 export const padFile = (env = process.env) => join(home(env), 'pad.json')
 /** Written by lib/phonenow.js. */
 export const nowFile = (env = process.env) => join(home(env), 'now.json')
+/** What the phone may do: { level }, chosen in the window. */
+export const mayFile = (env = process.env) => join(home(env), 'may.json')
+/** Written by lib/phonenow.js while reading is allowed: { team: { member: the file with its conversation } }. It never leaves the computer. */
+export const talkFile = (env = process.env) => join(home(env), 'talk.json')
+const TURNS = '20', MESSAGES = 60
 const RECENT = 12 * 3600e3, ASK_GIT = 60000
 const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 16)
 
@@ -41,7 +49,22 @@ export function phoneData(env = process.env, clock = Date.now) {
     }
     list = out; places = at; listed = clock(); return list
   }
+  const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null)
+  /** Members of a team that is on the page now, or null. */
+  const inTeam = (id, ...who) => { const x = (readJson(nowFile(env)) || now)?.teams?.find((y) => y.id === id); return x && who.every((w) => x.members?.some((m) => m.name === w)) ? x : null }
   return {
+    may: () => levelOf(readJson(mayFile(env))?.level),
+    /** A member's conversation, as the chat in Chatdeck reads it and with the same cache. have: the size of the log the asker has seen. */
+    talk(id, who, have) {
+      const x = inTeam(id, who), file = x && own(own(readJson(talkFile(env)), id), who); if (!file) return null
+      return { talk: !existsSync(file) ? { size: 0, items: [] } : JSON.parse(readTranscript([file, '--turns', TURNS, '--cache', join(dataHome(env), 'cache'), ...(have ? ['--have', String(have)] : [])])), who: x.members.find((m) => m.name === who), names: x.members.map((m) => m.name) }
+    },
+    /** What two members wrote to each other. */
+    between(id, a, b, have) {
+      if (!inTeam(id, a, b)) return null
+      const file = join(dataHome(env), 'teams', id, 'log.jsonl'); let size = 0; try { size = statSync(file).size } catch {} if (have && have === size) return { same: true }
+      const all = lines(file).filter((e) => isBetween(e) && ((e.from === a && e.to === b) || (e.from === b && e.to === a))); return { size, earlier: all.length > MESSAGES, items: all.slice(-MESSAGES) }
+    },
     data() { now = readJson(nowFile(env)) || now; return { now, shift: shift(), nights: nights() } }, // half a file: the last whole one
     /** Only one that is in the list. */
     briefing(id) { nights(); const s = places.get(id); if (!s) return null; let text = null; try { text = readFileSync(docOf(s, 'briefing'), 'utf8') } catch {} return { id, text } },

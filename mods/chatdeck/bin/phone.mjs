@@ -4,9 +4,9 @@
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
-import { pickNow, pickShift, pickNights, pickBriefing } from './phoneview.mjs'
+import { pickNow, pickShift, pickNights, pickBriefing, pickTalk, pickBetween } from './phoneview.mjs'
 import { phoneLock, memoryStore } from './phonelock.mjs'
-import { RULES } from './phonerules.mjs'
+import { RULES, LEVELS } from './phonerules.mjs'
 import { sample, SAMPLES } from './phonesample.mjs'
 import { isMain } from './program.mjs'
 
@@ -17,6 +17,7 @@ const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')
 const keyOf = (req) => (new RegExp('(?:^|; )' + COOKIE + '=([0-9a-f]{64})(?:;|$)').exec(req.headers.cookie || '') || [])[1] || ''
+const plain = (x) => { try { return decodeURIComponent(x) } catch { return '' } }
 /** The small JSON a page sends, or null: too long, not JSON, or sent from another website. */
 async function sent(req) {
   if (!/^application\/json\b/.test(req.headers['content-type'] || '') || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) return null
@@ -24,7 +25,7 @@ async function sent(req) {
   try { const x = JSON.parse(b); return x && typeof x === 'object' ? x : null } catch { return null }
 }
 
-/** source: { data(): { made, now, shift, nights }, briefing(id) } (bin/phonedata.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
+/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have) } (bin/phonedata.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
  * owner: the Tailscale account that is let in. Tailscale says who asks, and takes away what a visitor claims about that. Without one, only this computer can come (sample). */
 export function phoneServer({ source, lock, hosts, owner = null }) {
   return http.createServer(async (req, res) => {
@@ -33,17 +34,23 @@ export function phoneServer({ source, lock, hosts, owner = null }) {
     try {
       if (!hosts().includes(req.headers.host)) return no(403, 'Not here.') // another website's name pointed at this computer
       if (owner && req.headers['tailscale-user-login'] !== owner) return no(403, 'This page is someone else\'s.')
-      const [path, more] = String(req.url).split('?'), key = keyOf(req)
+      const [path, more] = String(req.url).split('?'), key = keyOf(req), said = new URLSearchParams(more)
       if (req.method === 'POST' && (path === '/pin' || path === '/lock')) {
         const x = await sent(req); if (!x) return no(400, 'Not like that.')
         if (path === '/lock') { lock.leave(key); return json({ ok: true }, { 'set-cookie': cookie('', 0, owner) }) }
-        const { key: made, ...said } = lock.enter(x.pin); return json(said, made && { 'set-cookie': cookie(made, RULES.longest / 1000, owner) })
+        const { key: made, ...answer } = lock.enter(x.pin); return json(answer, made && { 'set-cookie': cookie(made, RULES.longest / 1000, owner) })
       }
       if (req.method !== 'GET') return no(405, 'This page only shows.')
       const file = Object.hasOwn(FILES, path) && FILES[path]
       if (file) return send(200, file[1], readFileSync(new URL(file[0], import.meta.url), 'utf8'))
-      if (!lock.inside(key, more === 'tapped')) return no(401, 'The PIN first.') // before anything is read, and the same for every other address
-      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
+      if (!lock.inside(key, said.has('tapped'))) return no(401, 'The PIN first.') // before anything is read, and the same for every other address
+      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, may: source.may(), now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
+      const [, what, ...names] = path.split('/').map(plain)
+      if (what === 'talk' || what === 'between') {
+        if (source.may() === LEVELS[0]) return no(403, 'Reading is off.') // before anything is read
+        const have = Number(said.get('have')) || 0, x = names.length === (what === 'talk' ? 2 : 3) && names.every(Boolean) ? source[what](...names, have) : null
+        const out = x && (what === 'talk' ? pickTalk(x.talk, x.who, x.names) : pickBetween(x)); return out ? json(out) : no(404, 'There is nothing here.')
+      }
       const id = (/^\/briefing\/([\w-]{1,80})$/.exec(path) || [])[1], n = id && source.briefing(id)
       return n ? json(pickBriefing(n)) : no(404, 'There is nothing here.')
     } catch { return no(500, 'Something went wrong.') } // never the reason: it could name a folder

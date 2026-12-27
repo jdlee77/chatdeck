@@ -5,6 +5,7 @@
 //   team check [--] <command...>   runs the command, passes its output and exit code through, and records command + exit + tail + the state of the tree
 //   task done                      attaches: git head, diffstat against where the task began, files outside the task's --context, the checks run since
 //   team verify <T>                re-runs the recorded checks where they ran, prints pass/fail per check and risk flags
+import { TOKEN } from './hide.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -33,7 +34,7 @@ export function redact(line) {
   return String(line)
     .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S*)/g, (m, sp, k) => sp + k + '=…')
     .replace(/(--?[\w-]*(?:token|secret|password|passwd|key|auth)[\w-]*)[= ]+(\S+)/gi, (m, k) => k + ' …')
-    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/g, '…')
+    .replace(TOKEN, '…')
 }
 const quote = (a) => (/^[\w@%+=:,./\\-]+$/.test(a) ? a : "'" + String(a).replace(/'/g, "'\\''") + "'")
 /** The command line a check was run as, for display and for the gate's rules: one string stays itself, several words are quoted. */

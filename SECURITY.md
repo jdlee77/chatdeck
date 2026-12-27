@@ -22,7 +22,7 @@ The programs above use the network too. Claude Code sends your conversations to 
 
 **Night Shift** runs agents while you're away. A guard refuses every command that isn't on its list, and they work in copies of the project, on branches of their own. It is a check on what they ask to do, not a sandbox: the project's own tests run with your account's rights. See `specs/night-shift.md`.
 
-The phone page is off until you switch it on. It then runs a read-only web server on 127.0.0.1, which Tailscale Serve shares with your own Tailscale account, behind a PIN. See `specs/phone-page.md`.
+The phone page is off until you switch it on. It then runs a read-only web server on 127.0.0.1, which Tailscale Serve shares with your own Tailscale account, behind a PIN. Team members' conversations are on it only if you choose Read in the Phone page window; code and command output are left out and common kinds of passwords and keys are hidden, not every kind. See `specs/phone-page.md`.
 
 ## Reporting a problem
 

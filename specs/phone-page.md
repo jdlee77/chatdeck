@@ -28,15 +28,27 @@ Night Shift and Morning Briefings, each opened and closed with a tap. A closed o
 
 It refreshes every 10 seconds while open and says how old the information is.
 
-**Never on it:** messages, replies, what an ordinary conversation asks you, code, commands, file names, folder paths, and **conversation titles**, because Claude
+**Never on it, unless you allow reading** (below): messages and replies of team members. **Never on it at all:** what is said or asked in an ordinary conversation, code, commands, file names, folder paths, and **conversation titles**, because Claude
 often makes those from what you typed. A conversation is only counted.
 
 **Two exceptions:** a team's open questions (above) and the briefings. A briefing is shown whole, so it can name files, branches and refused commands, and contain questions the team
 wrote for you.
 
+## Reading what agents say
+
+Off until you choose **Read** under **What the phone may do**, in the Phone page window. The phone can't change that. While it is off, the page's program refuses before it reads anything, and the list of where
+the conversations are isn't made.
+
+- Tap a member on the map or in the list for its conversation, the newest at the bottom. Tap a line for what those two wrote to each other. It looks for something new every 4 seconds while it is open.
+- **Shown:** what was written, and steps as plain words: "Edited a file", "Ran a command, 3 times".
+- **Left out:** blocks of code, what a step was about, and its output. Text outside a code block is shown as written, so it can name files and commands.
+- **Hidden:** what looks like a password or a key (`bin/hide.mjs`): known kinds of keys, what follows words like "password" or "token", and long runs of mixed letters and digits. It knows the common kinds, not every one.
+- Only members of a team that is on the page. Not your ordinary conversations, and not the workers of a Night Shift.
+- The newest 20 turns, or 60 messages between two. Nothing is kept on the phone, and Lock clears it.
+
 ## What it can't do
 
-There is no Start, Stop, Keep, Discard, answer or typing, apart from the PIN. The program behind it has no code for them, so a mistake in the page
+There is no Start, Stop, Keep, Discard, answer or typing, apart from the PIN. Reading a conversation only shows it. The program behind it has no code for them, so a mistake in the page
 can't cause one.
 
 ## Who can reach it
@@ -76,7 +88,8 @@ No part is written twice, and each does one job:
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
-| `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. |
+| `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. While reading is allowed, also which file has whose conversation; that list stays on the computer. |
+| `bin/hide.mjs` | Takes passwords and keys out of a text. `team check` hides the same keys with it. |
 | `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
@@ -87,7 +100,7 @@ No part is written twice, and each does one job:
 | `bin/phoneshare.mjs` | Tailscale: check, share, stop. Another way in could replace it alone. |
 | `lib/phone.js` | The window in Chatdeck. |
 
-- **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The words, sentences and colours for a shift are in one
+- **Reused:** the reader of conversations and its cache (`bin/transcript.mjs`), the messages inside a message (`bin/wrapped.mjs`, for the chat too), the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The words, sentences and colours for a shift are in one
   file, `bin/looks.mjs`, that the app and the page both read.
 - The current `state` and `view` jobs also tidy up after a shift that was cut off. The page must only read, so the reading is split from the tidying first.
 - Chatdeck writes the counts for **Now**, the team maps and the open questions to one small file. Conversation titles and messages never enter it.
@@ -113,12 +126,12 @@ The team map, the same way:
 
 ## Next: agreed 2026-12-27
 
-Until a phase is built, what this spec says above holds: the page shows no conversation text and can't do anything. Each phase is shown working before the next starts.
+Until phase 4 is built, what this spec says above holds: the page can't do anything. Each phase is shown working before the next starts.
 
 1. **A tidy main page.** Built; not yet seen on a real phone.
 2. **The universe,** full screen, with the rest of the page in a drawer. Drag to turn, pinch to zoom, two fingers to move, tap a team to fly to it. **Center** brings the view back. Names face you; a team that
    needs you glows red. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`. Built; seen with made-up teams, not yet on a real phone.
-3. **Read what agents say:** tap an agent for its conversation, or a line between two for the messages they sent each other.
+3. **Read what agents say.** Built, see above. Tried with a real conversation on Linux; not yet on a real phone.
 4. **Answer a team's questions,** the same way as on the computer, with a confirmation.
 
 The choices:

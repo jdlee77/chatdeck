@@ -8,7 +8,7 @@ export const onEllipse = (cx, cy, rx, ry, a) => [cx + rx * Math.cos(a), cy + ry 
 export const boxAt = ([x, y], hw, hh) => ({ x: x - hw, y: y - hh, w: hw * 2, h: hh * 2 })
 export const hits = (r, q, gap) => r.x < q.x + q.w + gap && q.x < r.x + r.w + gap && r.y < q.y + q.h + gap && q.y < r.y + r.h + gap
 /** The point at u (0 to 1) of a line; bend: the point a curved one leans to. */
-const along = (a, b, bend, u) => [0, 1].map((i) => (bend ? (1 - u) * (1 - u) * a[i] + 2 * (1 - u) * u * bend[i] + u * u * b[i] : a[i] + (b[i] - a[i]) * u))
+export const along = (a, b, bend, u) => [0, 1].map((i) => (bend ? (1 - u) * (1 - u) * a[i] + 2 * (1 - u) * u * bend[i] + u * u * b[i] : a[i] + (b[i] - a[i]) * u))
 /** Where a count goes on its line: the first spot from the middle outward that is clear of every box, else the one that covers least. k: how much bigger than its base size it is drawn. */
 export function clearSpot(a, b, bend, label, boxes, k = 1) {
   const w = Math.max(24, label.length * 6.8 + 16) * k, h = 22 * k, cover = (r, q) => Math.max(0, Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x)) * Math.max(0, Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y))
@@ -63,12 +63,13 @@ export function placeTeam(ms, W, H) {
   return { lead, workers, helpers, compact, half, L, pos, boxes: ms.map((m) => boxOf(m, pos.get(m.name) ?? [cx, cy])) }
 }
 const same = (x, a, b) => (x.a === a && x.b === b) || (x.a === b && x.b === a)
+/** Whether an entry of a team's log is a message between two members: not one with you, and not one to oneself (older logs have such entries). */
+export const isBetween = (e) => (e.kind === 'msg' || e.kind === 'reuse') && e.from !== 'you' && e.to !== 'you' && e.from !== e.to
 /** How many messages went between each two members, from the team's log: [{ a, b, n, direct, via, recent }]. recent: in the last 5 minutes. */
 export function countMessages(log, now = Date.now()) {
   const by = new Map()
   for (const e of log) {
-    if (e.kind !== 'msg' && e.kind !== 'reuse') continue
-    if (e.from === 'you' || e.to === 'you' || e.from === e.to) continue // a member messaging itself is no line and no count (older logs have such entries)
+    if (!isBetween(e)) continue
     const k = [e.from, e.to].sort().join('|'), x = by.get(k) || { a: e.from, b: e.to, n: 0, direct: 0, via: 0, recent: 0 }
     x.n++
     if (e.route?.choice === 'direct' && e.from !== 'lead' && e.to !== 'lead') x.direct++

@@ -35,5 +35,14 @@ export function sample(kind = 'work', now = Date.now()) {
     { id: 'n2', project: 'Recipe box', name: '2026-12-26', done: 2, parked: 0, state: 'kept', text: doc('Recipe box', '2026-12-26', now - 25 * H, done, null) },
     { id: 'n3', project: 'Recipe box', name: '2026-12-24', done: 0, parked: 1, state: 'empty', text: doc('Recipe box', '2026-12-24', now - 73 * H, [ask], null) }]
   const data = { made: true, now: { at: now, spaces, teams: counted(quiet ? [] : kind === 'many' ? [...teams(), ...more()] : teams()) }, shift, nights: quiet ? [] : nights }
-  return { data: () => data, briefing: (id) => data.nights.find((n) => n.id === id) }
+  // Conversations as bin/transcript.mjs gives them, with things in them that must not get to the phone.
+  const at = (m) => new Date(now - m * 60000).toISOString(), said = (k, m, text) => ({ k, ts: at(m), text }), did = (icon, what) => ({ k: 'tool', icon, verb: 'NEVER SHOWN', what, detail: 'NEVER SHOWN: ' + what, result: 'NEVER SHOWN' })
+  const items = (who) => [said('user', 30, who.role === 'lead' ? 'Make paying easier. The total should always be in sight.' : '<team-message from="lead" to="' + who.name + '">Please take **' + (who.title || 'the next step') + '**. Keep it small, and say when you are stuck.</team-message>'),
+    said('text', 29, 'I start by looking at how the page works now.'), did('read', 'src/pay.js'), did('read', 'src/card.js'), did('run', 'npm test'), said('text', 24, 'Found it. The total is worked out twice, and the second time it forgets the tip:\n\n```js\nconst secret = "NEVER SHOWN"\n```\n\nTwo things to do:\n\n- work it out **once**\n- show it above the button'), did('edit', 'src/pay.js'), did('run', 'npm test'),
+    said('user', 9, '<team-message from="api" to="' + who.name + '">The test shop uses password: NEVER-SHOWN-1. Try it with an expired card.</team-message>'), said('text', 4, who.status === 'blocked' ? 'I can\'t go on without a choice: should the total go above or below the button? I asked you.' : 'All tests pass. I look it over once more.')]
+  const find = (id, ...names) => { const x = data.now.teams.find((y) => y.id === id), l = names.map((n) => x?.members.find((m) => m.name === n)); return l.every(Boolean) && x ? { x, l } : null }
+  return { data: () => data, may: () => (kind === 'over' ? 'status' : 'read'),
+    talk(id, who, have) { const f = find(id, who); return f && { talk: have === 1 ? { same: true } : { size: 1, earlier: true, items: items(f.l[0]) }, who: f.l[0], names: f.x.members.map((m) => m.name) } },
+    between(id, a, b, have) { const f = find(id, a, b); return f && (have === 1 ? { same: true } : { size: 1, earlier: false, items: [{ from: a, t: at(12), text: 'Which amount do you want to show, with or without the tip?' }, { from: b, t: at(11), text: 'With the tip. The page never adds anything itself.' }, { from: a, t: at(8), text: 'Good, then I send one number. Use `total`.' }] }) },
+    briefing: (id) => data.nights.find((n) => n.id === id) }
 }

@@ -21,7 +21,8 @@ export const projectHome = (repo, env) => join(nightHome(env), basename(resolve(
 const settingsFile = (repo, env) => join(projectHome(repo, env), 'settings.json')
 export const settingsOf = (repo, env) => readJson(settingsFile(repo, env), {})
 export const saveSettings = (repo, set, env) => writeJson(settingsFile(repo, env), set)
-const lines = (f) => { let s = ''; try { s = readFileSync(f, 'utf8') } catch {} return s.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : [] } catch { return [] } }) }
+/** The entries of a file with one JSON per line; a broken or half line is left out. */
+export const lines = (f) => { let s = ''; try { s = readFileSync(f, 'utf8') } catch {} return s.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : [] } catch { return [] } }) }
 
 export const record = (dir, kind, more = {}) => { mkdirSync(dir, { recursive: true }); const e = { at: new Date().toISOString(), kind, ...more }; appendFileSync(join(dir, 'events.jsonl'), JSON.stringify(e) + '\n'); return e }
 export const events = (dir) => lines(join(dir, 'events.jsonl'))

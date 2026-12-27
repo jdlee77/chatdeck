@@ -10,7 +10,7 @@ import { readJson, writeJson } from './store.mjs'
 import { codeStamp } from './codestamp.mjs'
 
 // All it loads or shows: when one changes, it stops, and Chatdeck starts it again on the new code.
-export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonerules.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'codestamp.mjs', 'nightstate.mjs', 'store.mjs', 'program.mjs', 'limits.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', 'teammap.mjs', 'subtasks.mjs', '../phone/universe.js', '../phone/space.js', '../phone/drawer.js', '../phone/home.js', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
+export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonerules.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'codestamp.mjs', 'nightstate.mjs', 'store.mjs', 'program.mjs', 'limits.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', 'teammap.mjs', 'subtasks.mjs', 'wrapped.mjs', 'hide.mjs', 'transcript.mjs', 'unhandled.mjs', 'known.mjs', '../phone/universe.js', '../phone/space.js', '../phone/drawer.js', '../phone/home.js', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
 const BEAT = 5000, GONE = 45000
 /** Why a page can't go on, or null. told: when Chatdeck last wrote its counts. use: what Tailscale shares on its port. PURE. */
 export const stopFor = ({ lock, told, use, now }) => (lock.why === 'off' ? 'off' : now - told > GONE ? 'closed' : use?.public ? 'public' : null)

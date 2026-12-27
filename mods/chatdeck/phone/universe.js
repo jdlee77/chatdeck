@@ -1,7 +1,7 @@
 // The universe: every team at work as a cluster in one space that you turn, zoom and move with your fingers. Who goes where and what a line means is /teammap.mjs, the camera is /space.js; this draws and listens.
 // It draws only when something moved or changed. The drawer says the same in words, so a screen reader skips the picture.
 import { DARK, statusColor } from '/looks.mjs'
-import { LEAD, HELPER, placeUniverse, linksOf, rolesOf, toneColor, clearSpot, hits } from '/teammap.mjs'
+import { LEAD, HELPER, placeUniverse, linksOf, rolesOf, toneColor, clearSpot, along, hits } from '/teammap.mjs'
 import { project, fit, between, slide, closer } from '/space.js'
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', FLIGHT = 700, SIZE = { lead: 17, worker: 11, helper: 7 }
@@ -9,10 +9,10 @@ const STARS = Array.from({ length: 130 }, (_, i) => { const y = 1 - (2 * i + 1) 
 const rgba = (hex, a) => 'rgba(' + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',') + ',' + a + ')'
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** canvas: where it is drawn. onTeam(id): a team was tapped. onOwn(yes): the person moved the camera themselves, or it is back. */
-export function universe(canvas, { onTeam, onOwn }) {
+/** canvas: where it is drawn. onTeam(id): a team was tapped. onTalk(...names): in the team that is open, a member was tapped, or the line between two. onOwn(yes): the person moved the camera themselves, or it is back. */
+export function universe(canvas, { onTeam, onTalk, onOwn }) {
   const g = canvas.getContext('2d'), fingers = new Map()
-  let list = [], focus = null, cam = null, flight = null, spin = null, own = false, room = { top: 0, bottom: 0 }, asked = 0, down = null, seen = []
+  let list = [], focus = null, picked = [], links = [], cam = null, flight = null, spin = null, own = false, room = { top: 0, bottom: 0 }, asked = 0, down = null, seen = []
   const view = () => { const w = canvas.clientWidth, top = room.top, h = Math.max(120, canvas.clientHeight - top - room.bottom); return { w, h, x: w / 2, y: top + h / 2 } }
   const again = () => { asked ||= requestAnimationFrame(frame) }
   const mine = (yes) => { if (own !== yes) { own = yes; onOwn(yes) } }
@@ -46,6 +46,7 @@ export function universe(canvas, { onTeam, onOwn }) {
     if (n.m.status === 'blocked' || n.m.status === 'working') glow(p, r * 2.6, c, n.m.status === 'blocked' ? 0.6 : 0.3)
     const s = g.createRadialGradient(p.x - r * 0.35, p.y - r * 0.4, r * 0.1, p.x, p.y, r); s.addColorStop(0, '#ffffff'); s.addColorStop(0.3, c); s.addColorStop(1, rgba(c, 0.55))
     g.fillStyle = DARK.background; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill(); g.fillStyle = s; g.fill()
+    if (n.on) { g.strokeStyle = DARK.foreground; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r + 7, 0, 7); g.stroke() }
     if (n.kind !== 'worker') { g.strokeStyle = n.kind === 'lead' ? LEAD : HELPER; g.lineWidth = n.kind === 'lead' ? Math.max(1.5, r * 0.16) : 1; g.beginPath(); g.arc(p.x, p.y, r + Math.max(2, r * 0.25), 0, 7); g.stroke() }
   }
   /** Where a name goes: under its ball, else over or beside it, clear of everything that is there. A team that is open always gets all its names. */
@@ -58,7 +59,7 @@ export function universe(canvas, { onTeam, onOwn }) {
   function draw() {
     const W = canvas.clientWidth, H = canvas.clientHeight, k = Math.min(3, devicePixelRatio || 1); if (!W) return
     if (canvas.width !== Math.round(W * k) || canvas.height !== Math.round(H * k)) { canvas.width = Math.round(W * k); canvas.height = Math.round(H * k) }
-    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); seen = []
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); seen = []; links = []
     const v = view(), eye = { yaw: (cam?.yaw ?? 0) * 0.6, pitch: (cam?.pitch ?? 0.9) * 0.6, dist: 2.2, at: [0, 0, 0] }
     for (const s of STARS) { const p = project(s.p.map((x) => x * 100), { ...eye, dist: 220 }, { x: W / 2, y: H / 2 }); if (p) { g.fillStyle = rgba(DARK.foreground, s.big ? 0.5 : 0.22); g.beginPath(); g.arc(p.x, p.y, s.big ? 1.2 : 0.8, 0, 7); g.fill() } }
     if (!list.length || !cam) return
@@ -75,7 +76,7 @@ export function universe(canvas, { onTeam, onOwn }) {
         if (o.open && o.r > 90 && l.n > 0) ties.push({ l, a, b, bend })
       }
       g.setLineDash([])
-      o.nodes = t.members.flatMap((m) => { const q = at.get(m.name), kind = m === t.roles.lead ? 'lead' : t.roles.helpers.includes(m) ? 'helper' : 'worker'; return q ? [{ m, kind, p: q, r: Math.max(2.5, Math.min(30, SIZE[kind] * q.s)) }] : [] }).sort((a, b) => b.p.depth - a.p.depth)
+      o.nodes = t.members.flatMap((m) => { const q = at.get(m.name), kind = m === t.roles.lead ? 'lead' : t.roles.helpers.includes(m) ? 'helper' : 'worker'; return q ? [{ m, kind, p: q, on: o.open && picked.includes(m.name), r: Math.max(2.5, Math.min(30, SIZE[kind] * q.s)) }] : [] }).sort((a, b) => b.p.depth - a.p.depth)
       o.nodes.forEach(ball); g.globalAlpha = 1
     }
     seen = teams
@@ -93,6 +94,7 @@ export function universe(canvas, { onTeam, onOwn }) {
     for (const o of [...teams].reverse()) if (o.open || (!focus && o.r > 110)) for (const n of [...o.nodes].sort((a, b) => (b.m.status === 'blocked') - (a.m.status === 'blocked') || a.p.depth - b.p.depth)) if (here(n.p)) name(n, boxes, o.open && o.r > 90)
     for (const { l, a, b, bend } of ties) {
       const s = clearSpot([a.x, a.y], [b.x, b.y], bend, String(l.n), boxes, 0.85); boxes.push(s)
+      links.push({ t: teams.find((o) => o.open).t, who: [l.a, l.b], spots: [[s.x + s.w / 2, s.y + s.h / 2], ...[0.3, 0.4, 0.5, 0.6, 0.7].map((u) => along([a.x, a.y], [b.x, b.y], bend, u))] })
       g.fillStyle = DARK.background; g.strokeStyle = DARK.border; g.lineWidth = 1; g.beginPath(); g.roundRect(s.x, s.y, s.w, s.h, s.h / 2); g.fill(); g.stroke()
       g.font = '600 11px ' + FONT; g.fillStyle = l.toneOfLabel ? toneColor(DARK, l.toneOfLabel) : DARK.muted; g.fillText(String(l.n), s.x + (s.w - g.measureText(String(l.n)).width) / 2, s.y + s.h / 2 + 4)
     }
@@ -111,21 +113,24 @@ export function universe(canvas, { onTeam, onOwn }) {
   })
   const up = (e, tap) => {
     const f = fingers.get(e.pointerId); fingers.delete(e.pointerId); if (!f || !cam) return
-    if (tap && down) { const t = at(e.clientX, e.clientY); if (t && t.id !== focus) onTeam(t.id) } else if (f.last && !fingers.size && !calm() && e.timeStamp - f.last.at < 60) { spin = f.last; again() }
+    if (tap && down) { const { t, who } = at(e.clientX, e.clientY); if (t && t.id !== focus) onTeam(t.id); else if (who && t.talks) onTalk(...who) } else if (f.last && !fingers.size && !calm() && e.timeStamp - f.last.at < 60) { spin = f.last; again() }
     down = null
   }
   canvas.addEventListener('pointerup', (e) => up(e, true)); canvas.addEventListener('pointercancel', (e) => up(e, false))
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!cam) return; flight = null; mine(true); zoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); again() }, { passive: false }) // on a computer
-  /** The team at a place on the screen: the one with the nearest ball under the finger, else the one whose cluster it is in. */
+  /** What is at a place on the screen: { t: the team, who: the member, or the two whose line it is }. A ball first, then a line of the team that is open, then the cluster it is in. */
   function at(x, y) {
-    const balls = seen.flatMap((o) => o.nodes.map((n) => ({ t: o.t, far: Math.hypot(n.p.x - x, n.p.y - y), r: n.r }))).filter((b) => b.far < Math.max(24, b.r + 8)).sort((a, b) => a.far - b.far)
-    return balls[0]?.t ?? seen.filter((o) => Math.hypot(o.p.x - x, o.p.y - y) < o.r + 12).sort((a, b) => a.p.depth - b.p.depth)[0]?.t
+    const near = (l, reach) => l.filter((b) => b.far < reach(b)).sort((a, b) => a.far - b.far)[0]
+    const ball = near(seen.flatMap((o) => o.nodes.map((n) => ({ t: o.t, who: [n.m.name], far: Math.hypot(n.p.x - x, n.p.y - y), r: n.r }))), (b) => Math.max(24, b.r + 8)); if (ball) return ball
+    const link = near(links.map((l) => ({ ...l, far: Math.min(...l.spots.map((p) => Math.hypot(p[0] - x, p[1] - y))) })), () => 20); if (link) return link
+    return { t: seen.filter((o) => Math.hypot(o.p.x - x, o.p.y - y) < o.r + 12).sort((a, b) => a.p.depth - b.p.depth)[0]?.t }
   }
   addEventListener('resize', () => { if (list.length) aim(true); else again() })
 
   return {
-    /** teams: from /home.js clusters(). open: the id of the one that is open, or null. */
-    show(teams, open) {
+    /** teams: from /home.js clusters(). open: the id of the one that is open, or null. who: the members whose conversation is open. */
+    show(teams, open, who = []) {
+      picked = who
       const places = placeUniverse(teams.map((t) => t.members)), was = list.map((t) => t.id + t.members.map((m) => m.name)).join(), went = open !== focus
       list = teams.map((t, i) => { const roles = rolesOf(t.members); return { ...t, place: places[i], roles, lines: linksOf(t.members, roles, t.ties) } }); focus = open
       const other = list.map((t) => t.id + t.members.map((m) => m.name)).join() !== was
@@ -135,6 +140,6 @@ export function universe(canvas, { onTeam, onOwn }) {
     /** How much of the screen is covered at the top and by the drawer. */
     room(top, bottom) { if (top === room.top && bottom === room.bottom) return; room = { top, bottom }; if (!own && cam) aim(); else again() },
     /** Nothing of what was shown stays. */
-    clear() { list = []; seen = []; focus = null; cam = null; flight = null; spin = null; fingers.clear(); mine(false); canvas.width = canvas.width },
+    clear() { list = []; seen = []; links = []; picked = []; focus = null; cam = null; flight = null; spin = null; fingers.clear(); mine(false); canvas.width = canvas.width },
   }
 }

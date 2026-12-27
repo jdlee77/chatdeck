@@ -8,7 +8,7 @@ function together(groups, none) {
 }
 /** What a team wants from you, or null. */
 export const wants = (x) => (x.questions.length ? some(x.questions.length, 'question') + ' for you' : x.counts.blocked ? countWord(x.counts.blocked, 'blocked') : null)
-export const teamLink = (x) => (x.members.length ? 'team-' + encodeURIComponent(x.id) : null)
+export const teamLink = (x) => (x.members.length ? 'team/' + encodeURIComponent(x.id) : null)
 /** What needs you, most pressing first: [{ name, what, go }]. go: the address a tap leads to, or null. */
 export function needs(d) {
   const { teams, spaces } = d.now, wait = d.nights.filter((n) => n.state === 'waiting'), trouble = ['cut', 'refused'].includes(d.shift?.phase)
@@ -27,9 +27,9 @@ export function glance(d, now) {
     shift: v?.lead ? shiftLine(v) ?? left(v.end - now) + ' left, ' + v.done + ' done, ' + v.parked + ' parked' : SHIFT[v?.phase] ?? 'not running',
     nights: wait ? wait + ' to review' : d.nights.length ? 'latest: ' + d.nights[0].name : 'none yet' }
 }
-/** The teams in the universe, a running Night Shift as one of them: [{ id, name, members, ties, needs, line }]. id: the address a tap leads to; line: how it is doing, under its name. */
+/** The teams in the universe, a running Night Shift as one of them: [{ id, name, members, ties, talks, needs, line }]. talks: its members' conversations can be opened. id: the address a tap leads to; line: how it is doing, under its name. */
 export function clusters(d) {
-  const v = d.shift, all = d.now.teams.filter(teamLink).map((x) => ({ id: teamLink(x), name: x.name, members: x.members, ties: x.ties, needs: Boolean(wants(x)), line: wants(x) ?? together([x], '') }))
+  const v = d.shift, all = d.now.teams.filter(teamLink).map((x) => ({ id: teamLink(x), name: x.name, members: x.members, ties: x.ties, talks: true, needs: Boolean(wants(x)), line: wants(x) ?? together([x], '') }))
   if (v?.lead && v.phase !== 'over') all.push({ id: 'shift', name: 'Night Shift', ties: [], needs: false, line: glance(d, Date.now()).shift, members: [{ name: 'lead', role: 'lead', status: v.lead.busy ? 'working' : 'idle' }, ...v.workers.map((w) => ({ name: w.name, role: 'worker', parent: 'lead', status: workerLook(w).status }))] })
   return all.map((x) => ({ ...x, members: x.members.map((m) => ({ ...m, address: m.name })) }))
 }

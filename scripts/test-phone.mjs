@@ -5,12 +5,13 @@ import http from 'node:http'
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, statSync, rmSync, mkdirSync, realpathSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pickNow, pickShift, pickNights, pickBriefing, shownTitle } from '../mods/chatdeck/bin/phoneview.mjs'
+import { pickNow, pickShift, pickNights, pickBriefing, shownTitle, pickTalk, pickBetween } from '../mods/chatdeck/bin/phoneview.mjs'
 import { phoneServer, listen } from '../mods/chatdeck/bin/phone.mjs'
 import { phoneLock, memoryStore, fileStore, badPin } from '../mods/chatdeck/bin/phonelock.mjs'
 import { RULES } from '../mods/chatdeck/bin/phonerules.mjs'
 import { sample, SAMPLES } from '../mods/chatdeck/bin/phonesample.mjs'
 import { spawnSync } from 'node:child_process'
+import { hide, HIDDEN } from '../mods/chatdeck/bin/hide.mjs'
 import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { stubUi } from './lib-stubui.mjs'
 import { createHash } from 'node:crypto'
@@ -39,7 +40,7 @@ const space = await import('../mods/chatdeck/phone/space.js')
 const shown = (d) => ({ now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) })
 await t('what needs you comes first, and leads to where it is', () => {
   const need = (kind) => home.needs(shown(sample(kind).data()))
-  assert.deepEqual(need('work'), [{ name: 'Checkout redesign', what: '2 questions for you', go: 'team-checkout' }, { name: 'Bill splitter', what: '1 conversation needs you', go: null }, { name: 'Bill splitter', what: 'Morning Briefing to review', go: 'briefing-n1' }])
+  assert.deepEqual(need('work'), [{ name: 'Checkout redesign', what: '2 questions for you', go: 'team/checkout' }, { name: 'Bill splitter', what: '1 conversation needs you', go: null }, { name: 'Bill splitter', what: 'Morning Briefing to review', go: 'briefing-n1' }])
   assert.deepEqual(need('quiet'), []); const d = shown(sample('work').data()); d.now.teams = []; d.now.spaces[0].counts.blocked = 2; d.nights[1].state = 'waiting'; d.shift = { phase: 'cut' }
   assert.deepEqual(home.needs(d).map((x) => [x.what, x.go]), [['2 conversations need you', null], [looks.noShift({ phase: 'cut' }), null], ['2 to review', 'open-nights']])
 })
@@ -73,7 +74,7 @@ await t('it asks again after 15 minutes without a tap and after 12 hours, and a 
   assert.ok(['12345', '1234567', 'abcdef', '111111', '123456', '987654', 123456, null].every(badPin)); assert.equal(badPin(PIN), null)
 })
 // ---- the server ----
-let port, reads = 0, data = all; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ source: { data: () => { reads++; if (data instanceof Error) throw data; return data }, briefing: (id) => { reads++; return data.nights.slice(0, 12).find((x) => x.id === id) } }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
+let port, reads = 0, data = all, level = 'status'; const talks = { may: () => level, talk: (id, who, have) => { reads++; return id === 't' && who === 'api' ? { talk: have === 7 ? { same: true } : { size: 7, cwd: S, title: S, items: [{ k: 'text', text: 'Hello' }] }, who: { name: 'api', role: 'worker' }, names: ['api'] } : null }, between: (id, a, b) => { reads++; return id === 't' && a === 'lead' && b === 'a/b' ? { size: 3, items: [{ from: 'lead', text: 'Hi', route: { why: S } }] } : null } }; const lock = phoneLock(memoryStore()); lock.choose(PIN); let jar = 'chatdeck-phone=' + lock.enter(PIN).key; const server = phoneServer({ source: { ...talks, data: () => { reads++; if (data instanceof Error) throw data; return data }, briefing: (id) => { reads++; return data.nights.slice(0, 12).find((x) => x.id === id) } }, lock, hosts: () => ['127.0.0.1:' + port] }); port = await listen(server, 0)
 const ask = (path, { method = 'GET', host = '127.0.0.1:' + port, body, as = jar, head = {} } = {}) => new Promise((ok, bad) => { const r = http.request({ host: '127.0.0.1', port, path, method, headers: { host, cookie: as, ...(body ? { 'content-type': 'application/json' } : {}), ...head } }, (res) => { let b = ''; res.on('data', (c) => { b += c }); res.on('end', () => ok({ code: res.statusCode, head: res.headers, body: b })) }); r.on('error', bad); r.end(body) })
 await t('the server gives the page and the picked data, to this computer only', async () => {
   assert.equal(server.address().address, '127.0.0.1')
@@ -87,6 +88,12 @@ await t('without the PIN there is only an empty page', async () => {
   r = await pin(PIN); assert.deepEqual(JSON.parse(r.body), { ok: true }); const c = r.head['set-cookie'][0]; assert.match(c, /; HttpOnly; SameSite=Strict/); const as = c.split(';')[0]; assert.equal((await ask('/data', { as })).code, 200)
   await ask('/lock', { method: 'POST', as, body: '{}' }); assert.equal((await ask('/data', { as })).code, 401)
   const tries = lock.about().wrong; for (const more of [{ head: { origin: 'https://evil.example' } }, { head: { 'content-type': 'text/plain' } }, { body: 'x'.repeat(500) }, { body: '7' }, { host: 'evil.example' }]) assert.ok((await pin('000001', more)).code >= 400); assert.equal(lock.about().wrong, tries, 'another website can\'t use up the tries')
+})
+await t('a conversation is read only with the PIN and only when the computer allows it', async () => {
+  let was = reads; for (const f of ['/talk/t/api', '/between/t/lead/a%2Fb']) { assert.equal((await ask(f, { as: '' })).code, 401); assert.equal((await ask(f)).code, 403); assert.equal((await ask(f, { method: 'POST', body: '{}' })).code, 405) } assert.equal(reads, was, 'nothing is read while it is off'); assert.equal(JSON.parse((await ask('/data')).body).may, 'status')
+  level = 'read'; const r = await ask('/talk/t/api?have=1&tapped'); assert.equal(r.code, 200); assert.deepEqual(JSON.parse(r.body), { mark: 7, earlier: false, items: [{ from: 'api', at: null, text: 'Hello' }] }); assert.deepEqual(JSON.parse((await ask('/talk/t/api?have=7')).body), { same: true })
+  assert.deepEqual(JSON.parse((await ask('/between/t/lead/a%2Fb')).body), { mark: 3, earlier: false, items: [{ from: 'lead', at: null, text: 'Hi' }] })
+  was = reads; for (const f of ['/talk', '/talk/t', '/talk/t/', '/talk/t/api/x', '/between/t/lead', '/talk/%E0/api']) assert.equal((await ask(f)).code, 404, f); assert.equal(reads, was); for (const f of ['/talk/t/__proto__', '/talk/..%2f..%2fx/api']) assert.equal((await ask(f)).code, 404, f); level = 'status'
 })
 await t('anything else is refused, and an error says nothing', async () => {
   for (const f of ['/briefing/n13', '/briefing/..%2f..%2fshift.json', '/briefing/', '/../bin/phone.mjs', '/phone.mjs', '/constructor', '/__proto__', '/index.html', '/%00']) assert.equal((await ask(f)).code, 404, f)
@@ -121,7 +128,21 @@ await t('the camera: a finger holds what it touches, and a flight ends where it 
   const to = { yaw: 6.5, pitch: 0.4, dist: 300, at: [0, 0, 0] }, end = space.between(cam, to, 1); near(Math.sin(end.yaw), Math.sin(6.5)); near(end.dist, 300); assert.equal(space.between(cam, to, 0).dist.toFixed(6), '900.000000'); assert.equal(space.project([0, 0, 0], { yaw: 0, pitch: 0, dist: 10, at: [0, 0, 0] }, view), null)
 })
 await t('a team in the universe says what it wants, and a shift that ended is not there', () => {
-  const at = (kind) => home.clusters(shown(sample(kind).data())).map((x) => [x.id, x.needs, x.line]); assert.deepEqual(at('work').slice(0, 2), [['team-checkout', true, '2 questions for you'], ['team-big', false, '4 working, 3 done']]); assert.equal(at('work')[2][0], 'shift'); assert.equal(at('over').length, 2); assert.deepEqual(at('quiet'), [])
+  const at = (kind) => home.clusters(shown(sample(kind).data())).map((x) => [x.id, x.needs, x.line]); assert.deepEqual(at('work').slice(0, 2), [['team/checkout', true, '2 questions for you'], ['team/big', false, '4 working, 3 done']]); assert.equal(at('work')[2][0], 'shift'); assert.equal(at('over').length, 2); assert.deepEqual(at('quiet'), [])
+})
+await t('of a conversation only what was written gets out: no code, no commands, no output, no passwords', () => {
+  const F = '```', tool = (icon) => ({ k: 'tool', icon, verb: S, what: S, detail: S, result: S, name: S }), u = (text) => ({ k: 'user', ts: '2026-12-27T10:00:00Z', text }), a = (text) => ({ k: 'text', text, id: S }), who = { name: 'api', role: 'worker' }
+  const items = [u('Do it <system-reminder>' + S + '</system-reminder>now'), u('<hc from="t2d lead"><team-message from="lead" to="api" request="' + S + '">Take the total</team-message></hc>\n\nReply with ' + S), tool('read'), tool('read'), tool('run'), tool(S), { k: 'compact', summary: S }, { k: 'system', text: S }, { k: 'checkpoint', id: S },
+    a('Look:\n' + F + 'js\n' + S + '\n' + F + '\nand\n  ~~~\n' + S + '\n' + F + '\n' + S + '\n  ~~~\ndone'), a('Cut off\n' + F + '\n' + S), a('Four\n' + F + '`md\n' + F + '\n' + S + '\n' + F + '\n' + F + '`\nend'), a('Nothing after\n' + F), a('password: ' + S + ' and key="' + S + '" token = ' + S), a(F + '\n' + S + '\n' + F)]
+  const out = pickTalk({ size: 9, earlier: true, cwd: S, title: S, session: S, items }, who, ['lead', 'api']), raw = JSON.stringify(out).replace(/key=\\"SECRET\\"/, ''); assert.ok(!raw.includes(S), raw)
+  assert.deepEqual(out.items.map((x) => x.step ? x.step + ' ' + x.n : x.from), ['Instructions', 'lead', 'Read or looked something up 2', 'Ran a command 1', 'Used a tool 1', 'Summed up what came before, to make room 1', 'api', 'api', 'api', 'api', 'api', 'api']); assert.equal(out.items[0].text, 'Do it now'); assert.match(out.items[6].text, /^Look:\n.*not shown.*\nand\n.*not shown.*\ndone$/); assert.match(out.items[8].text, /end$/); assert.equal(out.mark, 9)
+  assert.equal(pickTalk({ size: 1, items: [u('Hi')] }, { name: 'lead', role: 'lead' }).items[0].from, 'You'); for (const x of [null, {}, { error: S }, { items: S }]) assert.equal(pickTalk(x, who), null); assert.deepEqual(pickTalk({ same: true, cwd: S }, who), { same: true })
+  assert.deepEqual(pickBetween({ size: 2, items: [{ from: 'a', text: 'My password is hunter2', task: S }, { from: 'b' }] }), { mark: 2, earlier: false, items: [{ from: 'a', at: null, text: 'My password is ' + HIDDEN }] })
+})
+await t('what looks like a password or a key is hidden, and ordinary words stay', () => {
+  const x = 'q7Zk2Lm9'; for (const s of ['password: ' + x, '**Password**: ' + x, 'the password is ' + x + '.', 'DB_PASSWORD=' + x, '"api_key": "' + x + '"', "secret => '" + x + "'", 'password `' + x + '`', 'postgres://bob:' + x + '@host/db', 'Authorization: Bearer ' + x + x, 'ghp_' + x.repeat(3), 'github_pat_' + x.repeat(4), 'sk-ant-' + x.repeat(3), 'AKIA' + 'ABCDEFGH12345678', '-----BEGIN RSA PRIVATE KEY-----\n' + x + '\n-----END RSA PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\n' + x, 'key ' + x.repeat(5), '0123456789abcdef0123456789abcdef']) { const y = hide(s); assert.ok(y.includes(HIDDEN) && !y.includes(x) && !/ABCDEFGH1|0123456789/.test(y), s + ' → ' + y) }
+  assert.equal(hide('PIN 481516, or the PIN is 481516'), 'PIN ' + HIDDEN + ', or the PIN is ' + HIDDEN)
+  for (const s of ['The password is wrong', 'The password reset page works', 'tokens: 3400', 'The token expired', 'the pin is short', 'commit ' + 'a1'.repeat(20), 'T12 waits for T9', 'a-really-long-file-name-with-many-words-in-it.js', 'See https://example.com/a/b?c=d']) assert.equal(hide(s), s)
 })
 await t('messages are counted per pair, without you and without talking to oneself', () => {
   const e = (from, to, more) => ({ kind: 'msg', from, to, t: new Date(0).toISOString(), ...more }); const [a, b, ...none] = countMessages([e('lead', 'x'), e('x', 'lead', { t: new Date(9e5).toISOString() }), e('you', 'x'), e('x', 'x'), { ...e('x', 'y'), kind: 'note' }, e('x', 'y', { route: { choice: 'direct' } })], 1e6)
@@ -193,7 +214,7 @@ await t('the page starts again when any file it loads has changed', () => {
   assert.deepEqual([...seen].filter((f) => !FILES.includes(f)), []); for (const f of FILES) assert.ok(statSync(new URL(f, at)).isFile())
 })
 await t('only the owner\'s account gets in, before the PIN and with it', async () => {
-  const lock = phoneLock(memoryStore()); lock.choose('481516'); let asked = 0; const srv = phoneServer({ source: { data: () => { asked++; return sample('work').data() }, briefing: () => null }, lock, hosts: () => ['pc'], owner: 'me@example.invalid' }), port = await listen(srv, 0)
+  const lock = phoneLock(memoryStore()); lock.choose('481516'); let asked = 0; const srv = phoneServer({ source: { ...talks, data: () => { asked++; return sample('work').data() }, briefing: () => null }, lock, hosts: () => ['pc'], owner: 'me@example.invalid' }), port = await listen(srv, 0)
   const go = (who, path, body, cookie) => new Promise((ok) => { const q = http.request({ port, host: '127.0.0.1', path, method: body ? 'POST' : 'GET', headers: { host: 'pc', ...(who && { 'tailscale-user-login': who }), ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, (r) => { r.resume(); ok(r) }); q.end(body && JSON.stringify(body)) })
   for (const who of [null, 'other@example.invalid', 'me@example.invalid, other@example.invalid']) for (const [p, b] of [['/'], ['/data'], ['/pin', { pin: '481516' }]]) assert.equal((await go(who, p, b)).statusCode, 403)
   assert.equal(lock.about().wrong, 0); const r = await go('me@example.invalid', '/pin', { pin: '481516' }), set = r.headers['set-cookie'][0]; assert.match(set, /HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/); const c = set.split(';')[0]
@@ -206,6 +227,7 @@ await t('the window\'s helper: a PIN that is covered on the way, on, changed and
   const give = (word, pin) => { const { pad } = desk('pad', null, e); return desk(word, covered(pin, pad), e) }
   assert.equal(desk('look', null, e).on, false); assert.equal(desk('on', '481516', e).ok, false, 'not without its one-time digits'); assert.match(give('on', '111111').why, /easy/); assert.equal(give('on', '48151').ok, false); assert.equal(desk('look', null, e).on, false)
   assert.equal(give('on', '481516').ok, true); const l = desk('look', null, e); assert.equal(l.on, true); assert.equal(l.url, 'https://pc.t.ts.net/'); assert.equal(l.code.length, 25); assert.ok(!JSON.stringify(l).includes('example.invalid'))
+  assert.equal(l.may, 'status'); assert.equal(desk('may', 'control', e).ok, false); assert.equal(desk('may', 'read', e).ok, true); assert.equal(desk('look', null, e).may, 'read')
   const real = () => phoneLock(fileStore(join(home, 'chatdeck-data', 'phone', 'lock.json'))); assert.equal(real().enter('481516').ok, true); const { pad } = desk('pad', null, e); assert.equal(desk('pin', covered('604218', pad), e).ok, true); assert.equal(desk('pin', covered('604218', pad), e).ok, false, 'used once'); assert.equal(real().enter('481516').ok, false); assert.equal(real().enter('604218').ok, true)
   assert.equal(desk('off', null, e).ok, true); assert.equal(desk('look', null, e).on, false); assert.equal(real().enter('604218').why, 'off'); state = 'Stopped'; say(); assert.match(give('on', '481516').why, /Tailscale/)
   for (const f of ['lock.json', 'share.json']) assert.equal(statSync(join(home, 'chatdeck-data', 'phone', f)).mode & 0o77, 0); rmSync(home, { recursive: true, force: true })
@@ -237,7 +259,15 @@ await t('a real team gets to the page: names, states, titles and counts, and not
   const m = (address, name, status, more) => ({ address, name, status, state: 'live', parent: '@1', labels: { team: 't1', 'chatdeck.name': name, role: 'worker', life: 'worker', 'chatdeck.task': S, ...more } })
   ui.host.set({ home: () => root, appHome: () => root, shared: { 'chatdeck.phoneOn': true }, setShared() {}, spaces: () => [], readTextFile: async (p) => readFileSync(p, 'utf8'), terminals: () => [{ ...m('@1', 'lead', 'idle', { role: 'lead' }), parent: null }, m('@2', 'api', 'working'), m('@3', 'web', 'error'), { ...m('@4', 'aid', 'done', { role: 'helper', life: 'short' }), parent: '@2' }, { ...m('@5', 'over', 'idle'), state: 'ended' }] })
   put(at('teams/t1/questions.json'), [{ id: 'Q1', status: 'open', from: 'lead', q: 'Cents or euros?', style: 'card', why: 'Both work.', details: S, options: ['Cents', 'Euros'], notes: ['Exact'], default: 'Cents' }, { id: 'Q2', status: 'answered', q: S }, { id: 'Q3', status: 'open', from: 'gone', q: 'Which?', multi: true, options: ['A', 'B', 'C'], default: 'A + C' }])
-  await tellPhone(); const raw = readFileSync(at('phone/now.json'), 'utf8'); assert.ok(!raw.includes(S), raw); assert.ok(!/@\d/.test(raw))
+  const real = phoneData({ ...process.env, HERDR_APP_HOME: root }), there = (f) => { try { return JSON.parse(readFileSync(at(f), 'utf8')) } catch { return null } }; assert.equal(real.may(), 'status'); put(at('phone/may.json'), { level: 'everything' }); assert.equal(real.may(), 'status')
+  const say = (type, content) => JSON.stringify({ type, timestamp: new Date().toISOString(), uuid: 'u' + content, message: { content: type === 'user' ? content : [{ type: 'text', text: content }] } }) + '\n', log = join(root, 'api.jsonl'); put(log, say('user', 'Begin') + say('assistant', 'On it')); put(at('sessions/@2.json'), { transcript_path: log })
+  await tellPhone(); assert.equal(there('phone/talk.json'), null, 'no list of conversations while reading is off'); put(at('phone/may.json'), { level: 'read' }); await tellPhone(); assert.deepEqual(there('phone/talk.json').t1.api, log); assert.equal(real.may(), 'read')
+  const got = real.talk('t1', 'api'); assert.deepEqual(pickTalk(got.talk, got.who, got.names).items.map((y) => [y.from, y.text]), [['Instructions', 'Begin'], ['api', 'On it']]); assert.equal(real.talk('t1', 'api', got.talk.size).talk.same, true)
+  put(log, readFileSync(log, 'utf8') + say('assistant', 'Done')); assert.equal(real.talk('t1', 'api', got.talk.size).talk.items.length, 3); for (const q of [['t1', 'over'], ['t1', 'nobody'], ['t2', 'api'], ['__proto__', 'api'], ['t1', 'constructor']]) assert.equal(real.talk(...q), null, q.join())
+  put(at('phone/talk.json'), { t1: { api: join(root, 'not-yet.jsonl') } }); assert.deepEqual(pickTalk(real.talk('t1', 'api').talk, { name: 'api' }), { mark: 0, earlier: false, items: [] })
+  const both = real.between('t1', 'lead', 'api'); assert.deepEqual(both.items.map((y) => y.from), ['lead', 'api']); assert.deepEqual(real.between('t1', 'api', 'lead', both.size), { same: true }); assert.equal(real.between('t1', 'you', 'api'), null); assert.equal(real.between('../t1', 'lead', 'api'), null)
+  put(at('phone/may.json'), { level: 'status' }); await tellPhone(); assert.equal(there('phone/talk.json'), null)
+  const raw = readFileSync(at('phone/now.json'), 'utf8'); assert.ok(!raw.includes(S), raw); assert.ok(!/@\d/.test(raw))
   const [x] = pickNow(phoneData({ ...process.env, HERDR_APP_HOME: root }).data().now).teams; assert.deepEqual([x.id, x.name, x.counts], ['t1', 'Shop', { blocked: 2, working: 1, done: 1, idle: 0 }]); assert.deepEqual(x.ties, [{ a: 'lead', b: 'api', n: 2, direct: 0, via: 0, recent: 2 }])
   assert.deepEqual(x.members.map((y) => [y.name, y.role, y.parent, y.status, y.title]), [['lead', 'lead', null, 'blocked', null], ['api', 'worker', 'lead', 'working', 'Round to whole cents'], ['web', 'worker', 'lead', 'blocked', 'A message from you'], ['aid', 'helper', 'api', 'done', 'Part of: Round to whole cents']])
   assert.deepEqual(x.questions.map((q) => [q.id, q.from, q.q, q.why, q.many, q.more, q.options.map((o) => [o.name, o.note, o.best])]), [['Q1', 'lead', 'Cents or euros?', 'Both work.', false, true, [['Cents', 'Exact', true], ['Euros', null, false]]], ['Q3', 'gone', 'Which?', null, true, false, [['A', null, true], ['B', null, false], ['C', null, true]]]])

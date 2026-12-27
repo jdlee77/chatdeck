@@ -2,12 +2,13 @@
 // how many messages went between two members, the titles of their tasks and what the team asks the person. A conversation's title or a message never gets into the file. It counts what the sidebar shows, so something hidden stays out until it needs the person.
 import { spaces, home } from "herdr";
 import * as fs from "fs/promises";
-import { S, setS, BIN, DATA, runNode, readJson, convos, hiddenNow, listTeams, openQuestions, liveMembers, teamLog } from "./common.js";
+import { S, setS, BIN, DATA, runNode, readJson, convos, hiddenNow, listTeams, openQuestions, liveMembers, teamLog, transcriptPath } from "./common.js";
 import { visibility } from "./hiding.js";
 import { STATUSES } from "../bin/looks.mjs";
 import { countMessages } from "../bin/teammap.mjs";
 import { asShaped } from "../bin/qshape.mjs";
 import { shownTitle } from "../bin/phoneview.mjs";
+import { LEVELS, levelOf } from "../bin/phonerules.mjs";
 
 const known = (st) => (STATUSES.includes(st) ? st : st === "error" ? "blocked" : "idle");
 const tally = (list) => { const c = Object.fromEntries(STATUSES.map((s) => [s, 0])); for (const x of list) c[known(x.status)]++; return c; };
@@ -31,6 +32,13 @@ export function countUp({ spaces, live, teams, members, hidden, now }) {
   return { at: now, spaces: spaces.filter((s) => vis.space(s.id)).map((s) => ({ name: s.name, counts: tally(live.filter((c) => c.space === s.id && vis.convo(c))) })),
     teams: own.map((tm) => [tm, waiting(tm, members.filter((m) => m.team === tm.id))]).filter(([tm, ms]) => ms.length && vis.team(tm)).map(([tm, ms]) => ({ id: tm.id, name: tm.name, counts: tally(ms), ...mapOf(tm, ms, now) })) };
 }
+/** While reading is allowed at the computer: where the conversations are of the members that are on the page. Else that list isn't there. */
+async function tellTalks(at, seen, members) {
+  const file = at + "talk.json"; if (levelOf((await readJson(at + "may.json"))?.level) === LEVELS[0]) { if (await readJson(file)) await fs.unlink(file); return; }
+  const out = {};
+  for (const x of seen.teams) { const own = out[x.id] = {}; for (const m of members) if (m.team === x.id) { const path = await transcriptPath(m.address); if (path) own[m.name] = path; } }
+  await fs.writeFile(file, JSON.stringify(out));
+}
 let tried = 0;
 /** While the page is on: writes the counts for bin/phonedata.mjs, and starts the page's program when it isn't running. That one stops by itself
  *  when the counts stop coming, so it never outlives Chatdeck. now: don't wait before trying again. */
@@ -44,7 +52,8 @@ export async function tellPhone(now = false) {
     tm.questions = await openQuestions(tm.id); tm.asks = tm.questions.length;
     tm.log = await teamLog(tm.id); tm.board = await readJson(DATA() + "/teams/" + tm.id + "/board.json");
   }
-  await fs.writeFile(at + "now.json", JSON.stringify(countUp({ spaces: spaces().map((s) => ({ id: s.id, name: s.name })), live: convos(), teams, members, hidden: away, now: Date.now() })));
+  const seen = countUp({ spaces: spaces().map((s) => ({ id: s.id, name: s.name })), live: convos(), teams, members, hidden: away, now: Date.now() });
+  await fs.writeFile(at + "now.json", JSON.stringify(seen)); await tellTalks(at, seen, members);
   const run = await readJson(at + "run.json"); if (run?.pid && Date.now() - run.beat < 20000) return;
   if (!now && Date.now() - tried < 60000) return;
   tried = Date.now(); await runNode("chatdeck-phone", [BIN() + "/phonerun.mjs"], home());

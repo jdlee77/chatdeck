@@ -393,6 +393,8 @@ Below it, tap **Now**, **Teams**, **Night Shift** or **Morning Briefings** to op
 
 Tap a team on the map, or under **Teams**, to fly to it: the lead in the middle, the workers and helpers around it. The colour says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. In the drawer you can read what each one works on. **All** returns to every team.
 
+**Read what they say:** tap a member on the map or in the list for its conversation, or a line for the messages between those two. This is off at first. On the computer, open **Phone page** and choose **Read** under **What the phone may do**. Code, commands and their output are left out, and what looks like a password or key is hidden. That catches the common kinds, not every one, so don't rely on it for a secret. It doesn't work for the workers of a Night Shift.
+
 When a team waits for you, the page says so and shows its questions with the choices. You answer them on the computer.
 
 ### Good to know
@@ -401,7 +403,7 @@ When a team waits for you, the page says so and shows its questions with the cho
 - The page asks for the PIN again after 15 minutes without a tap, and after 12 hours in any case. **Lock** does it right away.
 - After 5 wrong PINs it locks for 15 minutes. After 15 in a day it switches itself off; choose a new PIN on the computer to switch it on again.
 - **Change PIN** and **Switch off** are in the same window. Both sign every phone out. If you lose your phone, do one of them, and remove the phone at Tailscale.
-- It never shows your messages, code or the titles of conversations. It does show the titles of tasks. A Morning Briefing and a team's questions are shown as written, so they can name files and commands.
+- It never shows your ordinary conversations, only how many there are. What team members say is shown only when you allow reading. The titles of tasks are always shown. A Morning Briefing and a team's questions are shown as written, so they can name files and commands.
 
 ## Updating
 

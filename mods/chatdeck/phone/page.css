@@ -73,6 +73,16 @@ button:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outl
 .map [data-size="low"]:not(.held) #page { visibility: hidden; }
 .map #page > :first-child, .map #page > section:first-child h2 { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .map #drawer { transition: none; } }
+.talk-row { display: flex; align-items: center; width: 100%; padding: 0 14px 0 0; text-align: left; }
+.talk-row + .talk-row { border-top: 1px solid var(--border); }
+.talk-row .part { flex: 1; min-width: 0; border: 0; }
+.talk { display: flex; flex-direction: column; gap: 12px; }
+.talk .brief > :last-child { margin-bottom: 0; }
+.talk .other { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; }
+.talk .brief h1, .talk .brief h2, .talk .brief h3 { font-size: 16px; margin: 6px 0; }
+.step { color: var(--dim); font-size: 14px; }
+.step + .step { margin-top: -8px; }
+.first { padding-bottom: 12px; }
 .stopped { margin: 10px 0 0; padding: 10px 14px; border: 1px solid var(--blocked); border-radius: 10px; color: var(--blocked); }
 .choices { margin: 4px 0; padding-left: 20px; }
 .choices li { margin: 4px 0; }
