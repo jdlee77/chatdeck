@@ -2,6 +2,7 @@
 // bin/profiles.mjs. It is reached from the start form, which keeps what was typed there.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
+import { fieldBox } from "./common.js";
 import { btn } from "./nighttips.js";
 import { ask } from "./night.js";
 import { duration, minutesOf, percentOf, profileLine, profileTrouble, freeName, FIRST_PROFILES } from "../bin/profiles.mjs";
@@ -40,7 +41,7 @@ export function drawProfiles(v, t, body, foot, text) {
 
 function drawOne(v, t, body, foot) {
   const label = (x, el, note) => v_flex().flex_none().gap(5).child(div().text_size(12).text_color(t.dim).child(x)).child(el).when(Boolean(note), (e) => e.child(div().text_size(12).line_height(1.4).text_color(t.dim).child(note)));
-  const box = (el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
+  const box = (el, w) => fieldBox(t, el, w);
   const chip = (n) => div().id("np-w" + n).flex_none().h(27).px(11).rounded_full().border(1).border_color(v.edit.workers === n ? t.accent : t.border).bg(v.edit.workers === n ? t.raised : "#00000000").text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click((_e, cx) => { v.edit.workers = n; cx.notify(); }).child(String(n));
   body.child(label("Name", box(Input.new(v.pf.name), 280)));
   body.child(label("Workers", h_flex().gap(6).children([1, 2, 3, 4].map(chip)), "More workers get more done and use more of your Claude allowance."));

@@ -2,7 +2,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay, exec, run, spaces, agents, checking, terminals, hc } from "herdr";
-import { S, send, kv, btn, effortName, fmtTokens, BIN, CLAUDE, mono, span } from "./common.js";
+import { S, send, kv, btn, effortName, fmtTokens, BIN, CLAUDE, mono, span, runNode } from "./common.js";
 import { loadStatus } from "./status.js";
 
 const LEVELS = ["low", "medium", "high", "xhigh", "max"];
@@ -45,7 +45,7 @@ export class Pop extends View {
     if (!a) return;
     const helper = ("model-" + a).replace(/[^a-z0-9_-]/gi, "-").slice(0, 32);
     // A switch still waiting on a busy agent holds the helper's name: end it first, so the latest choice wins.
-    hc(["kill", helper]).catch(() => {}).then(() => hc(["run", "--bg", "--name", helper, "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", BIN() + "/setmodel.mjs", a, alias]))
+    hc(["kill", helper]).catch(() => {}).then(() => runNode(helper, [BIN() + "/setmodel.mjs", a, alias]))
       .then((r) => { if (r.code !== 0) { this.done = "Couldn't switch: " + String(r.stderr || r.stdout).trim().split("\n")[0].slice(0, 120); cx.notify(); } })
       .catch(() => {});
     this.done = "Switching to " + name + ". If the agent is busy it switches when the turn ends.";

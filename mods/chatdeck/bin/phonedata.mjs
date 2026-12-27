@@ -9,6 +9,11 @@ import { shiftFolders, reviewOf, toShow, SHOWN } from './nightmorning.mjs'
 
 const home = (env) => join(dataHome(env), 'phone')
 export const lockFile = (env = process.env) => join(home(env), 'lock.json')
+/** Whose page it is and where: { name, owner, port }. */
+export const shareFile = (env = process.env) => join(home(env), 'share.json')
+/** The page while it runs, written every few seconds: { pid, up, said, beat }, or why it stopped: { why, said, beat }. */
+export const runFile = (env = process.env) => join(home(env), 'run.json')
+export const padFile = (env = process.env) => join(home(env), 'pad.json')
 /** Written by lib/phonenow.js. */
 export const nowFile = (env = process.env) => join(home(env), 'now.json')
 const RECENT = 12 * 3600e3, ASK_GIT = 60000

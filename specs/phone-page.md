@@ -1,7 +1,7 @@
 # Phone page (spec)
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
-Agreed 2026-12-27, with the four choices at the end as written. Built so far: phases 1 to 3.
+Agreed 2026-12-27, with the four choices at the end as written. Built so far: phases 1 to 4, except the test on Windows and a real phone.
 
 ## What it shows
 
@@ -44,14 +44,16 @@ Four checks, each working by itself:
 
 ## Switching it on
 
-- It is **off** until you switch it on, in a new window: Settings > Phone page. Setup and Night Shift don't mention it, so quick start stays short.
+- It is **off** until you switch it on, in a new window: **Phone page** in the sidebar, or in the command
+  palette. (Not in Settings: those are Herdr's own, and a mod can't add to them.) Setup and Night Shift don't mention it, so quick start stays short.
 - The window checks that Tailscale is installed and signed in, asks for a PIN, and shows the address and a QR code. Install Tailscale on the phone with
   the same account, scan, and add the page to the home screen.
 - If your Tailscale network doesn't have HTTPS yet, you switch that on yourself at Tailscale. **This puts the computer's Tailscale name in a public
   list of certificates.** The page stays unreachable for others, but rename the computer first if its name says something private.
 - The window also shows when the page was last opened and how many wrong PINs there were.
 - The page works while the computer is awake and Chatdeck is open. Closing Chatdeck takes it away: sharing runs as a program of its own that ends
-  with it (Serve without `--bg`), so nothing stays shared behind your back.
+  with it (Serve without `--bg`), so nothing stays shared behind your back. When Chatdeck is closed or crashes, that takes up to a minute.
+- Only the page's own program answers, and it ends when Chatdeck's counts stop coming. A small keeper ends the sharing if that program is killed.
 
 ## How it is built
 
@@ -65,6 +67,9 @@ No part is written twice, and each does one job:
 | `phone/` | The page in the browser. Only draws, and always as text. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data. Reads only. |
+| `bin/phonerun.mjs` | Runs that server with the real data while Chatdeck is open. |
+| `bin/phonedesk.mjs` | What the window asks for: look, on, new PIN, off. |
+| `bin/qr.mjs` | The code to scan. |
 | `bin/phoneshare.mjs` | Tailscale: check, share, stop. Another way in could replace it alone. |
 | `lib/phone.js` | The window in Chatdeck. |
 
@@ -89,7 +94,10 @@ Each is shown working before the next starts.
 Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right
 account; the lockout holds after a restart; no request changes a file outside the page's own.
 
-To find out in phase 4, on Windows: that sharing really ends when Chatdeck is closed or crashes. If it doesn't, the page doesn't ship like this.
+Tried on Linux with real Tailscale and a private test network (which has no certificates, so with HTTP in the place of HTTPS): the owner's phone gets
+in with the PIN; a guest is refused, also when it claims to be the owner; sharing ends within a second after Switch off or when the page's program is killed, and
+within a minute after Chatdeck freezes or crashes. **Still to find out on Windows:** the same endings, and HTTPS. If sharing doesn't end there, the
+page doesn't ship like this.
 
 ## Not in this version
 

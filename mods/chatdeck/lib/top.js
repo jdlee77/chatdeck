@@ -9,6 +9,7 @@ import { openSetup, offerSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
 import { openNight, openNightView, pollNight } from "./night.js";
 import { tellPhone } from "./phonenow.js";
+import { openPhone } from "./phone.js";
 import { pollReset } from "./nightlists.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
 import { awPoll, awTick, awTitle } from "./aw.js";
@@ -76,6 +77,7 @@ function watch(view, cx) {
       else if (c === "reset-lists") openNight({ cards: true });
       else if (c === "night-view") openNightView();
       else if (c === "skills") openSkills();
+      else if (c === "phone") openPhone();
       else if (c === "coord") openCoord();
       else if (c === "hub") openHub();
       else if (c === "dashboard") openDash();

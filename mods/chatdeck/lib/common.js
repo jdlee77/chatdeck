@@ -484,6 +484,10 @@ export function sendMessage(addr, text, opts = {}) {
     }
   })();
 }
+/** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
+export const runNode = (name, args, cwd) => hc(["run", "--bg", "--name", name, ...(cwd ? ["--cwd", cwd] : []), "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", ...args]);
+/** The frame around a text field. */
+export const fieldBox = (t, el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
 export const keysTo = (addr, ...k) => hc(["keys", addr, ...k]);
 export const interrupt = (addr) => hc(["interrupt", addr]);
 // Claude Code's live activity line while it works, e.g. "✽ Wandering… (4m 10s · ↓ 25.4k tokens · deep in thought)":

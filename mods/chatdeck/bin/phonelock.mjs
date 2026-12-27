@@ -39,6 +39,7 @@ export function phoneLock(store, clock = Date.now) {
       store.save(next) // counted before it is checked, so stopping the program halfway never gives a free try
       const right = typeof pin === 'string' && pin.length === RULES.digits && timingSafeEqual(hash(pin, x.salt), Buffer.from(x.hash, 'hex'))
       if (!right) return { ok: false, ...(closed(next, now) || { why: 'wrong', left: Math.min(RULES.inRow - row, RULES.perDay - wrong.length) }) }
+      const y = get(); if (!y || y.salt !== x.salt || Boolean(y.off) !== Boolean(next.off)) return { ok: false, why: 'off' } // changed at the computer meanwhile
       store.save({ ...x, wrong: wrong.slice(0, -1), row: 0, until: 0, last: now })
       for (const k of signed.keys()) if (!this.inside(k)) signed.delete(k)
       const key = randomBytes(32).toString('hex'); signed.set(key, { pin: x.salt, since: now, tapped: now }); return { ok: true, key }

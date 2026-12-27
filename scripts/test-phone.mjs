@@ -12,6 +12,11 @@ import { sample, SAMPLES } from '../mods/chatdeck/bin/phonesample.mjs'
 import { spawnSync } from 'node:child_process'
 import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { stubUi } from './lib-stubui.mjs'
+import { createHash } from 'node:crypto'
+import { readStatus, portUse, freePort, addressOf, hostsOf } from '../mods/chatdeck/bin/phoneshare.mjs'
+import { stopFor, FILES } from '../mods/chatdeck/bin/phonerun.mjs'
+import { desk } from '../mods/chatdeck/bin/phonedesk.mjs'
+import { qr } from '../mods/chatdeck/bin/qr.mjs'
 import * as looks from '../mods/chatdeck/bin/looks.mjs'
 import { blocks, pieces } from '../mods/chatdeck/phone/brief.js'
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
@@ -115,8 +120,60 @@ await t('looking changes nothing, not even next to a shift that was cut off', ()
   writeFileSync(nowFile(env), '{"at": 1, "spa'); assert.equal(p.data().now.at, T, 'half a file: the last whole one'); assert.equal(fresh().data().now, null)
 })
 rmSync(top, { recursive: true, force: true })
+const ui = await stubUi(); ui.host.set({ shared: {}, appHome: () => '/a', home: () => '/a' }); const { tailscaleRow, pageRow, covered } = await ui.load('phone.js')
+// ---- Tailscale ----
+await t('what Tailscale says about itself, and that only a person\'s computer with HTTPS will do', () => {
+  const j = { BackendState: 'Running', Self: { DNSName: 'My-PC.tail1.ts.net.', UserID: 7 }, User: { 7: { LoginName: 'me@example.invalid' }, 8: { LoginName: 'other@example.invalid' } }, CertDomains: ['my-pc.tail1.ts.net'] }, st = (x) => readStatus({ json: x }).state
+  assert.deepEqual(readStatus({ json: j }), { state: 'ready', name: 'my-pc.tail1.ts.net', owner: 'me@example.invalid' })
+  assert.equal(readStatus({ missing: true, json: null }).state, 'missing'); assert.equal(st(null), 'stopped'); assert.equal(st({ BackendState: 'Stopped' }), 'stopped'); assert.equal(st({ BackendState: 'NeedsLogin' }), 'login')
+  assert.equal(st({ ...j, Self: { ...j.Self, Tags: ['tag:x'] } }), 'tagged'); assert.equal(st({ ...j, User: {} }), 'tagged'); assert.equal(st({ ...j, CertDomains: null }), 'https')
+})
+await t('it takes a place nobody uses, and never one that is public', () => {
+  const mine = { TCP: { 443: { HTTPS: true } } }, inFront = { Foreground: { a: { TCP: { 443: { HTTPS: true } } } } }, open = { TCP: {}, AllowFunnel: { 'my-pc.tail1.ts.net:443': true } }
+  assert.equal(freePort({}), 443); assert.equal(freePort(mine), 8443); assert.equal(freePort(inFront), 8443); assert.equal(freePort(open), 8443); assert.equal(freePort({ TCP: { 443: {}, 8443: {}, 10000: {} } }), null); assert.equal(freePort(null), null, 'no answer is not a free place')
+  assert.deepEqual(portUse({ Foreground: { a: { AllowFunnel: { 'x:443': true } } } }, 443), { busy: false, public: true }); assert.equal(addressOf('a.ts.net', 443), 'https://a.ts.net/'); assert.equal(addressOf('a.ts.net', 8443), 'https://a.ts.net:8443/'); assert.deepEqual(hostsOf('a.ts.net', 8443), ['a.ts.net:8443'])
+  assert.ok(!/['"]funnel['"]|--bg/.test(readFileSync(new URL('../mods/chatdeck/bin/phoneshare.mjs', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')))
+})
+await t('the page stops when it is off, public, or Chatdeck is gone', () => {
+  const ok = { lock: { why: null }, told: 1000, use: { busy: true, public: false }, now: 5000 }; assert.equal(stopFor(ok), null); assert.equal(stopFor({ ...ok, lock: { why: 'wait' } }), null, 'locked is not off'); assert.equal(stopFor({ ...ok, lock: { why: 'off' } }), 'off')
+  assert.equal(stopFor({ ...ok, use: { busy: true, public: true } }), 'public'); assert.equal(stopFor({ ...ok, now: 60000 }), 'closed'); assert.equal(stopFor({ ...ok, use: null }), null)
+})
+await t('the page starts again when any file it loads has changed', () => {
+  const at = new URL('../mods/chatdeck/bin/', import.meta.url), seen = new Set(), go = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(new URL(f, at), 'utf8').matchAll(/from '\.\/([\w.]+)'/g)) go(m[1]) }; go('phonerun.mjs')
+  assert.deepEqual([...seen].filter((f) => !FILES.includes(f)), []); for (const f of FILES) assert.ok(statSync(new URL(f, at)).isFile())
+})
+await t('only the owner\'s account gets in, before the PIN and with it', async () => {
+  const lock = phoneLock(memoryStore()); lock.choose('481516'); let asked = 0; const srv = phoneServer({ source: { data: () => { asked++; return sample('work').data() }, briefing: () => null }, lock, hosts: () => ['pc'], owner: 'me@example.invalid' }), port = await listen(srv, 0)
+  const go = (who, path, body, cookie) => new Promise((ok) => { const q = http.request({ port, host: '127.0.0.1', path, method: body ? 'POST' : 'GET', headers: { host: 'pc', ...(who && { 'tailscale-user-login': who }), ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, (r) => { r.resume(); ok(r) }); q.end(body && JSON.stringify(body)) })
+  for (const who of [null, 'other@example.invalid', 'me@example.invalid, other@example.invalid']) for (const [p, b] of [['/'], ['/data'], ['/pin', { pin: '481516' }]]) assert.equal((await go(who, p, b)).statusCode, 403)
+  assert.equal(lock.about().wrong, 0); const r = await go('me@example.invalid', '/pin', { pin: '481516' }), set = r.headers['set-cookie'][0]; assert.match(set, /HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/); const c = set.split(';')[0]
+  assert.equal((await go('other@example.invalid', '/data', null, c)).statusCode, 403); assert.equal(asked, 0); assert.equal((await go('me@example.invalid', '/data', null, c)).statusCode, 200); srv.close()
+})
+// ---- the window ----
+await t('the window\'s helper: a PIN that is covered on the way, on, changed and off', () => {
+  const home = mkdtempSync(join(tmpdir(), 'phonedesk-')), e = { ...process.env, HERDR_APP_HOME: home }, fake = join(home, 'ts.mjs'); let state = 'Running'
+  const say = () => writeFileSync(fake, '#!' + process.execPath + '\nconsole.log(JSON.stringify(process.argv[2] === "status" ? ' + JSON.stringify({ BackendState: state, Self: { DNSName: 'pc.t.ts.net.', UserID: 1 }, User: { 1: { LoginName: 'me@example.invalid' } }, CertDomains: ['pc.t.ts.net'] }) + ' : {}))', { mode: 0o755 }); say(); e.CHATDECK_TAILSCALE = fake
+  const give = (word, pin) => { const { pad } = desk('pad', null, e); return desk(word, covered(pin, pad), e) }
+  assert.equal(desk('look', null, e).on, false); assert.equal(desk('on', '481516', e).ok, false, 'not without its one-time digits'); assert.match(give('on', '111111').why, /easy/); assert.equal(give('on', '48151').ok, false); assert.equal(desk('look', null, e).on, false)
+  assert.equal(give('on', '481516').ok, true); const l = desk('look', null, e); assert.equal(l.on, true); assert.equal(l.url, 'https://pc.t.ts.net/'); assert.equal(l.code.length, 25); assert.ok(!JSON.stringify(l).includes('example.invalid'))
+  const real = () => phoneLock(fileStore(join(home, 'chatdeck-data', 'phone', 'lock.json'))); assert.equal(real().enter('481516').ok, true); const { pad } = desk('pad', null, e); assert.equal(desk('pin', covered('604218', pad), e).ok, true); assert.equal(desk('pin', covered('604218', pad), e).ok, false, 'used once'); assert.equal(real().enter('481516').ok, false); assert.equal(real().enter('604218').ok, true)
+  assert.equal(desk('off', null, e).ok, true); assert.equal(desk('look', null, e).on, false); assert.equal(real().enter('604218').why, 'off'); state = 'Stopped'; say(); assert.match(give('on', '481516').why, /Tailscale/)
+  for (const f of ['lock.json', 'share.json']) assert.equal(statSync(join(home, 'chatdeck-data', 'phone', f)).mode & 0o77, 0); rmSync(home, { recursive: true, force: true })
+})
+await t('switching off while a PIN is being checked wins', () => {
+  const m = memoryStore(); let n = 0; const lock = phoneLock({ load: () => { const x = m.load(); return ++n === 2 && x ? { ...x, off: true } : x }, save: m.save }); lock.choose('481516'); n = 0; assert.equal(lock.enter('481516').ok, false)
+})
+await t('the code: its size, its three corners, and what is too long', () => {
+  for (const [n, size] of [[17, 21], [32, 25], [53, 29], [78, 33], [106, 37]]) { const q = qr('x'.repeat(n)); assert.equal(q.length, size); for (const [r, c] of [[0, 0], [0, size - 7], [size - 7, 0]]) assert.deepEqual([q[r + 3][c + 3], q[r][c], q[r + 1][c + 1]], [true, true, false]) } assert.equal(qr('x'.repeat(107)), null)
+  assert.equal(createHash('sha256').update(JSON.stringify(qr('https://pc.tail1234.ts.net/').map((r) => r.map(Number).join('')))).digest('hex').slice(0, 16), 'c714137f80e36907', 'as read by a separate scanner program')
+})
+await t('the window says what is wrong and what to do', async () => {
+  for (const s of ['missing', 'login', 'stopped', 'tagged', 'https', 'unknown']) { const r = tailscaleRow(s); assert.ok(!r.ok && r.note) } assert.equal(tailscaleRow('ready').ok, true)
+  const at = (run, state = 'ready') => pageRow({ run, tailscale: { state } }, 100000); assert.equal(at({ pid: 1, up: true, beat: 99000 }).ok, true); assert.ok(!at({ pid: 1, up: true, beat: 1 }).ok, 'an old sign of life is none'); assert.ok(!at({ pid: 1, up: true, beat: 99000 }, 'stopped').ok); assert.match(at({ why: 'public', beat: 1 }).note, /Funnel/); assert.match(at(null).note, /Starting/)
+  assert.deepEqual(at({ pid: 1, up: false, beat: 99000, said: 'To enable, visit:\n https://login.tailscale.com/f/serve?node=abc\n' }).link, ['Open Tailscale', 'https://login.tailscale.com/f/serve?node=abc'])
+})
 await t('Chatdeck counts what the sidebar shows, and no title gets into the file', async () => {
-  const ui = await stubUi(); ui.host.set({ shared: {}, appHome: () => '/a', home: () => '/a' }); const { countUp } = await ui.load('phonenow.js')
+  const { countUp } = await ui.load('phonenow.js')
   const c = (space, status, address) => ({ space, status, address, task: S, title: S }), o = { now: 7, spaces: [{ id: 's1', name: 'Bill' }, { id: 's2', name: 'Away' }, { id: 's3', name: 'Empty' }], live: [c('s1', 'working', 'a'), c('s1', 'blocked', 'b'), c('s1', 'strange', 'c'), c('s2', 'working', 'd')],
     teams: [{ id: 't1', name: 'Team' }, { id: 't2', name: 'Nobody there' }, { id: 't3', name: 'System', system: true }, { id: 'selftest-1', name: 'x' }], members: [{ team: 't1', status: 'error' }, { team: 't1', status: 'done' }, { team: 't3', status: 'working' }, { team: 'selftest-1', status: 'working' }], hidden: { spaces: { s2: true }, convos: {}, teams: {} } }
   const x = countUp(o); assert.deepEqual(x, { at: 7, spaces: [{ name: 'Bill', counts: { blocked: 1, working: 1, done: 0, idle: 1 } }, { name: 'Empty', counts: { blocked: 0, working: 0, done: 0, idle: 0 } }], teams: [{ name: 'Team', counts: { blocked: 1, working: 0, done: 1, idle: 0 } }] }); assert.ok(!JSON.stringify(x).includes(S))

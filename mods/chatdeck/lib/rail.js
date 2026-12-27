@@ -10,6 +10,7 @@ import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
 import { openReport } from "./report.js";
+import { openPhone } from "./phone.js";
 import { openNight, openNightView } from "./night.js";
 
 const ROW = 44;
@@ -344,6 +345,10 @@ export class Rail extends View {
           .child("Don't check for updates"))));
 
     // Herdr's own settings, always at the bottom of the sidebar.
+    // A row at the bottom: icon, name, and a word at the right when there is one.
+    const footRow = (id, icon, label, go, tip, word) => h_flex().id(id).h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+      .when(Boolean(tip), (e) => e.tooltip(tip)).on_click(go).child(svg(ICON(icon)).size(15).flex_none().text_color(t.muted))
+      .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(label)).when(Boolean(word), (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(word)));
     const settingsRow = v_flex().flex_none().px(4).pb(6)
       .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
       .when(Boolean(S("setupLeft", false)), (e) => e.child(h_flex().id("setup-row").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
@@ -362,23 +367,11 @@ export class Rail extends View {
         })
         .child(div().flex_none().w(15).text_size(13).text_color(t.muted).child("↻"))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(this.updChecking ? "Checking…" : this.updCheckMsg || "Check for updates")))
-      .when(this.dev === true, (e) => e.child(h_flex().id("developer").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
-        .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
-      .child(h_flex().id("report-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .tooltip("What Claude used by week and project, and what came of it.")
-        .on_click(() => openReport())
-        .child(svg(ICON("report")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Reports")))
-      .child(h_flex().id("skills-row").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => openSkills())
-        .child(svg(ICON("skills")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Skills")))
-      .child(h_flex().id("settings").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => run("app.settings"))
-        .child(svg(ICON("settings")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Settings")));
+      .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
+      .child(footRow("report-row", "report", "Reports", () => openReport(), "What Claude used by week and project, and what came of it."))
+      .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
+      .child(footRow("phone-row", "phone", "Phone page", () => openPhone(), "See from your phone what is going on here. It only shows.", S("phoneOn", false) ? "On" : null))
+      .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 
     // The Dashboard (placement 0.2, specs/dashboard.md): first row, same height and padding as Coordination. Its badge is what the
     // amber "Next" row was: the count of things that need you; clicking the badge goes to the next one, the rest of the row opens the page.

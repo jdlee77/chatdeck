@@ -1,7 +1,7 @@
 // Chatdeck: a chat-first Herdr layout. One mod, several parts, chosen by props.part:
 //   rail (spaces and their agents), top (title bar), chat, status, coord (Coordination),
 //   search and pop (overlays), tools (the tools bar), toolpop (a tool's card), hub (the tools page),
-//   dash (the Dashboard), cleanup (the Clean up dialog), copy (the Copy menu), setup (the quick start), awake (keeping the computer awake for Night Shift), night (the Night Shift window), nightview (Night View), skills (the Skills window) and report (the Reports page). Data comes from Claude Code's session logs, the status line
+//   dash (the Dashboard), cleanup (the Clean up dialog), copy (the Copy menu), setup (the quick start), awake (keeping the computer awake for Night Shift), night (the Night Shift window), nightview (Night View), skills (the Skills window), phone (the Phone page window) and report (the Reports page). Data comes from Claude Code's session logs, the status line
 //   bridge (bin/statusline.mjs), Frugal's status files and the team command (bin/team.mjs).
 import { View } from "gpui-kit";
 import { props } from "herdr";
@@ -24,8 +24,9 @@ import { Night } from "./lib/night.js";
 import { NightView } from "./lib/nightview.js";
 import { Skills } from "./lib/skills.js";
 import { Report } from "./lib/report.js";
+import { Phone } from "./lib/phone.js";
 
-const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash, cleanup: Cleanup, copy: CopyMenu, setup: Setup, awake: Awake, night: Night, nightview: NightView, skills: Skills, report: Report };
+const PARTS = { header: Header, rail: Rail, top: Top, chat: Chat, status: Status, coord: Coord, search: Search, pop: Pop, digest: Chat, rowmenu: RowMenu, tools: ToolsBar, toolpop: ToolPop, hub: Hub, dev: Dev, dash: Dash, cleanup: Cleanup, copy: CopyMenu, setup: Setup, awake: Awake, phone: Phone, night: Night, nightview: NightView, skills: Skills, report: Report };
 
 // This copy becomes the part itself (not a view nested inside a wrapper), so Herdr's live-data
 // and shared-state updates re-render the part directly.

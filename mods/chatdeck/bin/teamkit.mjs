@@ -7,6 +7,7 @@ import { join, dirname, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { appendLogLine, archiveLog as archiveLogIn, readLogSince } from './logarchive.mjs'
 import { asShaped } from './qshape.mjs'
+import { codeStamp } from './codestamp.mjs'
 
 export const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 export const ROOT = join(HOME, 'chatdeck-data', 'teams')
@@ -16,14 +17,10 @@ export const now = () => new Date().toISOString()
 // The watchdog's code as it is on disk (its own file and this one, which it imports). A running watchdog that sees
 // it change restarts on the new code; a team command that finds one still on old code restarts it. stamp: what is
 // compared; at: when the newest of the files changed.
-export function codeStamp(files) {
-  let at = 0
-  const stamp = files.map((f) => { try { const s = statSync(new URL(f, import.meta.url)); at = Math.max(at, s.mtimeMs); return s.size + '@' + Math.round(s.mtimeMs) } catch { return '-' } }).join(' ')
-  return { stamp, at }
-}
-export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
+export { codeStamp }
+export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
-export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
+export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'codestamp.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
 export const helperCode = () => codeStamp(HELPER_FILES)
 
 // A call that does not answer in HC_TIMEOUT_MS is killed and counts as failed: a stuck hc must not freeze the watchdog

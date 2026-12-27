@@ -2,8 +2,8 @@
 // Everything is decided by bin/nightdesk.mjs; this draws it. The shift runs in a terminal of its own, so closing this or Herdr's window doesn't stop it.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState, TextView } from "gpui-base";
-import { theme, props, closeOverlay, openOverlay, exec, hc, run, spaces, checking } from "herdr";
-import { BIN, DATA, S, setS, waiting, mono, readJson } from "./common.js";
+import { theme, props, closeOverlay, openOverlay, exec, run, spaces, checking } from "herdr";
+import { BIN, DATA, S, setS, waiting, mono, readJson, runNode, fieldBox } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
 import { openAwake, lookPower, sleepWarning } from "./awake.js";
 import { copyBtn } from "./copy.js";
@@ -128,7 +128,7 @@ export class Night extends View {
   start(cx) {
     const extra = this.more.value().trim();
     const commands = [...this.commands.filter((c) => c.on).map((c) => c.line), ...(extra ? [extra] : [])];
-    const open = (repo, name, args) => hc(["run", "--bg", "--name", name, "--cwd", repo, "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", ...args]).then((h) => (h?.code ?? 0) === 0 && Boolean(h), () => false);
+    const open = (repo, name, args) => runNode(name, args, repo).then((h) => (h?.code ?? 0) === 0 && Boolean(h), () => false);
     if (this.after) return this.act("Setting it up…", cx, async (cx) => {
       const r = await ask("reset-plan", { folder: this.folder, notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(",") });
       if (!r?.ok) { this.msg = { bad: true, text: r?.why ?? "That didn't work." }; return; }
@@ -203,7 +203,7 @@ export class Night extends View {
   }
   drawForm(t, body, foot, text, close) {
     const label = (x, el, note) => v_flex().flex_none().gap(5).child(div().text_size(12).text_color(t.dim).child(x)).child(el).when(Boolean(note), (e) => e.child(div().text_size(12).line_height(1.4).text_color(t.dim).child(note)));
-    const box = (el) => div().w_full().px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
+    const box = (el) => fieldBox(t, el);
     const chip = (id, name, on, go) => div().id(id).flex_none().h(27).px(11).rounded_full().border(1).border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").text_size(12.5).text_color(t.foreground).flex().items_center().cursor_pointer().on_click(go).child(name);
     const tick = (id, on, name, go, face) => h_flex().id(id).gap(9).items_center().h(24).cursor_pointer().on_click(go).child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐")).child(div().flex_1().min_w(0).text_size(13).when(Boolean(face), (e) => e.font_family(mono).text_size(12)).text_color(t.foreground).child(name));
     const list = spaces().filter((s) => s.folder && !s.machine), p = this.pr;

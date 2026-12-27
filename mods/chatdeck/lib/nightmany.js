@@ -2,8 +2,7 @@
 // may run, what comes next while one runs, and how each one went. bin/nightdesk.mjs checks it and bin/resetshift.mjs works through them.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { hc } from "herdr";
-import { BIN, waiting } from "./common.js";
+import { BIN, waiting, runNode, fieldBox } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
 import { duration } from "../bin/profiles.mjs";
 import { ask, drawRules, drawSleep } from "./night.js";
@@ -27,7 +26,7 @@ function start(v, cx) {
   v.act(v.after ? "Setting it up…" : "Starting…", cx, async (cx) => {
     const r = await ask("reset-plan", { items: going(v).map((x) => ({ folder: x.repo, commands: runs(x), offLimits: x.off.value().split(","), notes: x.notes.value() })), profile: v.profile, after: v.after, ...(v.after ? {} : { until: v.until.value() }) });
     if (!r?.ok) { v.msg = { bad: true, text: r?.why ?? "That didn't work." }; return; }
-    const h = await hc(["run", "--bg", "--name", v.after ? "reset-shift" : "night-shift", "--cwd", r.repo, "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", BIN() + "/resetshift.mjs", "wait", r.plan.id]).catch(() => null);
+    const h = await runNode(v.after ? "reset-shift" : "night-shift", [BIN() + "/resetshift.mjs", "wait", r.plan.id], r.repo).catch(() => null);
     if (!h || (h.code ?? 0) !== 0) { await ask("reset-cancel", { id: r.plan.id }); v.msg = { bad: true, text: "Herdr couldn't open a terminal for the shifts." }; return; }
     v.p.form = v.p.dir = null;
     if (v.after) { v.after = false; v.mode = "plan"; await v.look(cx); } else { v.mode = "running"; v.stopping = false; v.st = { running: null, nights: [], outcome: { state: "starting", at: Date.now() } }; }
@@ -35,7 +34,7 @@ function start(v, cx) {
 }
 export function drawMany(v, t, body, foot, text) {
   const l = v.many, small = (x, c) => div().text_size(12).line_height(1.45).text_color(c ?? t.dim).child(x), link = (id, name, go) => tipped(div().id(id).flex_none().px(4).text_size(12.5).text_color(t.accent).cursor_pointer().on_click(go).child(name), id);
-  const label = (x, el, note) => v_flex().flex_none().gap(5).child(small(x)).child(el).when(Boolean(note), (e) => e.child(small(note))), box = (el) => div().w_full().px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
+  const label = (x, el, note) => v_flex().flex_none().gap(5).child(small(x)).child(el).when(Boolean(note), (e) => e.child(small(note))), box = (el) => fieldBox(t, el);
   body.child(text("One team works on these projects one after another, each on a separate copy and each with its own briefing. Your projects don't change until you say so."));
   drawSleep(t, body, text);
   if (!l) { body.child(waiting(t, "Looking at the projects…")); foot.push(btn(t, "nm-back", "Back", (_e, cx) => { cx.spawn(async (cx) => { await openCards(v, cx); }); }), null); return; }
