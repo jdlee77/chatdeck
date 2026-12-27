@@ -2274,8 +2274,9 @@ async function main() {
       const lockT = boardOf(teamId).tasks.find((x) => x.id === tid); if (isLocked(lockT)) fail(tid + ' is locked until ' + new Date(lockT.not_before).toLocaleString() + ' (--not-before). It cannot be taken before then; the watchdog tells its owner when it unlocks.')
       const waitT = boardOf(teamId).tasks.find((x) => x.id === tid); if (waitT && waitT.after && !doneIdsOf(teamId).has(waitT.after)) fail(tid + ' comes after ' + waitT.after + ', which is not done yet. Finish ' + waitT.after + ' first (team task show ' + waitT.after + '), or ask the lead to change the order')
       // Not one that someone is working on: checked and taken in one step, so two members taking it at once don't both get it. A member that has ended isn't working on it.
-      // Herdr and git are asked before the lock: other changes to the board wait for it.
-      let busyWith = null, over = null; const start = startMark(); rosterOf()
+      // Herdr and git are asked before the lock: other changes to the board wait for it. Herdr only when somebody else has the task.
+      let busyWith = null, over = null; const start = startMark(), held = boardOf(teamId).tasks.find((x) => x.id === tid)
+      if (held && held.status === 'doing' && held.owner && held.owner !== myName && held.owner !== 'you') rosterOf()
       const t = withBoardLock(teamId, () => {
         const cur = boardToChange(teamId).tasks.find((x) => x.id === tid), by = cur && cur.status === 'doing' && cur.owner !== myName ? cur.owner : null
         if (cur && (cur.status === 'review' || cur.status === 'done') && cur.owner && cur.owner !== myName) { over = cur; return null }
