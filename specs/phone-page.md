@@ -1,7 +1,7 @@
 # Phone page (spec)
 
 A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows.
-Agreed 2026-12-27, with the four choices at the end as written. Built so far: phase 1.
+Agreed 2026-12-27, with the four choices at the end as written. Built so far: phases 1 and 2.
 
 ## What it shows
 

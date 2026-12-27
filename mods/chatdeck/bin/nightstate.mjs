@@ -11,7 +11,7 @@ export const nightHome = (env) => join(dataHome(env), 'night-shift')
 /** The project's own folder there. The short code keeps two projects with the same name apart. */
 export const projectHome = (repo, env) => join(nightHome(env), basename(resolve(repo)).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + createHash('sha256').update(resolve(repo)).digest('hex').slice(0, 6))
 export const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
-export const writeJson = (f, v) => { const t = f + '.' + process.pid + '.tmp'; writeFileSync(t, JSON.stringify(v, null, 2) + '\n'); renameSync(t, f) }
+export const writeJson = (f, v, how) => { const t = f + '.' + process.pid + '.tmp'; writeFileSync(t, JSON.stringify(v, null, 2) + '\n', how); renameSync(t, f) }
 const lines = (f) => { let s = ''; try { s = readFileSync(f, 'utf8') } catch {} return s.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : [] } catch { return [] } }) }
 
 export const record = (dir, kind, more = {}) => { mkdirSync(dir, { recursive: true }); const e = { at: new Date().toISOString(), kind, ...more }; appendFileSync(join(dir, 'events.jsonl'), JSON.stringify(e) + '\n'); return e }

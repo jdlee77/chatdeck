@@ -1,5 +1,5 @@
 // The phone page in the browser. It only draws what /data gives it, always as text and never as HTML. Words and colours: bin/looks.mjs.
-import { DARK, STATUSES, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord } from '/looks.mjs'
+import { DARK, STATUSES, statusWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left } from '/looks.mjs'
 import { blocks, pieces } from '/brief.js'
 
 const page = document.getElementById('page'), EVERY = 10000, OLD = 30000
@@ -45,36 +45,66 @@ const line = (t) => pieces(t).map((p) => (p.k ? el({ b: 'b', i: 'i', c: 'code' }
 const drawBlock = (b) => (b.items ? el(b.k, null, b.items.map((x) => el('li', null, line(x.t), x.sub.length > 0 && el('ul', null, x.sub.map((s) => el('li', null, line(s))))))) : b.k === 'code' ? el('pre', { tabIndex: 0 }, el('code', null, b.t)) : el(b.k, null, line(b.t)))
 
 // ---- what is on screen ----
-let data = null, lost = false, brief = null
+let data = null, lost = false, brief = null, locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says
+const lockButton = () => el('button.lock', { type: 'button', onclick: lockUp }, 'Lock')
 const open = () => (/^#briefing-([\w-]+)$/.exec(location.hash) || [])[1] || null
 function main() {
   const d = data, age = Date.now() - (d.now.at ?? 0), empty = !d.now.spaces.length && !d.now.teams.length
-  return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at ? ago(age) : '')),
+  return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at ? ago(age) : ''), lockButton()),
     d.made && el('p.quiet', null, 'Made-up data, to look at the page.'),
     lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(age) + '.') : age > OLD && el('p.warn', null, 'Chatdeck hasn\'t reported for a while, so this may be out of date.'),
     section('Now', empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map(group))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map(group))),
     section('Night Shift', shift(d.shift)), section('Morning Briefings', nights(d.nights))]
 }
 function briefing(id) {
-  const back = el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'))
+  const back = el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'), el('span.grow'), lockButton())
   if (brief?.id !== id) return [back, el('p.quiet', null, 'Opening…')]
   return [back, brief.text == null ? el('p.warn', null, 'This briefing can\'t be opened right now.') : el('article.brief', null, blocks(brief.text).map(drawBlock))]
 }
+// The PIN box: the only thing on the page until the PIN is right.
+const SAID = { wrong: (x) => 'That isn\'t the PIN. ' + (x.left === 1 ? 'One try' : x.left + ' tries') + ' left before it locks.', wait: (x) => 'Too many wrong PINs. Try again in ' + left(Math.max(60000, x.ms)) + '.', off: () => 'The page is switched off. Switch it on again at the computer.', lost: () => 'Can\'t reach the computer.' }
+function pinBox() {
+  const box = el('input', { type: 'password', inputMode: 'numeric', autocomplete: 'off', maxLength: 6, id: 'pin' }), go = el('button.go', { type: 'submit' }, 'Open')
+  box.setAttribute('pattern', '[0-9]*'); box.oninput = () => { box.value = box.value.replace(/\D/g, ''); if (box.value.length === 6) enter(box, go) }
+  const say = el('p.warn', { role: 'alert' }, said ? SAID[said.why](said) : '')
+  return [el('form.pin', { onsubmit: (e) => { e.preventDefault(); enter(box, go) } }, el('h1', null, 'Chatdeck'), el('label.quiet', { htmlFor: 'pin' }, 'PIN'), box, go, say)]
+}
+async function enter(box, go) {
+  if (go.disabled || !box.value) return; go.disabled = true; box.blur()
+  let r; try { r = await send('/pin', { pin: box.value }) } catch { r = { why: 'lost' } }
+  if (r.ok) { said = null; locked = false; leaving = false; tapped = true; touched = Date.now(); place = null; page.replaceChildren(el('p.quiet', null, 'Looking…')); await look(); showBriefing() } else { said = r; place = null; draw(); document.getElementById('pin')?.focus() }
+}
+/** Nothing of what was shown stays on the page. */
+function shut(why) { data = null; brief = null; locked = true; said = why || null; place = null; draw() }
+function lockUp() { leaving = true; shut(); leave() }
+async function leave() { try { await send('/lock', {}); leaving = false } catch {} } // tried again until the computer has heard it
+
 let place = null, ready = false
 function draw() {
-  const id = open(), here = id || '', moved = here !== place, has = Boolean(id) && brief?.id === id
-  if (id && !moved && has === ready) return // a briefing doesn't change, and drawing it again would lose the place and the selection
+  const id = open(), here = locked ? 'pin' : id || '', moved = here !== place, has = Boolean(id) && brief?.id === id
+  if ((locked || id) && !moved && has === ready) return // what is typed, or the place in a briefing, would be lost
   place = here; ready = has
-  if (id) page.replaceChildren(...briefing(id)); else if (data) page.replaceChildren(...main().filter(Boolean)); else page.replaceChildren(el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…'))
+  if (locked) page.replaceChildren(...pinBox()); else if (id) page.replaceChildren(...briefing(id)); else if (data) page.replaceChildren(...main().filter(Boolean)); else page.replaceChildren(el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…'))
   if (moved) scrollTo(0, 0)
 }
-const get = async (path) => { const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(String(r.status)); return r.json() }
-async function look() { try { data = await get('/data'); lost = false } catch { lost = true } draw() }
-async function go() {
-  const id = open(); draw()
-  if (id && brief?.id !== id) { let b; try { b = { id, text: (await get('/briefing/' + id)).text } } catch { b = { id, text: null } } if (open() === id) { brief = b; draw() } }
+const ask = async (path, more) => { const r = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...more }); if (r.status === 401) return null; if (!r.ok) throw new Error(String(r.status)); return r.json() }
+const send = (path, x) => ask(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(x) })
+/** Something from behind the PIN. null: the PIN is needed (again), and the page is shut. */
+async function get(path) { const t = tapped; tapped = false; let x; try { x = await ask(path + (t ? '?tapped' : '')) } catch (e) { tapped ||= t; throw e } if (!x && !locked) shut(); return locked ? null : x }
+async function look() {
+  if (leaving) return leave()
+  if (locked) return
+  if (Date.now() - touched >= idle) return shut() // also when the computer can't be reached to say so
+  try { data = (await get('/data')) || data; idle = data?.idle ?? idle; lost = false } catch { lost = true }
+  if (locked) data = null; draw()
 }
-addEventListener('hashchange', go)
+async function showBriefing() {
+  const id = open(); draw(); if (locked || !id || brief?.id === id) return
+  let b; try { const x = await get('/briefing/' + id); if (!x) return; b = { id, text: x.text } } catch { b = { id, text: null } }
+  if (open() === id && !locked) { brief = b; draw() }
+}
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (!locked && Date.now() - touched < idle) { tapped = true; touched = Date.now() } })
+addEventListener('hashchange', showBriefing)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) look() })
-setInterval(() => { if (!document.hidden) look() }, EVERY)
-look(); go()
+setInterval(() => { if (!document.hidden || Date.now() - touched >= idle) look() }, EVERY)
+look().then(showBriefing)
