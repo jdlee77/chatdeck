@@ -93,7 +93,7 @@ import { hcSpawn } from './hcguard.mjs'
 import { spawnSync } from 'node:child_process'
 import { parseLines, promptsRollup, promptsText } from './approvals.mjs'
 import { switchState, setSwitch, readAuto, stateFile } from './autoapproveio.mjs'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync, realpathSync, mkdtempSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync, realpathSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve, dirname, isAbsolute } from 'node:path'
 import { homedir, loadavg, cpus, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -110,11 +110,11 @@ import { runStats } from './stats.mjs'
 import { noteCause, readWakes, reportOf, formatReport, replayOf, formatReplay } from './wakes.mjs'
 import { ghUserFor, ghEnv } from './ghcred.mjs'
 import { loadConfig as healConfig } from './heal.mjs'
-import { isLocked, ownedHere, beatAge, BEAT_STALE_MS, askersWithOpen, askerOf } from './teamkit.mjs'
+import { isLocked, doneIdsOf, ownedHere, beatAge, BEAT_STALE_MS, askersWithOpen, askerOf } from './teamkit.mjs'
 import { unfiledQuestions, shapeAsk, ASK_LIMITS } from './questions.mjs'
 import { asShaped } from './qshape.mjs'
 import { sweepQuestions, TITLE_MAX, taskText, taskFieldsFrom, doneRecord, doneLines, asksOf, addAsk, askProgress, correctionOf, isFirstBrief, SPEC_NAME, specsDirOf, resolveSpec, specLine, appendTaskNote, provHooks } from './teamkit.mjs'
-import { endedOf, recordEnded, markResumed, endedHint, workdirOf, parsePlan, setPlan, addCheckpoint, stepLink } from './teamkit.mjs'
+import { endedOf, recordEnded, markResumed, endedHint, workdirOf, workFolderOf, parsePlan, setPlan, addCheckpoint, stepLink } from './teamkit.mjs'
 import * as WIP from './wip.mjs'
 import { resumeBrief } from './handoff.mjs'
 import { addKeep, dropKeep, keepsOf, keepHolds } from './closing.mjs'
@@ -921,7 +921,7 @@ function evidenceFor(t, member) {
   try {
     const takenAt = t.takenAt || [...(t.history || [])].reverse().find((h) => /taken/.test(h.what || '') && h.by !== 'lead')?.t || null
     const checks = readChecks(checksFile(dirOf(teamId), member)).filter((c) => !takenAt || c.at >= takenAt).filter((c) => !c.task || c.task === t.id)
-    const mine = checks.filter((c) => c.top).pop(), where = mine ? mine.top : process.cwd() // the folder the checks ran in, else here
+    const mine = checks.filter((c) => c.top).pop(), where = mine ? mine.top : t.work_in && t.work_in.owner === t.owner ? t.work_in.path : process.cwd() // the folder the checks ran in, else here
     return buildEvidence(where, { notes: t.notes, base: t.base, takenAt, checks, home: HOME })
   } catch (e) { return null }
 }
@@ -1184,10 +1184,10 @@ async function main() {
     // Chatdeck team this way so a fix session has a team to belong to before anyone has asked the lead for anything.
     if (has('--no-lead')) { log(id, { kind: 'msg', from: 'you', to: 'team', text: goal }); out({ team: id, lead: null }); return }
     const pick = await pickModel(goal, 'lead')
-    log(id, { kind: 'msg', from: 'you', to: 'lead', text: goal })
     const s = spawnClaude({ id, name: 'lead', role: 'lead', model: pick.model, effort: pick.effort, prompt: leadPrompt(id, info), cwd, outlive: true, picked: pick.by })
-    if (!s.ok) fail('could not start the lead: ' + s.raw.stderr.trim())
+    if (!s.ok) { rmSync(join(dirOf(id), 'team.json'), { force: true }); fail('could not start the lead: ' + s.raw.stderr.trim()) } // no half-made team in the way of trying again
     setTeam(id, { lead: s.address })
+    log(id, { kind: 'msg', from: 'you', to: 'lead', text: goal })
     log(id, { kind: 'start', from: 'you', to: 'lead', address: s.address, role: 'lead', model: pick.model, effort: pick.effort, route: { choice: 'model', p: pick.p, why: pick.why, score: pick.score, conf: pick.conf, by: pick.by, ...(pick.soft ? { soft: true } : {}) } })
     ensureWatchdog(id)
     out({ team: id, lead: s.address, model: pick.model, effort: pick.effort })
@@ -1284,7 +1284,8 @@ async function main() {
   if (!teamId) fail('no team: pass --team <id>, or run this from a team member')
   const info = teamInfo(teamId)
   if (!info) fail('no such team: ' + teamId)
-  const myName = labelsOf(myTerm)['chatdeck.name'] || (me ? me : 'you')
+  // A terminal that belongs to no team is the person's own, not a member (one Herdr can't tell us about keeps its address).
+  const myName = labelsOf(myTerm)['chatdeck.name'] || (me && !(myTerm && !labelsOf(myTerm).team) ? me : 'you')
   // Who's on the team (one hc get per terminal): only for the commands that need it.
   let rosterCache = null
   const rosterOf = () => (rosterCache ??= membersDetailed(teamId))
@@ -1353,6 +1354,12 @@ async function main() {
     cmd = 'start'
   }
 
+  const holdCommand = (to, text) => {
+    const u = usage(), h = addHold(teamId, { cmd, args: rawArgs, by: myName, from: me, after: u.fiveHour && u.fiveHour.resetsAt })
+    log(teamId, { kind: 'hold', from: myName, to, text: (cmd === 'start' ? 'start ' : '') + text.slice(0, 300), hold: h.id, after: h.after })
+    ensureWatchdog(teamId)
+    out({ held: h.id, runs: h.after ? 'when the 5-hour limit resets (' + h.after + ')' : 'at the next limit reset' })
+  }
   if (cmd === 'start') {
     const roleFlag = flag('--role')
     const helper = flag('--helper')
@@ -1362,13 +1369,17 @@ async function main() {
     const wantWorktree = has('--worktree')
     const forceNew = has('--new')
     let cwd = flag('--cwd') || info.cwd
+    // Every flag is taken out before the name and the task are read, so they may come first.
+    const wantModel = flag('--model'), wantEffort = flag('--effort')
+    const deny = flag('--deny') // tools this member may never use, as Claude Code's --disallowedTools list (comma-separated); self-heal's fix sessions use it
+    const withFlag = flag('--with'), allTools = has('--all-tools'), noParent = has('--no-parent')
+    { const stray = argv.filter((x) => /^--[a-z][a-z-]*$/i.test(x)); if (stray.length) fail('start does not know ' + stray.join(', ') + '. Flags: --role, --helper, --task, --reason, --context, --worktree, --new, --cwd, --model, --effort, --deny, --with, --all-tools, --no-parent, --after-reset; quote the task') }
     const name = (argv.shift() || '').toLowerCase().replace(/[^a-z0-9-]/g, '-')
     const task = argv.shift() || ''
     const role = roleFlag || (helper ? 'helper' : 'implementer')
     if (!name || !task) fail('start needs a name and a task')
     // Started by the person (from Chatdeck, not from a team member): exactly who they asked for, attached to the lead.
     const byYou = !myTerm || !labelsOf(myTerm).team
-    const wantModel = flag('--model'), wantEffort = flag('--effort')
     // T136: a member starts its own short helpers: on its own tasks only, at most `member_helpers` (default 2) live at once, never nested, never a larger model than its own. The helper reports to that member.
     const callerL = myTerm ? labelsOf(myTerm) : {}, byMember = !byYou && callerL.role !== 'lead' && myName !== 'lead'
     // A33 items 1 and 3: the lead starts nobody before the scope round is answered, and starts a full member (not a short helper) only with a reason.
@@ -1384,17 +1395,17 @@ async function main() {
       const cap = Math.max(0, Number(healConfig().member_helpers ?? 2)), live = rosterOf().filter((m) => m.labels.life === 'short' && m.labels['chatdeck.starter'] === myName)
       if (live.length >= cap) fail('you already have ' + live.length + ' live helper' + (live.length === 1 ? '' : 's') + ' (' + live.map(nameOf).join(', ') + '); the limit is ' + cap + '. Wait for one to finish: team accept its task ends it.')
     }
-    const deny = flag('--deny') // tools this member may never use, as Claude Code's --disallowedTools list (comma-separated); self-heal's fix sessions use it
+    // Held until the usage limit resets: the watchdog runs the same command then, and it is checked again.
+    if (afterReset) { holdCommand(name, task); return }
     // A1 item 5: a helper starts with its starter's kit (MCP servers and artifacts too) unless --with or --all-tools says otherwise;
     // a relative --with (+x, -x) is taken from that kit. Started by the person: no parent, so lean. An unrecorded kit counts as lean, never all.
     const parentKit = helper && !byYou ? (kitsOf(teamId)[myName] || 'lean') : null
     // Item 6 (A34): the role's preset kit (roles.mjs, chatdeck-data/roles.json) applies unless --with or --all-tools is given.
-    const withFlag = flag('--with') // flag() takes the argument out of argv: read it once
-    const preset = !withFlag && !has('--all-tools') && roleFlag ? presetFor(roleFlag, HOME) : null
+    const preset = !withFlag && !allTools && roleFlag ? presetFor(roleFlag, HOME) : null
     const serversNow = () => mcpServersOf(teamId, (teamInfo(teamId) || {}).cwd, false)
     const presetUse = preset ? usablePreset(preset.kit, (n) => /^mcp$/i.test(n) || !!findMcp(serversNow(), n)) : null
     const withSpec = withFlag || (presetUse && presetUse.spec) || undefined
-    const kit = has('--all-tools') ? 'all' : parentKit && !withSpec ? parentKit : parseKit(withSpec, parentKit || 'lean', serversNow)
+    const kit = allTools ? 'all' : parentKit && !withSpec ? parentKit : parseKit(withSpec, parentKit || 'lean', serversNow)
     const kitWarnings = [...briefKitGaps(teamId, task, kit), ...pilotWarnings(teamId, kit, helper), ...(presetUse && presetUse.dropped.length ? ['The ' + roleFlag + ' preset names MCP server' + (presetUse.dropped.length > 1 ? 's' : '') + ' this machine lacks (' + presetUse.dropped.join(', ') + '): left out.'] : [])]
     if (wantModel && !['haiku', 'sonnet', 'opus'].includes(wantModel)) fail('--model is haiku, sonnet or opus')
     if (wantEffort && !['low', 'medium', 'high', 'xhigh', 'max'].includes(wantEffort)) fail('--effort is low, medium, high, xhigh or max')
@@ -1402,7 +1413,7 @@ async function main() {
     // --task T12: a task already on the board; check it before starting anyone.
     const existingTask = taskFlag && /^t\d+$/i.test(taskFlag) ? boardOf(teamId).tasks.find((t) => t.id === taskFlag.toUpperCase()) : null
     if (taskFlag && /^t\d+$/i.test(taskFlag) && !existingTask) fail('no task ' + taskFlag.toUpperCase() + ' on the board')
-    if (existingTask && existingTask.after && !boardOf(teamId).tasks.some((x) => x.id === existingTask.after && x.status === 'done')) fail(existingTask.id + ' comes after ' + existingTask.after + ', which is not done yet. Start it once ' + existingTask.after + ' is done (team task show ' + existingTask.after + ')')
+    if (existingTask && existingTask.after && !doneIdsOf(teamId).has(existingTask.after)) fail(existingTask.id + ' comes after ' + existingTask.after + ', which is not done yet. Start it once ' + existingTask.after + ' is done (team task show ' + existingTask.after + ')')
     if (isLocked(existingTask)) fail(existingTask.id + ' is locked until ' + new Date(existingTask.not_before).toLocaleString() + ' (--not-before): start it then')
     if (existingTask && existingTask.status === 'done') fail(existingTask.id + ' is already done')
     if (byLead && memberOwned(teamId, existingTask, myName, findMember)) { if (!(startReason && startReason.trim())) fail('Not started: ' + memberOwnedText(existingTask)); log(teamId, { kind: 'task', from: myName, to: 'board', text: 'lead started ' + name + ' on ' + existingTask.id + ', ' + existingTask.owner + '\'s: ' + startReason.trim().slice(0, 200), task: existingTask.id }) }
@@ -1432,7 +1443,7 @@ async function main() {
     // new member usually has plans for the idle ones. When the check does not run or ends in "new", the reason is logged (kind reuse-skip).
     // T220 (C's merge rule): a code subtask's worktree starts on its parent's branch (the parent owner's worktree HEAD), so the parent's owner can merge it.
     const baseParent = existingTask ? (parentTask || (helper && !byYou && existingTask.owner === myName && existingTask.status === 'doing' ? existingTask : null)) : null
-    const fromRef = (() => { if (!baseParent || !baseParent.owner) return null; const wd = workdirOf(teamId, baseParent.owner); if (!wd) return null; const b = git(wd, ['symbolic-ref', '--quiet', '--short', 'HEAD']); if (b.code === 0 && b.out) return b.out; const h = git(wd, ['rev-parse', 'HEAD']); return h.code === 0 ? h.out : null })()
+    const fromRef = (() => { if (!baseParent || !baseParent.owner) return null; const wd = workFolderOf(teamId, baseParent); if (!wd) return null; const b = git(wd, ['symbolic-ref', '--quiet', '--short', 'HEAD']); if (b.code === 0 && b.out) return b.out; const h = git(wd, ['rev-parse', 'HEAD']); return h.code === 0 ? h.out : null })()
     const openOn = (n) => boardOf(teamId).tasks.some((t) => t.owner === n && t.status !== 'done')
     const myWorktrees = worktreesOf(teamId)
     const repoRoot = wantWorktree ? (() => { const t = git(cwd, ['rev-parse', '--show-toplevel']); return t.code === 0 ? resolve(t.out).replace(/\\/g, '/') : null })() : null
@@ -1512,10 +1523,10 @@ async function main() {
     const leadLive = info.lead && (() => { const g = hcJson(['get', info.lead]); const x = g && (g.terminal || g); return x && x.state === 'live' })()
     const before = existingTask ? { owner: existingTask.owner, status: existingTask.status } : null
     const boardTask = giveTask(name)
-    const s = spawnClaude({ id: teamId, name, role, life: helper || 'worker', model: pick.model, effort: pick.effort, prompt: workerPrompt(teamId, info, name, role, task + contextBlock(startCtx) + specLine(boardTask), lead, { boardTask, worktree, short: helper === 'short', starter: byMember ? myName : undefined }), cwd, outlive: true, parent: byYou && leadLive ? info.lead : undefined, picked: pick.by, kit, deny, noParent: has('--no-parent'), starter: byMember ? myName : undefined })
+    const s = spawnClaude({ id: teamId, name, role, life: helper || 'worker', model: pick.model, effort: pick.effort, prompt: workerPrompt(teamId, info, name, role, task + contextBlock(startCtx) + specLine(boardTask), lead, { boardTask, worktree, short: helper === 'short', starter: byMember ? myName : undefined }), cwd, outlive: true, parent: byYou && leadLive ? info.lead : undefined, picked: pick.by, kit, deny, noParent, starter: byMember ? myName : undefined })
     if (!s.ok) {
       // Leave the board as it was: a new task goes, an existing one goes back to its owner and column.
-      if (boardTask && before) changeTask(teamId, boardTask.id, before, myName, name + ' could not start')
+      if (boardTask && before && boardTask.id === existingTask.id) changeTask(teamId, boardTask.id, before, myName, name + ' could not start')
       else if (boardTask) removeTask(teamId, boardTask.id)
       fail('could not start ' + name + ': ' + s.raw.stderr.trim())
     }
@@ -1526,20 +1537,13 @@ async function main() {
     log(teamId, { kind: 'start', from: myName, to: name, address: s.address, role, life: helper || 'worker', ...(forceNew ? { flags: { new: true } } : {}), ...(byMember ? { starter: myName } : {}), model: pick.model, effort: pick.effort, kit, ...(preset ? { preset: roleFlag + ': ' + preset.kit } : {}), text: task, ...(startReason ? { reason: startReason } : {}), ...(worktree && worktree.author ? { author: worktree.author } : {}), ...(boardTask ? { task: boardTask.id } : {}), ...(worktree ? { worktree: worktree.path.replace(/\\/g, '/') } : {}), route: { choice: 'model', p: pick.p, why: pick.why, score: pick.score, conf: pick.conf, tokens: pick.tokens, tokens_source: pick.tokenSource, ...(holdA.text ? { usage_advice: uNow.advice, usage_hold: holdA.hold } : {}), ...(reuseDropped.length ? { no_fit: reuseDropped } : {}) } })
     if (byMember) addFyi(teamId, { from: myName, to: 'lead', text: 'started helper ' + name + ' (' + pick.model + ') on ' + (boardTask ? boardTask.id + ' ' : '') + '"' + shortTitle(task, 70) + '"; its result goes to ' + myName })
     if (boardTask) log(teamId, { kind: 'task', from: myName, to: name, text: boardTask.id + (existingTask ? ' given to ' + name + ' as it started: ' : ' added and started: ') + shortTitle(boardTask.title), task: boardTask.id })
-    out({ started: name, address: s.address, model: pick.model, effort: pick.effort, kit, ...(parentKit && !withSpec && !has('--all-tools') ? { kitFrom: myName } : {}), ...(preset ? { rolePreset: roleFlag + ' → ' + (presetUse.spec || 'none') } : {}), ...(kitWarnings.length ? { kitWarnings } : {}), ...(holdA.text ? { usageNote: holdA.text } : {}), ...(winNote ? { sizeNote: winNote } : {}), ...(scoutFile ? { scout: scoutFile, next: 'When it is done (team accept its task), pass the file to the members that follow: team start/send/task add ... --context ' + scoutFile } : {}), ...(boardTask ? { task: boardTask.id + ' (in its Doing)' } : { tip: 'Next time add --task "<board title>" so it starts with its task instead of asking you for one.' }), ...(worktree ? { worktree: worktree.path.replace(/\\/g, '/') } : {}), ...(worktree && worktree.created && !s.trusted ? { warning: 'A new folder: Claude Code asks once whether to trust it, and ' + name + ' waits at that prompt until the person answers it in ' + name + '\'s terminal (Coordination shows it as stuck on a prompt). Tell the person.' } : {}) })
+    out({ started: name, address: s.address, model: pick.model, effort: pick.effort, kit, ...(parentKit && !withSpec && !allTools ? { kitFrom: myName } : {}), ...(preset ? { rolePreset: roleFlag + ' → ' + (presetUse.spec || 'none') } : {}), ...(kitWarnings.length ? { kitWarnings } : {}), ...(holdA.text ? { usageNote: holdA.text } : {}), ...(winNote ? { sizeNote: winNote } : {}), ...(scoutFile ? { scout: scoutFile, next: 'When it is done (team accept its task), pass the file to the members that follow: team start/send/task add ... --context ' + scoutFile } : {}), ...(boardTask ? { task: boardTask.id + ' (in its Doing)' } : { tip: 'Next time add --task "<board title>" so it starts with its task instead of asking you for one.' }), ...(worktree ? { worktree: worktree.path.replace(/\\/g, '/') } : {}), ...(worktree && worktree.created && !s.trusted ? { warning: 'A new folder: Claude Code asks once whether to trust it, and ' + name + ' waits at that prompt until the person answers it in ' + name + '\'s terminal (Coordination shows it as stuck on a prompt). Tell the person.' } : {}) })
     return
   }
   const isLead = () => labelsOf(myTerm).role === 'lead'
   const byPersonCall = !myTerm || !labelsOf(myTerm).team
   if (cmd === 'watch') { out({ watchdog: ensureWatchdog(teamId) }); return }
-  if (afterReset && (cmd === 'send' || cmd === 'start')) {
-    const u = usage()
-    const h = addHold(teamId, { cmd, args: rawArgs, by: myName, from: me, after: u.fiveHour && u.fiveHour.resetsAt })
-    log(teamId, { kind: 'hold', from: myName, to: cmd === 'send' ? rawArgs[0] : rawArgs[0], text: (cmd === 'start' ? 'start ' : '') + rawArgs.filter((a) => !a.startsWith('--')).slice(1).join(' ').slice(0, 300), hold: h.id, after: h.after })
-    ensureWatchdog(teamId)
-    out({ held: h.id, runs: h.after ? 'when the 5-hour limit resets (' + h.after + ')' : 'at the next limit reset' })
-    return
-  }
+  if (afterReset && cmd === 'send') { holdCommand(rawArgs[0], rawArgs.filter((a) => !a.startsWith('--')).slice(1).join(' ')); return }
   // T92: the wake ledger: who woke, why, tokens; nudge payoff; Jev override rate. Measuring only (bin/wakes.mjs).
   // T94: offline tuning report. Replays logged nudges against candidate timers; prints a recommendation, changes nothing.
   if (cmd === 'tune') {
@@ -2111,10 +2115,17 @@ async function main() {
   }
   if (cmd === 'task') {
     const sub = argv.shift()
+    // --after names a task there is (or was, and is finished and archived), and never one that waits for this one itself: nobody could ever start either.
+    const checkAfter = (a, self) => {
+      const want = String(a).toUpperCase(), all = boardOf(teamId).tasks, byId = new Map(all.map((t) => [t.id, t]))
+      if (!byId.has(want) && !doneIdsOf(teamId, all).has(want)) fail('--after ' + a + ': no such task (team board lists them; --after none for no order)')
+      for (let x = want, n = 0; self && x && n <= all.length; x = (byId.get(x) || {}).after, n++) if (x === self) fail('--after ' + want + ': ' + (want === self ? 'a task cannot wait for itself' : want + ' itself waits for ' + self + ', so neither could start'))
+    }
     if (sub === 'add') {
       const notBeforeRaw = flag('--not-before'), forName = flag('--for'), after = (() => { const a = flag('--after'); return a !== undefined && /^(none|off|clear)$/i.test(a) ? null : a })(), brief = flag('--brief'), doneWhen = flag('--done-when'), spec = flag('--spec'), request = flag('--request'), readOnly = has('--read-only'), output = flag('--output'), noInstall = has('--no-install'), fixes = flag('--fixes')
       if (fixes && !/^T\d+$/i.test(fixes)) fail('--fixes needs a task id: team task add "<title>" --fixes T12')
       if (output !== undefined && !readOnly) fail('--output goes with --read-only: team task add "<title>" --read-only --output <file>')
+      if (after) checkAfter(after)
       const notBefore = notBeforeRaw === undefined ? undefined : parseWhen(notBeforeRaw); if (notBeforeRaw !== undefined && !notBefore) fail('--not-before needs a time: 7d, 3h, 30m, or a date like "2026-12-21 09:00" (your local time)')
       const ctxAdd = contextFiles(flag('--context'))
       const notes = ((flag('--notes') || '') + contextBlock(ctxAdd)).trim() || undefined
@@ -2135,11 +2146,12 @@ async function main() {
       if (forName && !findMember(forName) && !resumeFor) fail((endedHint(teamId, forName, formerMembers(teamId).byName) || 'no member named ' + forName + '.') + ' The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
       if (isMember) {
         const t = addTask(teamId, { title, notes, ...fields, owner: myName, after: after ? after.toUpperCase() : null }, myName)
-        if (!t.not_before) changeTask(teamId, t.id, { status: 'doing', self: true }, myName, 'added by ' + myName + ' for itself, so in Doing')
+        const waits = isLocked(t) ? 'it is locked until ' + new Date(t.not_before).toLocaleString() : t.after && !doneIdsOf(teamId).has(t.after) ? 'it comes after ' + t.after + ', which is not done yet' : null
+        if (!waits) changeTask(teamId, t.id, { status: 'doing', self: true }, myName, 'added by ' + myName + ' for itself, so in Doing')
         log(teamId, { kind: 'task', from: myName, to: myName, text: t.id + ' added for itself: ' + title, task: t.id })
-        addFyi(teamId, { to: 'lead', from: myName, text: myName + ' added ' + t.id + ' for itself, in Doing: ' + title + '. If it does not fit the plan: team task move ' + t.id + ' todo, or team task remove ' + t.id + '.' })
+        addFyi(teamId, { to: 'lead', from: myName, text: myName + ' added ' + t.id + ' for itself, ' + (waits ? 'waiting (' + waits + ')' : 'in Doing') + ': ' + title + '. If it does not fit the plan: ' + (waits ? '' : 'team task move ' + t.id + ' todo, or ') + 'team task remove ' + t.id + '.' })
         ensureWatchdog(teamId)
-        out({ ...t, status: 'doing', note: 'In your Doing now; the lead gets an FYI. Finish it with team task done ' + t.id + ' "<result>".' })
+        out(waits ? { ...t, note: 'On the board for you, not in Doing: ' + waits + '. The lead gets an FYI. Take it when it is ready: team task take ' + t.id + '.' } : { ...t, status: 'doing', note: 'In your Doing now; the lead gets an FYI. Finish it with team task done ' + t.id + ' "<result>".' })
         return
       }
       const t = addTask(teamId, { title, notes, ...fields, owner: forName ? forName.toLowerCase() : null, after: after ? after.toUpperCase() : null }, myName)
@@ -2200,7 +2212,7 @@ async function main() {
       const forL = forName ? forName.toLowerCase() : null
       if (forL && !findMember(forL)) fail('no running member named ' + forL + '. The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
       const fields = taskFieldsFrom({ brief: brief || (step ? 'Step ' + step + ' of ' + tid + ' ("' + shortTitle(parent.title, 80) + '"): ' + parent.plan[step - 1] : undefined), doneWhen, readOnly, output: output ? resolve(output) : undefined })
-      const pwd = parent.owner ? workdirOf(teamId, parent.owner) : null, pbr = pwd ? git(pwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : null
+      const pwd = parent.owner ? workFolderOf(teamId, parent) : null, pbr = pwd ? git(pwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : null
       const baseBranch = pbr && pbr.code === 0 && pbr.out ? pbr.out : null // C's merge rule: a code subtask branches off its parent's branch
       const child = addTask(teamId, { title: shortTitle(title, TITLE_MAX), ...fields, ...(baseBranch && !readOnly ? { base_branch: baseBranch } : {}), owner: forL, after: after ? after.toUpperCase() : null, ...childFields(boardOf(teamId).tasks, parent, myName, step ? { step } : {}) }, myName)
       log(teamId, { kind: 'task', from: myName, to: forL || 'board', text: child.id + ' split from ' + tid + (step ? ' (step ' + step + ')' : '') + ': ' + child.title, task: child.id, parent: tid })
@@ -2213,7 +2225,7 @@ async function main() {
       }
       if (helperOn) {
         const name = (hName || 'sub-' + child.id).toLowerCase() // not the bare id: t12 is also how Herdr names terminals
-        const wd = parent.owner ? workdirOf(teamId, parent.owner) : null
+        const wd = parent.owner ? workFolderOf(teamId, parent) : null
         const code = !readOnly && !noWt && wd && git(wd, ['rev-parse', '--show-toplevel']).code === 0
         // the main folder of the repository, not the parent owner's worktree (git worktree add there would nest the new one inside it)
         const mainRoot = (d) => { const c = git(d, ['rev-parse', '--path-format=absolute', '--git-common-dir']); return c.code === 0 && /\/\.git$/.test(c.out) ? dirname(c.out) : d }
@@ -2239,7 +2251,7 @@ async function main() {
       const p = parentOf(k) && b.find((x) => x.id === parentOf(k)); if (!p) fail(tid + ' is not a subtask (it has no parent on the board)')
       if (!(isLead() || myName === 'lead' || myName === 'you') && p.owner !== myName) fail('the owner of ' + p.id + ' (' + (p.owner || 'nobody') + ') merges its subtasks')
       if (k.status !== 'done') fail(tid + ' is ' + k.status + ': accept it first (team accept ' + tid + ')')
-      const wd = (p.owner && workdirOf(teamId, p.owner)) || process.cwd(), g = (a) => git(wd, a)
+      const wd = (p.owner && workFolderOf(teamId, p)) || process.cwd(), g = (a) => git(wd, a)
       const cs = childCommits(k); if (!cs.length && !k.branch) { out({ merged: false, note: tid + ' recorded no commits or branch: nothing to merge' }); return }
       if (cs.length && cs.every((c) => g(['merge-base', '--is-ancestor', c, 'HEAD']).code === 0)) { out({ merged: false, note: tid + "'s commits are already in " + p.id + "'s branch" }); return }
       const br = k.branch || cs[cs.length - 1]
@@ -2252,7 +2264,7 @@ async function main() {
     if (sub === 'take') {
       // A5: a task that comes after one not yet done is not started (the watchdog and team task next wait for it too).
       const lockT = boardOf(teamId).tasks.find((x) => x.id === tid); if (isLocked(lockT)) fail(tid + ' is locked until ' + new Date(lockT.not_before).toLocaleString() + ' (--not-before). It cannot be taken before then; the watchdog tells its owner when it unlocks.')
-      const waitT = boardOf(teamId).tasks.find((x) => x.id === tid); if (waitT && waitT.after && !boardOf(teamId).tasks.some((x) => x.id === waitT.after && x.status === 'done')) fail(tid + ' comes after ' + waitT.after + ', which is not done yet. Finish ' + waitT.after + ' first (team task show ' + waitT.after + '), or ask the lead to change the order')
+      const waitT = boardOf(teamId).tasks.find((x) => x.id === tid); if (waitT && waitT.after && !doneIdsOf(teamId).has(waitT.after)) fail(tid + ' comes after ' + waitT.after + ', which is not done yet. Finish ' + waitT.after + ' first (team task show ' + waitT.after + '), or ask the lead to change the order')
       const t = changeTask(teamId, tid, { owner: myName, status: 'doing', ...startMark() }, myName, 'taken'); if (!t) fail('no task ' + tid)
       log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' taken: ' + shortTitle(t.title), task: t.id })
       // One task at a time: a second one in Doing is the one that gets forgotten.
@@ -2284,7 +2296,7 @@ async function main() {
       if (before && childrenOf(boardOf(teamId).tasks, before.id).length) {
         const kids = childrenOf(boardOf(teamId).tasks, before.id), open = kids.filter((k) => k.status !== 'done')
         if (open.length) fail('Not done: ' + before.id + ' has open subtasks: ' + open.map((k) => k.id + ' (' + (k.owner || 'anyone free') + ', ' + k.status + ')').join(', ') + '. Accept or finish them first (team task tree ' + before.id + '), or remove one that is no longer needed (team task remove <id>).')
-        const wdP = (before.owner && workdirOf(teamId, before.owner)) || process.cwd()
+        const wdP = (before.owner && workFolderOf(teamId, before)) || process.cwd()
         const um = kids.length && git(wdP, ['rev-parse', '--git-dir']).code === 0 ? unmergedChildren((a) => git(wdP, a), kids, before.id) : []
         if (um.length) fail('Not done: ' + um.map((k) => k.id).join(', ') + ' committed work that is not in your branch yet. Merge each with team task merge <id> (a merge commit, never squash), then team task done ' + before.id + '.')
       }
@@ -2314,7 +2326,7 @@ async function main() {
         if (open.length && noQuestions) log(teamId, { kind: 'task', from: myName, to: 'board', text: tid + ' done with --no-questions: ' + open.length + ' possible question' + (open.length > 1 ? 's' : '') + ' not filed (' + open.slice(0, 3).map((x) => x.line.slice(0, 60)).join(' | ') + ')', task: tid })
       }
       // B6: where the work is in git (branch, base, commits), and its stage: done.
-      const ownWd = before && before.owner && workdirOf(teamId, before.owner)
+      const ownWd = before && before.owner && workFolderOf(teamId, before)
       const pos = before && parentOf(before) && !ownWd ? {} : gitPosition(ownWd || process.cwd(), before), gitFields = pos.commits || pos.branch ? { branch: pos.branch, base: pos.base, commits: pos.commits } : {}
       const t = changeTask(teamId, tid, { status: isShort ? 'review' : 'done', ...(isShort ? {} : { stage: 'done' }), ...gitFields, result: note || undefined, done, ...(evidence ? { evidence } : {}), ...(isShort ? { reviewAt: now() } : {}) }, myName, (isShort ? 'done, in Review' : 'done') + (done.summary ? ': ' + done.summary.split('\n')[0].slice(0, 80) : ''))
       if (!t) fail('no task ' + tid)
@@ -2367,7 +2379,7 @@ async function main() {
       const done = argv.join(' ').trim(); if (!done) fail('task progress needs what is done, in words: team task progress ' + id + ' "what is done" --next "what comes next"')
       let step
       if (stepRaw !== undefined) { step = Number(stepRaw); if (!Number.isInteger(step) || step < 1 || (tk.plan && step > tk.plan.length)) fail('--step is the number of a plan step (1' + (tk.plan && tk.plan.length ? '-' + tk.plan.length : '') + '); ' + (tk.plan && tk.plan.length ? '' : 'there is no plan yet: team task plan ' + id + ' "a|b|c"') ) }
-      const cwd = (tk.owner && workdirOf(teamId, tk.owner)) || process.cwd()
+      const cwd = (tk.owner && workFolderOf(teamId, tk)) || process.cwd()
       const head = git(cwd, ['rev-parse', 'HEAD']), dirty = head.code === 0 ? git(cwd, ['status', '--porcelain']).out.length > 0 : undefined
       addCheckpoint(teamId, id, { done, next, step, commit: head.code === 0 ? head.out : undefined, dirty })
       log(teamId, { kind: 'task', from: myName, to: 'board', text: id + ' checkpoint: ' + done.slice(0, 120) + (next ? ' -> ' + next.slice(0, 80) : ''), task: id })
@@ -2383,7 +2395,7 @@ async function main() {
       const newName = flag('--new'), dry = has('--dry'), force = has('--force'), inDir = flag('--in')
       const to = (argv.shift() || '').toLowerCase()
       if (!dry && !newName && !to) fail('say who takes it: team task handoff ' + id + ' <member>  or  --new <name>  (--dry shows the brief only)')
-      const cwd = inDir ? resolve(inDir) : (tk.owner && workdirOf(teamId, tk.owner)) || null
+      const cwd = inDir ? resolve(inDir) : (tk.owner && workFolderOf(teamId, tk)) || null
       if (!cwd) fail(id + ' has no worktree on record' + (tk.owner ? ' (' + tk.owner + ' has none)' : '') + '. Give the folder with --in <dir>, or start a member on it with team start --worktree.')
       if (git(cwd, ['rev-parse', '--git-dir']).code !== 0) fail(cwd + ' is not a git folder')
       const oldM = tk.owner && findMember(tk.owner)
@@ -2397,10 +2409,10 @@ async function main() {
       const brief = resumeBrief(teamId, tk, { cwd, restore: !dry, member: nm })
       if (dry) { out(brief.text); return }
       const wt = Object.values(worktreesOf(teamId)).find((x) => x.path === cwd) || { path: cwd, root: git(cwd, ['rev-parse', '--show-toplevel']).out }
-      const prev = { owner: tk.owner, status: tk.status }
+      const prev = { owner: tk.owner, status: tk.status, work_in: tk.work_in || null }
       const lead = rosterOf().find((m) => labelsOf(m).role === 'lead')
       const head = 'Task ' + id + ' is handed over to you by ' + myName + (tk.owner ? ' (it was ' + tk.owner + "'s)" : '') + ' and is in your Doing. Work in ' + cwd + ' (same worktree and branch: do not make a new one). Read the brief, then carry on from the last checkpoint. Checkpoint as you go: team task progress ' + id + ' "<done>" --next "<next>".\n\n'
-      changeTask(teamId, id, { owner: nm, status: 'doing' }, myName, 'handed over' + (prev.owner ? ' from ' + prev.owner : '') + ' to ' + nm)
+      changeTask(teamId, id, { owner: nm, status: 'doing', work_in: { path: cwd, owner: nm } }, myName, 'handed over' + (prev.owner ? ' from ' + prev.owner : '') + ' to ' + nm)
       if (newName) {
         changeTeamFile(teamId, 'worktrees.json', {}, (all) => { all[nm] = { ...wt, at: now(), sharedWith: tk.owner || null } })
         const f = formerMembers(teamId).byName.get(tk.owner) || {}, er = endedOf(teamId)[tk.owner] || {}
@@ -2424,7 +2436,7 @@ async function main() {
       const id = tid; if (!id) fail('task ' + sub + ' needs a task id: team task ' + sub + ' T46')
       const tk = boardOf(teamId).tasks.find((x) => x.id === id); if (!tk) fail('no task ' + id)
       const inDir = flag('--in'), snapN = flag('--snapshot'), force = has('--force')
-      const cwd = inDir ? resolve(inDir) : (tk.owner && workdirOf(teamId, tk.owner)) || process.cwd()
+      const cwd = inDir ? resolve(inDir) : (tk.owner && workFolderOf(teamId, tk)) || process.cwd()
       const hint = '(folder ' + cwd + (tk.owner ? ', ' + tk.owner + "'s worktree" : '') + ')'
       if (sub === 'wip') {
         const L = WIP.list(cwd, { team: teamId, task: id })
@@ -2445,6 +2457,7 @@ async function main() {
       if (title && title.length > TITLE_MAX) fail('the title is ' + title.length + ' characters; the limit is ' + TITLE_MAX + '. Put the detail in --brief. Nothing was changed.')
       const cur = boardOf(teamId).tasks.find((x) => x.id === id); if (!cur) fail('no task ' + id)
       if (request && !asksOf(teamId).some((a) => a.id === request.toUpperCase())) fail('no ask ' + request + ' on the record (team request list shows them)')
+      if (after !== undefined && !/^(none|off|clear)$/i.test(after)) checkAfter(after, id)
       const patch = { ...taskFieldsFrom({ brief, doneWhen, spec: spec !== undefined ? specPathOrFail(spec) : undefined, request, context: ctxE }) }
       if (title) patch.title = title
       if (notes !== undefined) patch.notes = notes
@@ -2878,7 +2891,7 @@ async function main() {
     if (cmd === 'accept') {
       // A short helper whose task was already done (before this version) can be accepted too, just to end it.
       if (t.status !== 'review' && !(t.status === 'done' && isShort)) fail(t.id + ' is ' + t.status + ', not in Review')
-      if (t.status === 'review') changeTask(teamId, t.id, { status: 'done', stage: 'done', ...(() => { const p = gitPosition((t.owner && workdirOf(teamId, t.owner)) || null, t); return p.commits || p.branch ? { branch: p.branch, base: p.base, commits: p.commits } : {} })() }, by, auto ? 'accepted by the watchdog (no answer from ' + (parentOwner || 'the lead') + ')' : 'accepted')
+      if (t.status === 'review') changeTask(teamId, t.id, { status: 'done', stage: 'done', ...(() => { const p = gitPosition((t.owner && workFolderOf(teamId, t)) || null, t); return p.commits || p.branch ? { branch: p.branch, base: p.base, commits: p.commits } : {} })() }, by, auto ? 'accepted by the watchdog (no answer from ' + (parentOwner || 'the lead') + ')' : 'accepted')
       log(teamId, { kind: 'task', from: by, to: t.owner || 'board', text: t.id + ' accepted' + (auto ? ' (no answer from the lead)' : '') + ': ' + shortTitle(t.title), task: t.id })
       let stopped
       if (isShort) { const r = spawnSync('node', [join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs'), 'stop', nameOf(m), '--team', teamId], { encoding: 'utf8', env: process.env }); if (r.status === 0) stopped = nameOf(m) }

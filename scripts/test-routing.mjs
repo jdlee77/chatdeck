@@ -25,7 +25,7 @@ await t('relayOutcomes: unchanged, changed, timed out; a fresh relay waits; sett
   assert.equal(relayOutcomes([relay(m(3)), { t: m(2), kind: 'msg', from: 'lead', to: 'frontend', text: 'use camelCase' }], NOW)[0].outcome, 'changed', 'the lead answered itself')
   assert.equal(relayOutcomes([relay(m(11)), { ...fwd(m(10), 'x'), forwarded: 'qa' }], NOW)[0].outcome, 'timed out', 'the lead forwarding someone else\'s message does not settle it')
   assert.deepEqual(relayOutcomes([relay(m(11)), { t: m(1), kind: 'relay', from: 'backend', to: 'frontend', of: m(11), relay: 'timed out' }], NOW), [], 'settled once')
-  assert.deepEqual(relayOutcomes([relay(iso(NOW - 3 * 3600000))], NOW), [], 'older than the lookback: history')
+  assert.equal(relayOutcomes([relay(iso(NOW - 3 * 3600000))], NOW)[0].outcome, 'expired', 'older than the lookback: not delivered, and the sender is told'); assert.deepEqual(relayOutcomes([relay(iso(NOW - 25 * 3600000))], NOW), [], 'older than a day: history')
   assert.deepEqual(relayOutcomes([{ ...relay(m(30)), route: { choice: 'direct' } }, { ...relay(m(30)), from: 'lead' }, relay(m(30), 'x', 'lead')], NOW), [], 'direct, from the lead or to the lead: not relays')
   assert.match(relayEnvelope({ from: 'backend', text: 'hi', request: 'R4' }), /^<team-message from="backend" request="R4">hi<\/team-message>/)
 })

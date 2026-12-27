@@ -34,8 +34,8 @@ import { blockTracker } from './approvals.mjs'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { noteCause, readCauses, readWakes, causeFor, CAUSE_WINDOW_MS, turnTokens, progressOf, wakeRecord, appendWake } from './wakes.mjs'
 import { sweepSelftestLeaks, answerGroups, answerBatchText, isLocked, unlockedUntold, changeTask, answersDue, teamInfo } from './teamkit.mjs'
-import { relayOutcomes, relayEnvelope, RELAY_MS } from './relay.mjs'
-import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
+import { relayOutcomes, relayEnvelope, RELAY_MS, RELAY_LOOKBACK_MS } from './relay.mjs'
+import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, workFolderOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
 
 const argv = process.argv.slice(2)
 // --all: one watchdog for every team (Chatdeck starts this one); --team <id>: just that team (one look with --once,
@@ -189,8 +189,8 @@ function tick() {
   // B2/B5: snapshot a member's uncommitted work (its Doing task, else its own key); never touches its branch, index or stash.
   const snapshotOf = (m, why) => {
     try {
-      const cwd = workdirOf(id, m.name); if (!cwd) return null
       const x = boardOf(id).tasks.filter((y) => y.owner === m.name && y.status === 'doing').sort(byRank)[0]
+      const cwd = x ? workFolderOf(id, x) : workdirOf(id, m.name); if (!cwd) return null
       const r = wipSnapshot(cwd, { team: id, task: x ? x.id : '_' + m.name, why, member: m.name })
       if (r.sha) say(m.name, 'snapshot #' + r.n + ' of its uncommitted work (' + why + ')')
       return r
@@ -208,7 +208,7 @@ function tick() {
     const auto = arSetting().on
     const names = []
     for (const f of found) {
-      const x = f.task, cwd = workdirOf(id, f.owner)
+      const x = f.task, cwd = workFolderOf(id, x)
       if (DRY) { say(f.owner, 'would mark ' + x.id + ' interrupted (its conversation is gone)' + (auto ? ' and resume it' : '')); continue }
       let snap = null
       try { if (cwd) snap = wipSnapshot(cwd, { team: id, task: x.id, why: 'interrupted by a restart', member: f.owner }) } catch {}
@@ -607,6 +607,7 @@ function tick() {
         if (send([to.address, relayEnvelope(e)]).code !== 0) continue
         wakeNote(to.address, 'message', e.from)
       } else if (DRY) continue
+      else if (r.outcome === 'expired') addFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was NOT delivered: the lead did not pass it on and ' + e.to + ' could not be reached for ' + Math.round(RELAY_LOOKBACK_MS / 3600000) + ' hours. Send it again if it still holds: "' + String(e.text || '').slice(0, 300) + '"' })
       appendLog(id, { kind: 'relay', from: e.from, to: e.to, of: e.t, relay: r.outcome, text: String(e.text || '').slice(0, 200), ...(e.request ? { request: e.request } : {}) })
       if (r.outcome === 'timed out') say(e.to, 'relay from ' + e.from + ' not forwarded in ' + Math.round(RELAY_MS / MIN) + ' min: delivered it direct, no copy to the lead')
     }

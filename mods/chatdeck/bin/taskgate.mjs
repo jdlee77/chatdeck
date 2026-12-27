@@ -484,7 +484,8 @@ const READ_ONLY = new Set(['Read', 'Grep', 'Glob', 'LS', 'NotebookRead', 'WebFet
 if (READ_ONLY.has(tool)) allow()
 const teamCmd = (c) => !/^\s*(team(\.cmd)?|node\s+["']?[^"'\s]*team\.mjs["']?)\s+(--team\s+\S+\s+)?(check|install-dev|ship|release)\b/i.test(String(c)) && /^\s*(team(\.cmd)?|hc(\.exe)?|node\s+["']?[^"'\s]*team\.mjs["']?)\s/i.test(String(c) + ' ')
 // Split at && || ; outside quotes only: a quoted message may contain them ("Go ahead; tree is yours.").
-const split = (c) => String(c).replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""').split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)
+// A quoted path to team.mjs is the program, not a message: that is how the gate's own refusals write the command.
+const split = (c) => String(c).replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (m) => (/^.(?:[^`]*[\\/])?team\.mjs.$/.test(m) && !m.includes('$(') ? 'team.mjs' : '""')).split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)
 if (tool === 'Bash' && ti.command && split(ti.command).every(teamCmd)) allow()
 if (tool === 'REPL' && ti.code) {
   const cmds = [...String(ti.code).matchAll(/\$`([^`]*)`/g)].map((m) => m[1])

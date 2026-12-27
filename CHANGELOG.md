@@ -19,6 +19,13 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: evidence kept two commands apart only by their text without values, so a pass of one could hide a failure of the other. On a branch that parted from the one a task was taken on, it now starts where they part.
 - Fixed: switching a model keeps the permissions of Claude Code's `settings.json`, and a link to it stays a link.
 - Fixed: the command rules read comments, `timeout` and similar wrappers, copies with a redirect or `-t`, and PowerShell's backslash and backtick correctly.
+- Fixed: **`team start --after-reset` waits for the usage limit to reset** instead of starting at once. `--all-tools` works, flags may come before the name, and an unknown flag is refused instead of becoming part of a name.
+- Fixed: a helper that can't be started leaves no subtask behind, and `team new` can be run again when the lead couldn't start.
+- Fixed: `--after` refuses a task that doesn't exist or one that waits for this one, and counts an archived task as finished. A task a member adds for itself that has to wait is no longer put in Doing.
+- Fixed: a task handed to a running member records its branch and commits from the folder it was handed over in, not from the member's own.
+- Fixed: a terminal of your own that belongs to no team counts as you, not as a member.
+- Fixed: the task gate accepts a quoted path to `team.mjs`, the way its own messages write the command.
+- Fixed: when a message sent through the lead couldn't be delivered for two hours, it was dropped without a word. Its sender is now told.
 
 ## 0.1.24 (2026-12-19)
 

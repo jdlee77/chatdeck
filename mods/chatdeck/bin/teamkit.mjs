@@ -590,6 +590,8 @@ export function endedHint(id, name, former) {
 }
 
 /** Where a member works: its recorded worktree, else the folder it ended in, else null (the caller picks a fallback). */
+/** The folder a task's work is in: the one it was handed over in, while that member has it, else its owner's own. */
+export const workFolderOf = (id, t) => (t.work_in && t.work_in.owner === t.owner && existsSync(t.work_in.path) ? t.work_in.path : t.owner ? workdirOf(id, t.owner) : null)
 export function workdirOf(id, name) {
   const wt = (readJson(join(dirOf(id), 'worktrees.json'), {}) || {})[name]
   if (wt && wt.path && existsSync(wt.path)) return wt.path
