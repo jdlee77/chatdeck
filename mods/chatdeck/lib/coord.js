@@ -12,7 +12,7 @@ import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
 import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
 import { deadlineLeft, unlockText } from "./deadline.js";
-import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, send, mono, hhmm, railFolded, span, openConvo, ago } from "./common.js";
+import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, send, mono, hhmm, railFolded, span, openConvo, ago, liveMembers } from "./common.js";
 
 // Narrower than this (logical px) and Coordination shows one thing at a time: the team, a member's chat, or the log.
 const NARROW = 720;
@@ -231,10 +231,7 @@ export class Coord extends View {
   }
   members() {
     const id = this.teamId();
-    return terminals().filter((x) => x.state === "live" && x.labels?.team === id).map((x) => ({
-      address: x.address, name: x.labels["chatdeck.name"] || x.name || x.address, role: x.labels.role || "worker", life: x.labels.life || "worker",
-      model: x.labels["chatdeck.model"] || "", effort: x.labels["chatdeck.effort"] || "", picked: x.labels["chatdeck.picked"] || "", task: x.labels["chatdeck.task"] || "", status: x.status === "error" ? "blocked" : x.status, parent: x.parent,
-    }));
+    return liveMembers().filter((m) => m.team === id).map((m) => (m.status === "error" ? { ...m, status: "blocked" } : m));
   }
 
   // One embedded chat, always showing the selected member; released (timers and all) when nobody is selected.

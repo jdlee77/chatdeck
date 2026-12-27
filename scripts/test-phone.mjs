@@ -5,7 +5,7 @@ import http from 'node:http'
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, statSync, rmSync, mkdirSync, realpathSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { pickNow, pickShift, pickNights, pickBriefing } from '../mods/chatdeck/bin/phoneview.mjs'
+import { pickNow, pickShift, pickNights, pickBriefing, shownTitle } from '../mods/chatdeck/bin/phoneview.mjs'
 import { phoneServer, listen } from '../mods/chatdeck/bin/phone.mjs'
 import { phoneLock, memoryStore, fileStore, badPin } from '../mods/chatdeck/bin/phonelock.mjs'
 import { RULES } from '../mods/chatdeck/bin/phonerules.mjs'
@@ -201,7 +201,24 @@ await t('Chatdeck counts what the sidebar shows, and no title gets into the file
   const { countUp } = await ui.load('phonenow.js')
   const c = (space, status, address) => ({ space, status, address, task: S, title: S }), o = { now: 7, spaces: [{ id: 's1', name: 'Bill' }, { id: 's2', name: 'Away' }, { id: 's3', name: 'Empty' }], live: [c('s1', 'working', 'a'), c('s1', 'blocked', 'b'), c('s1', 'strange', 'c'), c('s2', 'working', 'd')],
     teams: [{ id: 't1', name: 'Team' }, { id: 't2', name: 'Nobody there' }, { id: 't3', name: 'System', system: true }, { id: 'selftest-1', name: 'x' }], members: [{ team: 't1', status: 'error' }, { team: 't1', status: 'done' }, { team: 't3', status: 'working' }, { team: 'selftest-1', status: 'working' }], hidden: { spaces: { s2: true }, convos: {}, teams: {} } }
-  const x = countUp(o); assert.deepEqual(x, { at: 7, spaces: [{ name: 'Bill', counts: { blocked: 1, working: 1, done: 0, idle: 1 } }, { name: 'Empty', counts: { blocked: 0, working: 0, done: 0, idle: 0 } }], teams: [{ name: 'Team', counts: { blocked: 1, working: 0, done: 1, idle: 0 } }] }); assert.ok(!JSON.stringify(x).includes(S))
+  const x = countUp(o); assert.deepEqual(x, { at: 7, spaces: [{ name: 'Bill', counts: { blocked: 1, working: 1, done: 0, idle: 1 } }, { name: 'Empty', counts: { blocked: 0, working: 0, done: 0, idle: 0 } }], teams: [{ id: 't1', name: 'Team', counts: { blocked: 1, working: 0, done: 1, idle: 0 }, members: [{ parent: null, status: 'blocked', title: null }, { parent: null, status: 'done', title: null }].map((m) => ({ name: undefined, role: undefined, life: undefined, ...m })), ties: [] }] }); assert.ok(!JSON.stringify(x).includes(S))
   o.live[3].status = 'blocked'; assert.deepEqual(countUp(o).spaces[1], { name: 'Away', counts: { blocked: 1, working: 0, done: 0, idle: 0 } })
+})
+await t('a real team gets to the page: names, states, titles and counts, and not a word of what was said', async () => {
+  const { tellPhone } = await ui.load('phonenow.js'), root = realpathSync(mkdtempSync(join(tmpdir(), 'phoneteam-'))), at = (f) => join(root, 'chatdeck-data', f), e = (from, to, more) => JSON.stringify({ t: new Date().toISOString(), kind: 'msg', from, to, text: S, ...more })
+  put(at('phone/lock.json'), { hash: 'x' }); put(at('phone/share.json'), { owner: 'o' }); put(at('phone/run.json'), { pid: 1, beat: Date.now() }); put(at('teams/t1/team.json'), { id: 't1', name: 'Shop', cwd: '/' + S })
+  put(at('teams/t1/log.jsonl'), [e('lead', 'api'), e('api', 'lead'), e('you', 'api'), e('gone', 'api'), e('lead', 'web', { kind: 'note' })].join('\n') + '\n')
+  put(at('teams/t1/board.json'), { tasks: [{ id: 'T1', title: 'Round to whole cents', owner: 'api', status: 'doing', brief: S, notes: S }, { id: 'T2', title: 'From you: ' + S, notes: S, owner: 'web', status: 'doing' }, { id: 'T3', title: 'T1 part: ' + S, parent: 'T1', owner: 'aid', status: 'doing' }, { id: 'T4', title: 'Not started ' + S, owner: 'lead', status: 'todo' }] })
+  const m = (address, name, status, more) => ({ address, name, status, state: 'live', parent: '@1', labels: { team: 't1', 'chatdeck.name': name, role: 'worker', life: 'worker', 'chatdeck.task': S, ...more } })
+  ui.host.set({ home: () => root, appHome: () => root, shared: { 'chatdeck.phoneOn': true }, setShared() {}, spaces: () => [], readTextFile: async (p) => readFileSync(p, 'utf8'), terminals: () => [{ ...m('@1', 'lead', 'idle', { role: 'lead' }), parent: null }, m('@2', 'api', 'working'), m('@3', 'web', 'error'), { ...m('@4', 'aid', 'done', { role: 'helper', life: 'short' }), parent: '@2' }, { ...m('@5', 'over', 'idle'), state: 'ended' }] })
+  await tellPhone(); const raw = readFileSync(at('phone/now.json'), 'utf8'); assert.ok(!raw.includes(S), raw); assert.ok(!/@\d/.test(raw))
+  const [x] = pickNow(phoneData({ ...process.env, HERDR_APP_HOME: root }).data().now).teams; assert.deepEqual([x.id, x.name, x.counts], ['t1', 'Shop', { blocked: 1, working: 1, done: 1, idle: 1 }]); assert.deepEqual(x.ties, [{ a: 'lead', b: 'api', n: 2, direct: 0, via: 0, recent: 2 }])
+  assert.deepEqual(x.members.map((y) => [y.name, y.role, y.parent, y.status, y.title]), [['lead', 'lead', null, 'idle', null], ['api', 'worker', 'lead', 'working', 'Round to whole cents'], ['web', 'worker', 'lead', 'blocked', 'A message from you'], ['aid', 'helper', 'api', 'done', 'Part of: Round to whole cents']])
+  rmSync(root, { recursive: true })
+})
+await t('a title never carries a message, code or a file name', () => {
+  const T = [{ id: 'T9', title: 'Fix the total' }, { id: 'T1', title: 'From you: ' + S }], is = (x, y) => assert.equal(shownTitle({ title: x }, T), y, x)
+  is('From lead: ' + S, 'A message from lead'); is('T9 part: ' + S, 'Part of: Fix the total'); is('T1 part: ' + S, 'Part of: A message from you'); is('T8 part: ' + S, 'Part of another task'); is('Fix src/pay/card.js and .env', 'Fix a file and a file'); is('Run `rm -rf x` again', 'Run some code again')
+  for (const x of ['C:\\Users\\me\\app', '/home/me/app', '~/notes/x', 'README.md']) is('Open ' + x, 'Open a file'); for (const x of ['Show and/or 1/2 of the total', 'Upgrade to Node.js 22, v1.2', 'Say this. Then that']) is(x, x); assert.equal(shownTitle(null), null)
 })
 console.log('test-phone: ' + n + ' passed')

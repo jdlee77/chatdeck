@@ -17,6 +17,9 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
 4. **The team map:** tap a team and its map opens, laid out as in Coordination: the lead in the middle, workers and helpers around it, each with its name and a colour for
    working, needs you, done or idle. A line is thicker where more messages went, with the number on it. Under the map each member is listed with the title of its
    current task. **Back** returns.
+   - Chatdeck itself makes some board tasks out of a message, and then the title is what was said. Those show "A message from you", "A message from lead" or "Part of: " and the
+     larger task's title instead.
+   - Code between backticks and names of files and folders are taken out of every task title, a Night Shift's too: "Fix a file". It goes by how a name looks, so an unusual one can slip through.
 
 It refreshes every 10 seconds while open and says how old the information is.
 
@@ -68,7 +71,7 @@ No part is written twice, and each does one job:
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
-| `lib/phonenow.js` | In Chatdeck: the counts for Now, written only while the page is on. |
+| `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. |
 | `phone/` | The page in the browser; `phone/map.js` is the team map. Only draws, and always as text. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
@@ -82,7 +85,7 @@ No part is written twice, and each does one job:
 - **Reused:** the Night Shift picture (`bin/nightview.mjs`), the list of shifts (`allShifts`) and the briefing files (`docOf`). The words, sentences and colours for a shift are in one
   file, `bin/looks.mjs`, that the app and the page both read.
 - The current `state` and `view` jobs also tidy up after a shift that was cut off. The page must only read, so the reading is split from the tidying first.
-- Chatdeck writes the counts for **Now** to one small file. The conversation titles never enter it.
+- Chatdeck writes the counts for **Now** and the team maps to one small file. Conversation titles and messages never enter it.
 - Briefings are written by an agent, so they are treated as untrusted text: shown as text, never run as part of the page. One is opened by its
   number in the list, never by a path.
 - No outside scripts, fonts or images; the page isn't stored by the browser. No new packages.
@@ -100,7 +103,7 @@ Each is shown working before the next starts.
 The team map, the same way:
 
 1. **Made-up teams,** on the computer (`node phone.mjs sample`). Built.
-2. **Real teams,** on your phone. Until then a real team can't be tapped.
+2. **Real teams,** on your phone. Built; not yet seen on a real phone.
 3. **A running Night Shift** as the same map.
 
 Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right

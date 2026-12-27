@@ -696,8 +696,10 @@ export async function listTeams() {
 
 /** How many questions of a team wait for the person. */
 export async function openAsks(id) { const q = await readJson(DATA() + "/teams/" + id + "/questions.json"); return (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
-/** The live members of every team, as lib/hiding.js wants them. */
-export const liveMembers = () => terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({ team: x.labels.team, status: x.status }));
+/** The live members of every team. */
+export const liveMembers = () => terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({
+  team: x.labels.team, address: x.address, name: x.labels["chatdeck.name"] || x.name || x.address, role: x.labels.role || "worker", life: x.labels.life || "worker",
+  model: x.labels["chatdeck.model"] || "", effort: x.labels["chatdeck.effort"] || "", picked: x.labels["chatdeck.picked"] || "", task: x.labels["chatdeck.task"] || "", status: x.status, parent: x.parent }));
 
 // A team's log (log.jsonl), kept per team and read again only for the lines added since: the log only grows, and
 // parsing all of it every few seconds (one team's is hundreds of KB) was steady work on Herdr's UI thread. Coordination

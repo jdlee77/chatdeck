@@ -50,7 +50,7 @@ const drawBlock = (b) => (b.items ? el(b.k, null, b.items.map((x) => el('li', nu
 let data = null, got = 0, lost = false, brief = null, locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says
 const lockButton = () => el('button.lock', { type: 'button', onclick: lockUp }, 'Lock')
 const open = () => (/^#briefing-([\w-]+)$/.exec(location.hash) || [])[1] || null
-const openTeam = () => (/^#team-(.+)$/.exec(location.hash) || [])[1] || null
+const openTeam = () => { const id = (/^#team-(.+)$/.exec(location.hash) || [])[1]; try { return id ? decodeURIComponent(id) : null } catch { return null } }
 const backTo = () => el('header', null, el('button.back', { type: 'button', onclick: () => { location.hash = '' } }, '‹ Back'), el('span.grow'), lockButton())
 /** How old what is shown is, when that needs saying. */
 const stale = (d, what) => { const age = Date.now() - (d.now.at ?? 0); return lost ? el('p.warn', null, 'Can\'t reach the computer. This was ' + ago(Date.now() - got) + '.') : age > OLD && el('p.warn', null, d.now.at ? 'Chatdeck isn\'t reporting. ' + what + ' from ' + ago(age) + '.' : 'Chatdeck hasn\'t reported yet. Is it open on the computer?') }
@@ -59,7 +59,7 @@ function main() {
   return [el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && el('p.quiet', null, 'Made-up data, to look at the page.'),
     stale(d, 'Now and Teams are'),
-    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map((x) => group(x)))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map((x) => group(x, x.members.length > 0 && 'team-' + x.id)))),
+    section('Now', !d.now.at ? el('p.quiet', null, 'Not known yet.') : empty ? el('p.quiet', null, 'Nothing is open.') : el('div.card', null, d.now.spaces.map((x) => group(x)))), d.now.teams.length > 0 && section('Teams', el('div.card', null, d.now.teams.map((x) => group(x, x.members.length > 0 && 'team-' + encodeURIComponent(x.id))))),
     section('Night Shift', shift(d.shift)), section('Morning Briefings', nights(d.nights))]
 }
 function briefing(id) {
