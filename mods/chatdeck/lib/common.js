@@ -458,8 +458,8 @@ export const useCx = (cx) => { if (cx && typeof cx.sleep === "function") napCx =
 const napFor = (ms) => (napCx ? napCx.sleep(ms) : Promise.resolve());
 export function sendMessage(addr, text, opts = {}) {
   if (!addr || !text) return;
-  if (!opts.retry && isDuplicate(lastSent[addr], text)) return;
-  lastSent[addr] = { text, at: Date.now() };
+  if (!opts.retry && !opts.queued && isDuplicate(lastSent[addr], text)) return;
+  lastSent[addr] = { text, at: Date.now() }; // also for one that is only queued: a double click must not queue it twice. queued: it comes from the queue, so it is that one, not a second
   if (sendingOf(addr) && !opts.force) { patchS("queue", addr, [...(S("queue", {})[addr] || []), { id: String(Date.now()), text }]); return; }
   const id = opts.id ?? String(Date.now());
   patchS("sending", addr, { id, text, at: Date.now() });
@@ -715,7 +715,7 @@ export function dispatchQueues() {
     if (first.failed) continue; // waits for you: Send now, edit or remove
     dispatching.add(addr);
     patchS("queue", addr, rest.length ? rest : undefined);
-    sendMessage(addr, first.text, { id: first.id, force: true }); // marks it "sending" at once, which holds the rest
+    sendMessage(addr, first.text, { id: first.id, force: true, queued: true }); // marks it "sending" at once, which holds the rest
     dispatching.delete(addr);
   }
 }

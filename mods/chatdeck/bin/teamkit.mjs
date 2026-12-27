@@ -51,7 +51,7 @@ export function readJson(path, fallback) { try { return JSON.parse(readFileSync(
 export function writeJson(path, v) { mkdirSync(dirname(path), { recursive: true }); const tmp = path + '.tmp'; writeFileSync(tmp, JSON.stringify(v, null, 2)); renameSync(tmp, path) }
 export const teamFile = (id, name) => join(dirOf(id), name)
 export function appendLog(id, entry) { appendLogLine(dirOf(id), { t: now(), ...entry }) }
-export function readLog(id) { try { return readFileSync(join(dirOf(id), 'log.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
+export const readLog = (id) => readLogSince(dirOf(id)) // a damaged line is skipped, the rest is read
 export const teamInfo = (id) => readJson(join(dirOf(id), 'team.json'), null)
 
 // Log archiving lives in logarchive.mjs; these take the team id.

@@ -337,7 +337,7 @@ export class Chat extends View {
     if (op === "now") {
       const [item] = q.splice(i, 1);
       const st = this.status();
-      sendMessage(this.addr, item.text, { id: item.id, force: true, interrupt: st === "working", typed: item.typed, retry: item.typed }); // typed: already in the terminal, only Enter is needed
+      sendMessage(this.addr, item.text, { id: item.id, force: true, interrupt: st === "working", typed: item.typed, retry: item.typed, queued: true }); // typed: already in the terminal, only Enter is needed
     }
     patchS("queue", this.addr, q.length ? q : undefined);
     cx.notify();
@@ -775,7 +775,7 @@ export class Chat extends View {
     if (q.length) {
       const failedN = q.filter((x) => x.failed).length;
       body.push(h_flex().self_end().gap(10).items_center().text_size(12).text_color(t.dim).child(q.length + " queued · " + (failedN ? "one didn't send" : "sends when this turn ends"))
-        .child(btn(t, "q-all", "Send all now", (_e, cx) => { const all = q.map((x) => x.text).join("\n\n"); patchS("queue", addr, undefined); sendMessage(addr, all, { force: true, interrupt: this.status() === "working" }); })));
+        .child(btn(t, "q-all", "Send all now", (_e, cx) => { const all = q.map((x) => x.text).join("\n\n"); patchS("queue", addr, undefined); sendMessage(addr, all, { force: true, queued: true, interrupt: this.status() === "working" }); })));
       q.forEach((m, i) => body.push(v_flex().self_end().max_w("72%").items_end().gap(4)
         .child(div().rounded_tl(14).rounded_tr(14).rounded_bl(14).rounded_br(4).border(1).border_dashed().border_color(m.failed ? t.blocked : t.dim).py(10).px(14).text_size(14).text_color(t.muted).child(m.text))
         .child(h_flex().gap(4).items_center().child(div().text_size(11).text_color(m.failed ? t.blocked : t.dim).child(m.failed ? "Couldn't send: " + m.failed : "Queued " + (i + 1) + " of " + q.length))

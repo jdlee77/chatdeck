@@ -95,6 +95,14 @@ export class Coord extends View {
     this.log = []; this.board = { tasks: [] }; this.requests = []; this.questions = []; this.holds = []; this.heldReports = []; this.closing = []; this.kits = {}; this.ctxOf = {}; this.digest = null; this.changed = null; this.resumeModal = null; this.billing = ""; this.billEdit = false;
   }
 
+  // The panels, picks and half-made choices belong to the team they were opened for: a button left standing would act on the team shown now.
+  followTeam() {
+    const id = this.teamId(); if (this.uiTeam === id) return;
+    const first = this.uiTeam === undefined; this.uiTeam = id; if (first) return;
+    this.panel = null; this.confirmDel = false; this.perms = null; this.permSel = new Set(); this.links = null; this.panelErr = null; this.boardErr = null;
+    this.qPick = {}; this.qFold = {}; this.qIns = {}; this.answering = null; this.answerIn?.set_value(""); this.pair = null; this.taskFor = null; this.taskOpen = null; this.cardMenu = null; this.membersMenu = false; this.resumeModal = null;
+  }
+
   load(cx) {
     if (this.loading) return;
     this.loading = true;
@@ -412,8 +420,8 @@ export class Coord extends View {
     this.teamCmd(["answer", qid, text], cx, (r) => { this.panelErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim(); });
   }
   loadPerms(cx) {
-    this.perms = { loading: true }; cx.notify();
-    this.teamCmd(["perms"], cx, (r) => { try { this.perms = JSON.parse(r.stdout); } catch { this.perms = { error: String(r.stderr || r.stdout || "").replace(/^team: /, "").trim().slice(0, 200) }; } });
+    const id = this.teamId(); this.perms = { loading: true }; cx.notify();
+    this.teamCmd(["perms"], cx, (r) => { if (this.teamId() !== id) return; try { this.perms = JSON.parse(r.stdout); } catch { this.perms = { error: String(r.stderr || r.stdout || "").replace(/^team: /, "").trim().slice(0, 200) }; } });
   }
   // T213: the teams, and which are linked with this one (team links / teams); Link and Unlink run team link|unlink as you.
   loadLinks(cx) {
@@ -422,6 +430,7 @@ export class Coord extends View {
     cx.spawn(async (cx) => {
       const run = (args) => exec("node", [BIN() + "/team.mjs", ...args], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
       const [l, all] = [await run(["links", id]), await run(["teams"])];
+      if (this.teamId() !== id) return; // another team is shown now
       try { this.links = { linked: JSON.parse(l.stdout).linked || [], teams: JSON.parse(all.stdout).map((x) => ({ id: x.id, name: x.name })) }; }
       catch { this.links = { error: String(l.stderr || all.stderr || "could not read the links").replace(/^team: /, "").trim().slice(0, 200), linked: [], teams: [] }; }
       cx.notify();
@@ -977,6 +986,7 @@ export class Coord extends View {
     const t = theme();
     const req = S("newTeam", 0);
     if (req !== this.newReq) { this.newReq = req; if (!this.creating) this.creating = true; }
+    this.followTeam();
     const id = this.teamId();
     const team = this.teams.find((x) => x.id === id);
     const ms = this.members();

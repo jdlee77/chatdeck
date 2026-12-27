@@ -200,7 +200,7 @@ function log(id, entry) {
   appendLogLine(dirOf(id), { t: now(), ...entry })
 }
 function readLog(id) {
-  try { return readFileSync(join(dirOf(id), 'log.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] }
+  return readLogSince(dirOf(id)) // a damaged line is skipped, the rest is read
 }
 function teamInfo(id) { try { return JSON.parse(readFileSync(join(dirOf(id), 'team.json'), 'utf8')) } catch { return null } }
 function members(id) {
@@ -1319,10 +1319,15 @@ async function main() {
     const held = takeHeldReports(teamId)
     const fy = takeFyis(teamId, nameOf(leadM))
     const r = hc(['send', leadM.address, (fy.length ? fyiBlock(fy) + '\n\n' : '') + [...held.map((h) => h.envelope), envelope].join('\n\n')])
-    if (r.code !== 0) { for (const h of held) addHeldReport(teamId, h); for (const f of fy) addFyi(teamId, f) }
-    else noteCause(teamId, nameOf(leadM), 'report', myName)   // T92 wake ledger
-    return r.code === 0 ? 'sent' : 'failed'
+    if (r.code !== 0) { // nothing is lost: it waits with the held reports, and the watchdog tries again
+      for (const h of held) addHeldReport(teamId, h); for (const f of fy) addFyi(teamId, f)
+      addHeldReport(teamId, { from: myName, envelope }); ensureWatchdog(teamId)
+      return 'queued'
+    }
+    noteCause(teamId, nameOf(leadM), 'report', myName)   // T92 wake ledger
+    return 'sent'
   }
+  const QUEUED_NOTE = 'NOT delivered yet: Herdr could not hand it to the lead (it may be waiting on a question or permission). It is kept and goes out as soon as the lead can take it; don\'t send it again.'
   const HELD_NOTE = 'Held for the lead: it is idle, and a report that asks nothing goes out with the next ones, within about ' + Math.round(REPORT_HOLD_MS / 60000) + ' minutes. Something it must see at once: add --now. If you have another task on the board, take it now instead of waiting.'
 
   if (cmd === 'smoke') { // team smoke: render every part of the mod in a scratch copy (bin/smoke.mjs); `team help verify` says what it can and cannot show
@@ -1914,8 +1919,16 @@ async function main() {
     if (rm) {
       const w = all[rm.toLowerCase()]; if (!w) fail('no worktree for ' + rm + '. Worktrees: ' + (Object.keys(all).join(', ') || 'none'))
       if (findMember(rm.toLowerCase())) fail(rm + ' is still running in it: team stop ' + rm + ' first')
+      // A handoff leaves two members with one folder, and a folder with commits on no branch is the only thing that keeps them.
+      const shared = Object.keys(all).filter((n) => n !== rm.toLowerCase() && resolve(all[n].path) === resolve(w.path)), user = shared.find((n) => findMember(n))
+      if (user) fail(user + ' works in this folder too (' + w.path + '): team stop ' + user + ' first')
+      if (existsSync(w.path) && git(w.path, ['symbolic-ref', '-q', 'HEAD']).code !== 0) {
+        const n = git(w.path, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--tags', '--remotes'])
+        if (n.code === 0 && Number(n.out) > 0) fail(n.out + ' commit' + (n.out === '1' ? '' : 's') + ' in ' + w.path + ' are on no branch and would be lost. Keep them first: git -C "' + w.path + '" switch -c work/' + rm.toLowerCase())
+      }
       if (existsSync(w.path)) { const r = git(w.root, ['worktree', 'remove', w.path]); if (r.code !== 0) fail('git refused: ' + (r.err || r.out).slice(0, 300) + ' (commit or push its work first)') }
-      delete all[rm.toLowerCase()]; writeFileSync(worktreesFile(teamId), JSON.stringify(all, null, 2))
+      for (const n of [rm.toLowerCase(), ...shared]) delete all[n]
+      writeFileSync(worktreesFile(teamId), JSON.stringify(all, null, 2))
       out({ removed: rm, path: w.path }); return
     }
     out(Object.entries(all).map(([n, w]) => { const st = existsSync(w.path) ? git(w.path, ['status', '--porcelain', '--branch']) : null; const lines = st ? st.out.split('\n') : []; return { name: n, path: w.path, branch: st ? (lines[0] || '').replace(/^## /, '') : 'missing', changed: st ? lines.slice(1).filter(Boolean).length : undefined, running: !!findMember(n) } }))
@@ -2315,7 +2328,7 @@ async function main() {
       const t = changeTask(teamId, tid, { status: isShort ? 'review' : 'done', ...(isShort ? {} : { stage: 'done' }), ...gitFields, result: note || undefined, done, ...(evidence ? { evidence } : {}), ...(isShort ? { reviewAt: now() } : {}) }, myName, (isShort ? 'done, in Review' : 'done') + (done.summary ? ': ' + done.summary.split('\n')[0].slice(0, 80) : ''))
       if (!t) fail('no task ' + tid)
       // A member's "task done" is its report: the lead gets the result as a message, so there is no separate team report.
-      let reported = false
+      let reported = false, unsent = null
       if (myName !== 'lead' && myName !== 'you') {
         const starterM = reviewer ? findMember(reviewer) : helperShort && labelsOf(myTerm)['chatdeck.starter'] ? findMember(labelsOf(myTerm)['chatdeck.starter']) : null // T136: a helper a member started reports to that member; T220: a subtask to its parent's owner
         const leadM = starterM || rosterOf().find((m) => m.labels.role === 'lead')
@@ -2324,7 +2337,7 @@ async function main() {
           const answered = open.length === 1 ? closeRequest(teamId, open[0].id, { by: myName, matched: true }) : null
           const body = t.id + ' done: ' + shortTitle(t.title) + (note ? '\n' + note : '') + '\n' + doneLines(done).join('\n') + (evLines.length ? '\n' + evLines.join('\n') : '') + contextBlock(ctxDone) + (done.children ? '\nSubtasks:\n' + done.children.map((x) => '  ' + x).join('\n') : '') + (isShort ? '\n(' + (helperShort ? 'Short helper' : 'Subtask of ' + parentOf(t)) + ', in Review: team accept ' + t.id + ' takes it' + (helperShort ? ' and ends ' + myName : '') + '; team reject ' + t.id + ' "<what to fix>" sends it back.)' : '')
           const how = starterM ? (hc(['send', starterM.address, '<team-message from="' + myName + '">' + body + '</team-message>']).code === 0 ? (noteCause(teamId, nameOf(starterM), 'report', myName), 'sent') : 'failed') : deliverToLead(leadM, '<team-message from="' + myName + '"' + (answered ? ' re="' + answered.id + '"' : '') + '>' + body + '</team-message>', !nowFlag && !answered && !flagged && isRoutineReport(note))   // T179: a short helper's routine result is held like any other (it waits in Review for the lead anyway)
-          if (how !== 'failed') { reported = how; log(teamId, { kind: 'msg', from: myName, to: starterM ? nameOf(starterM) : 'lead', text: body, route: { choice: 'direct', why: 'task done' }, task: t.id, ...(how === 'held' ? { held: true } : {}), ...(answered ? { re: answered.id } : {}) }) }
+          if (how !== 'failed') { reported = how; log(teamId, { kind: 'msg', from: myName, to: starterM ? nameOf(starterM) : 'lead', text: body, route: { choice: 'direct', why: 'task done' }, task: t.id, ...(how === 'held' || how === 'queued' ? { held: true } : {}), ...(answered ? { re: answered.id } : {}) }) } else unsent = nameOf(starterM)
         }
       }
       log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + (isShort ? ' done, in Review: ' : ' done: ') + shortTitle(t.title) + (note && !reported ? ' (' + note.slice(0, 200) + ')' : ''), task: t.id })
@@ -2335,7 +2348,7 @@ async function main() {
       const nextT = helperShort || stillDoing ? null : nextTaskFor(teamId, myName) || [...boardOf(teamId).tasks].sort(byRank).find((x) => x.owner === myName && x.status === 'todo' && !isLocked(x))
       // Requests this member is still waiting on: worth closing when the task they were for is done.
       const stillWaiting = requestsOf(teamId).filter((x) => x.status === 'open' && x.from === myName).map((x) => x.id + ' (to ' + x.to + ')')
-      out({ ...t, history: undefined, evidence: evidence ? { summary: evLines, flags: evidence.flags.filter((f) => f.level !== 'info').map((f) => f.text) } : undefined, reported: reported === 'held' ? HELD_NOTE.replace('Held for the lead', 'Your result is held for the lead') : reported ? 'The lead has your result as a message; no separate team report needed.' : undefined, next: stillDoing ? 'You still have ' + stillDoing.id + ' "' + shortTitle(stillDoing.title, 60) + '" in Doing: start on it now, in this turn.' : nextT ? nextT.id + ' "' + shortTitle(nextT.title, 60) + '": take it with team task take ' + nextT.id + ' and start on it now, in this turn.' : undefined, ...(stillWaiting.length ? { stillWaiting: 'You still have open requests: ' + stillWaiting.join(', ') + '. If you no longer need an answer: team requests --close <id>.' } : {}), tip , ...(isShort ? { review: 'Your result is with ' + (reviewer || labelsOf(myTerm)['chatdeck.starter'] || 'the lead') + ' for review: it accepts it' + (helperShort ? ' (you end)' : '') + ' or sends it back with what to fix.' + (helperShort ? ' End your turn now.' : '') } : {}) })
+      out({ ...t, history: undefined, evidence: evidence ? { summary: evLines, flags: evidence.flags.filter((f) => f.level !== 'info').map((f) => f.text) } : undefined, reported: unsent ? 'Your result did NOT reach ' + unsent + ' (hc send failed). It is on the board; tell it yourself: team send ' + unsent + ' "' + t.id + ' is done, in Review".' : reported === 'queued' ? QUEUED_NOTE : reported === 'held' ? HELD_NOTE.replace('Held for the lead', 'Your result is held for the lead') : reported ? 'The lead has your result as a message; no separate team report needed.' : undefined, next: stillDoing ? 'You still have ' + stillDoing.id + ' "' + shortTitle(stillDoing.title, 60) + '" in Doing: start on it now, in this turn.' : nextT ? nextT.id + ' "' + shortTitle(nextT.title, 60) + '": take it with team task take ' + nextT.id + ' and start on it now, in this turn.' : undefined, ...(stillWaiting.length ? { stillWaiting: 'You still have open requests: ' + stillWaiting.join(', ') + '. If you no longer need an answer: team requests --close <id>.' } : {}), tip , ...(isShort ? { review: 'Your result is with ' + (reviewer || labelsOf(myTerm)['chatdeck.starter'] || 'the lead') + ' for review: it accepts it' + (helperShort ? ' (you end)' : '') + ' or sends it back with what to fix.' + (helperShort ? ' End your turn now.' : '') } : {}) })
       return
     }
     if (sub === 'show') { // the board, then the archive (team board archive)
@@ -2527,6 +2540,7 @@ async function main() {
     const fyNow = takeFyis(teamId, nameOf(target))
     noteCause(teamId, nameOf(target), 'message', myName)
     const r = hc(['send', target.address, (fyNow.length ? fyiBlock(fyNow) + '\n\n' : '') + '<team-message from="' + myName + '" urgent="true">' + text + '</team-message>' + note])
+    if (r.code !== 0) for (const f of fyNow) addFyi(teamId, f) // they go with the next message
     if (r.code !== 0) fail('could not deliver to ' + to + (st === 'blocked' ? ': it is waiting on a question or permission' : '') + ': ' + (r.stderr || r.stdout).trim().split('\n')[0])
     log(teamId, { kind: 'msg', from: myName, to, text, route: { choice: 'direct', why: interrupted ? 'interrupted its turn' : 'it was not working, so sent as is' }, urgent: true })
     out({ sent: 'direct', interrupted })
@@ -2615,7 +2629,8 @@ async function main() {
     if (!request && FWD && FWD.request) request = requestsOf(teamId).find((x) => x.id === FWD.request && x.status === 'open' && x.to === nameOf(target)) || null
     const reqAttr = request ? ' request="' + request.id + '"' : '', reAttr = answered ? ' re="' + answered.id + '"' : ''
     const reqNote = request ? '\n\n(' + request.id + ': ' + request.from + ' is waiting for your answer. Reply with: team send ' + request.from + ' "<answer>" --re ' + request.id + (request.from === 'lead' ? ' , or team report "<answer>" --re ' + request.id : '') + ')' : ''
-    const withFyis = (m, body) => { const fy = takeFyis(teamId, nameOf(m)); return (fy.length ? fyiBlock(fy) + '\n\n' : '') + body }
+    let fyTaken = []
+    const withFyis = (m, body) => { const fy = fyTaken = takeFyis(teamId, nameOf(m)); return (fy.length ? fyiBlock(fy) + '\n\n' : '') + body }
     const leadM = rosterOf().find((m) => m.labels.role === 'lead')
     let route = { choice: 'direct' }
     const involvesLead = to === 'lead' || target.labels.role === 'lead' || myName === 'lead' || labelsOf(myTerm).role === 'lead'
@@ -2637,10 +2652,9 @@ async function main() {
     const correction = cmd === 'send' && !fyi && !queueFlag && !viaLead && target.labels.role !== 'lead' && tState === 'working' && (isLead() || myName === 'lead')
       ? correctionOf({ text, reAsk, marked: correctionFlag, asks: asksOf(teamId), firstBrief: isFirstBrief(readLog(teamId), nameOf(target)) }) : null
     let interrupted = null
-    let held = false, autoTask = null, noted = null
-    if (viaLead) deliverToLead(leadM, ('<team-message from="' + myName + '" to="' + to + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message> Pass it on unchanged with "team forward ' + to + ' --from ' + myName + '" (add a short note if needed), change it, or answer it yourself.'), false)
-    else if (target.labels.role === 'lead' && myName !== 'lead' && myName !== 'you') held = deliverToLead(target, '<team-message from="' + myName + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message>', !reportNow && !request && !answered && !FWD && isRoutineReport(text)) === 'held'
-    else {
+    let held = false, queued = false, autoTask = null, noted = null
+    if (viaLead) queued = deliverToLead(leadM, ('<team-message from="' + myName + '" to="' + to + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message> Pass it on unchanged with "team forward ' + to + ' --from ' + myName + '" (add a short note if needed), change it, or answer it yourself.'), false) === 'queued'
+    else if (target.labels.role === 'lead' && myName !== 'lead' && myName !== 'you') { const how = deliverToLead(target, '<team-message from="' + myName + '"' + reqAttr + reAttr + '>' + text + reqNote + '</team-message>', !reportNow && !request && !answered && !FWD && isRoutineReport(text)); held = how === 'held'; queued = how === 'queued' } else {
       // Work for a member at rest with nothing on the board: the board's gate would stop it from doing anything, so the message alone woke it to no effect.
       // The message becomes a task for it (todo; the gate hands it over at its first step, and the message names it). --no-task: just information.
       // A3: a member that already has a task in Doing gets the text in that task's notes (time, sender), so nothing it is told exists only in a message.
@@ -2664,11 +2678,12 @@ async function main() {
       const urgentAttr = interrupted ? ' urgent="true"' : '', stopNote = interrupted ? ' (You were stopped mid-turn for this: a correction from the person. Take it into account now, then carry on or change course.)' : ''
       const sent = hc(['send', target.address, withFyis(target, '<team-message from="' + myName + '"' + urgentAttr + reqAttr + reAttr + '>' + text + (autoTask ? '\n\n(' + autoTask.id + ' is on the board for you: take it with team task take ' + autoTask.id + '.)' : '') + (noted ? '\n\n(Added to the notes of ' + noted + ', your task in Doing: team task show ' + noted + '.)' : '') + reqNote + '</team-message>' + stopNote)])
       if (sent.code !== 0) { // not fail(): by now a request may be open, an answered one closed, and a task added; say exactly that
+        for (const f of fyTaken) addFyi(teamId, f) // they go with the next message
         const left = [autoTask ? autoTask.id + ' is on ' + nameOf(target) + "'s board" : '', request ? request.id + ' is open for it' : '', answered ? answered.id + ' was closed by this answer' : ''].filter(Boolean)
         process.stderr.write('team: refused: the message did NOT reach ' + nameOf(target) + ' (hc send failed: ' + (sent.stderr || sent.stdout || 'no output').trim().split('\n').pop().slice(0, 200) + ').' + (left.length ? ' What was already recorded: ' + left.join('; ') + '.' : '') + ' Send it again (check the member with team status).\n'); process.exit(1)
       }
     }
-    log(teamId, { kind: 'msg', from: myName, to, text, route, ...(fyiNow ? { fyiNow: fyiNow.id } : {}), ...(held ? { held: true } : {}), ...(FWD ? { forwarded: FWD.from } : {}), ...(request ? { request: request.id } : {}), ...(answered ? { re: answered.id } : {}), ...(interrupted ? { urgent: true, correction } : {}) })
+    log(teamId, { kind: 'msg', from: myName, to, text, route, ...(fyiNow ? { fyiNow: fyiNow.id } : {}), ...(held || queued ? { held: true } : {}), ...(FWD ? { forwarded: FWD.from } : {}), ...(request ? { request: request.id } : {}), ...(answered ? { re: answered.id } : {}), ...(interrupted ? { urgent: true, correction } : {}) })
     // Members can only work on a board task they have taken: say so when the recipient has none.
     let warn
     if (!viaLead && target.labels.role !== 'lead' && target.labels['chatdeck.gate'] && !autoTask) {
@@ -2681,7 +2696,7 @@ async function main() {
     // Taught where it's needed: a message that names an open request without --re leaves it open.
     const named = !re && !answered && !request ? requestsOf(teamId).find((x) => x.status === 'open' && new RegExp('\\b' + x.id + '\\b', 'i').test(text)) : null
     const reTip = named ? 'If this answers ' + named.id + ' (' + named.from + ' asked ' + named.to + '), send it with --re ' + named.id + ' so the request closes: team requests --close ' + named.id + ' closes it now.' : undefined
-    out({ sent: held ? 'held' : viaLead ? 'through lead' : 'direct', ...(interrupted ? { interrupted, queueTip: 'A correction to a working member stops its turn; --queue delivers it at its next step instead.' } : {}), ...(held ? { note: HELD_NOTE } : {}), ...(fyiNow ? { note: 'Sent now, not held as an FYI: ' + nameOf(target) + ' is at rest with ' + fyiNow.id + ' in Doing, so it may be waiting for this.' } : {}), route, ...(FWD ? { forwarded: FWD.from } : {}), ...(tip ? { tip } : {}), ...(request ? { request: request.id, note: nameOf(target) + ' is asked to answer with --re ' + request.id } : {}), ...(answered ? { answered: answered.id } : {}), ...(warn ? { warning: warn } : {}), ...(autoTask ? { task: autoTask.id, taskNote: nameOf(target) + ' had nothing on the board, so the message is also ' + autoTask.id + ' for it (todo; the board hands it over at its first step). Use --no-task for information that is not work.' } : {}), ...(reTip ? { reTip } : {}) })
+    out({ sent: queued ? 'queued' : held ? 'held' : viaLead ? 'through lead' : 'direct', ...(interrupted ? { interrupted, queueTip: 'A correction to a working member stops its turn; --queue delivers it at its next step instead.' } : {}), ...(held ? { note: HELD_NOTE } : {}), ...(queued ? { note: QUEUED_NOTE } : {}), ...(fyiNow ? { note: 'Sent now, not held as an FYI: ' + nameOf(target) + ' is at rest with ' + fyiNow.id + ' in Doing, so it may be waiting for this.' } : {}), route, ...(FWD ? { forwarded: FWD.from } : {}), ...(tip ? { tip } : {}), ...(request ? { request: request.id, note: nameOf(target) + ' is asked to answer with --re ' + request.id } : {}), ...(answered ? { answered: answered.id } : {}), ...(warn ? { warning: warn } : {}), ...(autoTask ? { task: autoTask.id, taskNote: nameOf(target) + ' had nothing on the board, so the message is also ' + autoTask.id + ' for it (todo; the board hands it over at its first step). Use --no-task for information that is not work.' } : {}), ...(reTip ? { reTip } : {}) })
     return
   }
   // Bring ended members back, each into its own conversation, attached to the (live or resumed) lead.

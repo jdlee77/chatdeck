@@ -6,6 +6,12 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 - Fixed: **changes to a team's task board no longer get lost when they happen at the same moment.** Each change read the whole board and wrote it back, so of two at once (a member's checkpoint and the lead's new task, say) only the later one stayed, and two new tasks could get the same id. Every change now waits for its turn (`board.lock` in the team's folder). `team task next` and the gate never give two members the same open task.
 - Fixed: **a board that can't be read is no longer taken for an empty one when it is changed.** The next change would have saved it as empty. Now the change is refused, with the file to repair. Removing a task also writes the board in one piece, so nothing reads half of it.
+- Fixed: **snapshots of uncommitted work hold all of it, and putting one back never deletes what they left out.** New files that were `git add`ed were in no snapshot, and `team task restore --force` then removed them, like untracked files over 5 MB. Text that isn't UTF-8 now comes back byte for byte, and a member working in a folder inside the repository gets the changes above it back too.
+- Fixed: **Coordination no longer carries panels over to another team.** After switching team, an open "Delete this team?", the permissions, linked teams and ticked answers of the old team stayed on screen and acted on the new one.
+- Fixed: a queued chat message, "Send now" and "Send all now" could be taken for a double send within 5 seconds and dropped without a word.
+- Fixed: a report or result the lead couldn't be handed was shown as sent and lost. It is kept and sent again, and the member is told. Waiting FYIs are also kept when a send fails.
+- Fixed: one damaged line in a team's log made the whole log read as empty.
+- Fixed: `team worktrees --remove` refuses a folder another live member works in, and one whose commits are on no branch.
 
 ## 0.1.24 (2026-12-19)
 
