@@ -5,6 +5,14 @@ import { h_flex } from "gpui-base";
 import { theme, run, window, openOverlay, closeOverlay, nextCommand, checking, setWindowTitle, spaces, settings, layout } from "herdr";
 import { useCx, currentAddress, onScreen, isCoord, isDash, openDash, dispatchQueues, convos, pastOf, ago, activeTab, isPast, openCoord, openConvo } from "./common.js";
 import { openCopy } from "./copy.js";
+import { openSetup, offerSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
+import { pollNight } from "./night.js";
+import { openNight, openNightView } from "./nightkit.js";
+import { tellPhone } from "./phonenow.js";
+import { doForPhone, sweepPhoneFiles } from "./phonedo.js";
+import { openPhone } from "./phone.js";
+import { pollReset } from "./nightlists.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
 import { awPoll, awTick, awTitle } from "./aw.js";
 import { S, setS, currentConvo, viewOf, setView, applyView, toggleRail, railFolded, setRailFolded, canSplit, findNode, iconBtn, ICON, digestFloats } from "./common.js";
@@ -19,7 +27,14 @@ export function openSearch() {
 // Commands, the window title and the per-conversation view live in the header (one copy).
 function watch(view, cx) {
   view.lastTitle = null;
-  cx.timer.every(1000, (cx) => { useCx(cx); dispatchQueues(); awTick(cx); });
+  cx.spawn(async () => { try { await offerSetup(); } catch {} });
+  cx.timer.every(1000, (cx) => { useCx(cx); dispatchQueues(); awTick(cx); cx.spawn(async () => { try { await doForPhone(); } catch {} }); }); // the last one: what the phone page asks for
+  // Night Shift (lib/night.js): the time left in the sidebar, and the Morning Briefing when a shift has ended.
+  cx.spawn(async () => { try { await pollNight(true); } catch {} });
+  cx.timer.every(5000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollNight(); } catch {} }); });
+  cx.timer.every(5000, (cx) => { cx.spawn(async () => { try { await pollReset(); } catch {} }); }); // also while the window is minimized: that is when a message helps
+  cx.timer.every(10000, (cx) => { cx.spawn(async () => { try { await tellPhone(); } catch {} }); }); // the phone page; nothing happens while it is off
+  const tidy = (cx) => cx.spawn(async () => { try { await sweepPhoneFiles(); } catch {} }); tidy(cx); cx.timer.every(6 * 3600e3, tidy);
   // The micro tools (lib/tools.js): read their status files every couple of seconds and publish what changed.
   cx.spawn(async () => { try { await pollTools(); } catch {} });
   cx.timer.every(2000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollTools(); } catch {} }); });
@@ -60,6 +75,12 @@ function watch(view, cx) {
       else if (c.startsWith("view-") && cv) setView(cv.address, c.slice(5));
       // "chatdeck.open-t4w" shows that conversation (a team member too); "chatdeck.coord" shows Coordination. For scripts and tests.
       else if (c.startsWith("open-")) openConvo(c.slice(5));
+      else if (c === "setup") openSetup();
+      else if (c === "night") openNight();
+      else if (c === "reset-lists") openNight({ cards: true });
+      else if (c === "night-view") openNightView();
+      else if (c === "skills") openSkills();
+      else if (c === "phone") openPhone();
       else if (c === "coord") openCoord();
       else if (c === "hub") openHub();
       else if (c === "dashboard") openDash();

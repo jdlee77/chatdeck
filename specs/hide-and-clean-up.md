@@ -1,6 +1,6 @@
 # Hide and clean up (spec, 2026-12-25)
 
-Status: built; not yet tried in Herdr or on Windows (see "Done when").
+Status: built and tried in Herdr on Linux; not yet tried on Windows (see "Done when").
 
 Goal: the sidebar shows only what you are working on now, without deleting anything.
 Words used here (hide, archive, delete, clean up, space, conversation, team) are defined in `CONTEXT.md`.
@@ -64,18 +64,8 @@ Archive itself does not change: conversations only, and a running one is stopped
 
 ## 3. Matt Pocock's skills
 
-Use the official plugin (`mattpocock-skills@claude-plugins-official`), not a copy in `claude/skills`: it updates
-itself, and having both gives every skill twice.
-
-1. `install.ps1` asks whether to install it, and says that it is third-party and updates itself. The default is no.
-2. It does not ask with `-Update` (the updater runs that unattended), when input is not interactive, or when
-   `claude` is not on PATH.
-3. If the plugin install fails, Chatdeck's own install still succeeds and the command to run is printed.
-4. The README gives the command for macOS and Linux:
-
-   ```bash
-   claude plugin install mattpocock-skills@claude-plugins-official
-   ```
+The installer asked about this plugin at first. It no longer asks: the Skills window suggests it instead
+(`specs/skills-window.md`), always the official plugin (`mattpocock-skills@claude-plugins-official`).
 
 ## 4. Updates come from the fork
 

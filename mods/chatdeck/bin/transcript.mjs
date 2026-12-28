@@ -14,6 +14,7 @@
 // or with "all" every message of the conversation. For copying.
 import { openSync, readSync, closeSync, fstatSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync, realpathSync } from 'node:fs'
 import { unhandled } from './unhandled.mjs'
+import { isCompaction } from './usage.mjs'
 import { KNOWN_RECORDS, KNOWN_BLOCKS } from './known.mjs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
@@ -132,7 +133,7 @@ function feed(o) {
   if (o.timestamp) m.updated = o.timestamp
   if (o.type === 'ai-title' && o.aiTitle) m.title = o.aiTitle
   if (o.type === 'ai-title' && o.title) m.title = o.title
-  if (o.type === 'system' && (o.subtype === 'compact_boundary' || /compact/i.test(o.subtype || ''))) { m.compactions++; const cm = o.compactMetadata || {}; add({ k: 'compact', id: o.uuid, ts: o.timestamp, trigger: cm.trigger || null, pre: cm.preTokens || null, post: cm.postTokens || null, summary: null }); return }
+  if (isCompaction(o)) { m.compactions++; const cm = o.compactMetadata || {}; add({ k: 'compact', id: o.uuid, ts: o.timestamp, trigger: cm.trigger || null, pre: cm.preTokens || null, post: cm.postTokens || null, summary: null }); return }
   if (o.type === 'file-history-snapshot') { add({ k: 'checkpoint', ts: o.timestamp || m.updated, id: o.messageId || o.snapshot?.messageId || null }); return }
   if (o.isSidechain) return
   // A message that arrived while the agent was working: Claude Code hands it over between tool calls.

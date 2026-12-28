@@ -4,6 +4,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { S, setS, btn, ago } from "./common.js";
+import { tickBox } from "./parts.js";
 import { AGES, cleanable, setArchived } from "./hiding.js";
 
 export const openCleanup = (items, space = null) => openOverlay({ mod: "chatdeck", props: { part: "cleanup", items: items ?? [], space }, kind: "popup", at: "top", offset: 40, width: 520, height: 520 });
@@ -45,7 +46,7 @@ export class Cleanup extends View {
       const on = !this.off.has(it.session);
       return h_flex().id("cl-row-" + it.session).flex_none().h(32).px(14).gap(10).items_center().cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => { if (on) this.off.add(it.session); else this.off.delete(it.session); cx.notify(); })
-        .child(div().w(16).flex_none().text_size(13).text_color(on ? t.accent : t.dim).child(on ? "☑" : "☐"))
+        .child(tickBox(t, on))
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(on ? t.foreground : t.dim).child(it.name || "Untitled conversation"))
         .child(div().flex_none().text_size(11).font_family("JetBrains Mono").text_color(t.dim).child(ago(it.mtime)));
     };

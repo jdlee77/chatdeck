@@ -4,9 +4,14 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { spaces, terminals, theme, run, exec, checking, settings, openOverlay, readTextFile, writeTextFile, setAgentOrder, pickFolder } from "herdr";
 import { openDev } from "./dev.js";
-import { S, setS, setSelOf, patchS, teamLog, listTeams, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
+import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, shortcutOf, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
+import { openSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
+import { openReport } from "./report.js";
+import { openPhone } from "./phone.js";
+import { openNight, openNightView } from "./nightkit.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
@@ -29,7 +34,7 @@ export class Rail extends View {
     this.loadTeams(cx);
     this.loadHistory(cx);
     // Updates: tagged releases only, looked up at most once a day (update.mjs caches the answer); never installed by itself.
-    this.upd = null; this.updOpen = false; this.updLater = false; this.updBusy = false; this.updMsg = null; this.updChecking = false; this.updCheckMsg = null;
+    this.upd = null; this.updOpen = false; this.updLater = false; this.updBusy = false; this.updMsg = null; this.updErr = null; this.updChecking = false; this.updCheckMsg = null;
     this.checkUpdate(cx);
     cx.timer.every(3 * 3600 * 1000, (cx) => this.checkUpdate(cx));
     // Past conversations and team badges are only for the screen: while the window is hidden they wait, and they're
@@ -40,6 +45,8 @@ export class Rail extends View {
   }
 
   checkUpdate(cx) {
+    // Reports: Claude Code deletes old conversation files, so the counts are kept once a day (report.mjs decides whether it's time).
+    exec("node", [BIN() + "/report.mjs", "collect"], { timeout: 900000 })?.catch?.(() => {});
     cx.spawn(async (cx) => {
       try { this.upd = JSON.parse((await exec("node", [BIN() + "/update.mjs", "check"])).stdout || "null"); } catch { this.upd = null; }
       cx.notify();
@@ -118,6 +125,8 @@ export class Rail extends View {
           const task = c.task && c.task !== "New conversation" ? c.task : rec[sess]?.task;
           if (rec[sess]?.space !== c.space || rec[sess]?.task !== task || rec[sess]?.path !== p) { rec[sess] = { space: c.space, task, path: p }; dirty = true; }
         }
+        // A team member runs without a tab, so it isn't among the conversations: its log is in use all the same.
+        for (const x of terminals()) if (x.state === "live" && x.labels?.team) { const p = await transcriptPath(x.address).catch(() => null); if (p) live.add(norm(p)); }
         if (dirty) setS("sessSpace", rec);
         await this.relinkHidden();
         const sp = spaces();
@@ -208,9 +217,15 @@ export class Rail extends View {
 
   // The Chatdeck team: made (without a lead) the first time, its lead started if it isn't running, then shown in Coordination's screen.
   startSystem(cx) {
-    exec("node", [BIN() + "/heal.mjs", "lead"]).then((r) => {
-      try { const j = JSON.parse(r.stdout); if (j.team) { if (cx) this.loadTeams(cx); openCoord(j.team); } } catch {}
-    }).catch(() => {});
+    if (this.sysBusy) return; this.sysBusy = true; this.sysErr = null; cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [BIN() + "/heal.mjs", "lead"]).catch((e) => ({ code: 1, stderr: String(e) }));
+      let j = null; try { j = JSON.parse(r.stdout); } catch {}
+      this.sysBusy = false;
+      if (j?.team) { this.loadTeams(cx); openCoord(j.team); }
+      else this.sysErr = "Not started: " + (String(j?.error || r.stderr || "").trim().slice(0, 240) || "it gave no reason");
+      cx.notify();
+    });
   }
   async loadTeams(cx) {
     cx.spawn(async (cx) => {
@@ -220,7 +235,7 @@ export class Rail extends View {
         for (const tm of list) {
           tm.log = await teamLog(tm.id);
           // A hidden team comes back while a question of its waits for you; a shown one doesn't need the count here.
-          if (hiddenOf(hiddenNow()).teams[tm.id]) { const q = await readJson(DATA() + "/teams/" + tm.id + "/questions.json"); tm.asks = (Array.isArray(q) ? q : []).filter((x) => x?.status === "open").length; }
+          if (hiddenOf(hiddenNow()).teams[tm.id]) tm.asks = await openAsks(tm.id);
           // A team with live members has its watchdog running: checked once per team while Herdr is up ("team watch"
           // starts one only if none runs). Coordination used to do this for the team it showed, even while hidden.
           // Not a self-test's throwaway team: it runs without a watchdog on purpose, and one started here outlived it.
@@ -244,7 +259,7 @@ export class Rail extends View {
   // What is shown and what is hidden now (lib/hiding.js), from the live conversations, the ended ones and the teams.
   vis(all = convos()) {
     return visibility(hiddenNow(), { spaces: spaces(), live: all, past: this.hist, teams: this.teams.filter((tm) => !tm.system), archived: S("archived", {}),
-      members: terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({ team: x.labels.team, status: x.status })) });
+      members: liveMembers() });
   }
 
   // Something hidden counts only when it needs you, not when it finishes.
@@ -303,13 +318,15 @@ export class Rail extends View {
         .child(iconBtn(t, "dash-strip", svg(ICON("dashboard")).size(15).text_color(t.accent), "Dashboard", () => openDash()))
         .when(attN > 0, (e) => e.child(div().id("att-strip").flex_none().min_w(24).h(24).px(6).rounded(12).bg(t.blocked).text_color("#1a1205").text_size(12).font_semibold().flex().items_center().justify_center().cursor_pointer().tooltip("Next: " + att[0].label).on_click(() => this.goNext(att)).child(String(attN))))
         .child(iconBtn(t, "coord-strip", svg(ICON("coord")).size(15).text_color(t.accent), "Coordination", () => openCoord()))
-        .when(this.dev === true, (e) => e.child(iconBtn(t, "system-strip", svg(ICON("fork")).size(15).text_color(t.accent), "System", () => (sysIds.size ? openCoord([...sysIds][0]) : this.startSystem(null)))))
+        .child(iconBtn(t, "night-strip", svg(ICON("moon")).size(15).text_color(t.accent), "Night Shift" + (S("night", null)?.text ? ": " + S("night", null).text : ""), () => openNight()))
+        .when(this.dev === true, (e) => e.child(iconBtn(t, "system-strip", svg(ICON("fork")).size(15).text_color(this.sysErr ? t.blocked : t.accent), this.sysErr ? "System. " + this.sysErr : "System", (_e, cx) => (sysIds.size ? openCoord([...sysIds][0]) : this.startSystem(cx)))))
         .child(div().flex_none().w(24).h(1).bg(t.border))
         .children(sp.map((s) => v_flex().id("strip-" + s.id).flex_none().w(40).py(6).gap(4).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip(s.name)
           .on_click(() => { patchS("open", s.id, true); setRailFolded(false); })
           .child(div().text_size(11).font_semibold().text_color(t.muted).child(s.name.slice(0, 3)))
           .child(h_flex().flex_wrap().justify_center().gap(3).max_w(30).children(all.filter((c) => c.space === s.id && vis.convo(c)).map((c) => dot(statusColor(t, c.status), 7)))))))
         .when(this.dev === true, (e) => e.child(div().flex_none().pt(8).child(iconBtn(t, "developer-strip", svg(ICON("terminal")).size(15).text_color(t.muted), "Developer", () => { if (this.dev === true) openDev(); }))))
+        .child(div().flex_none().pt(8).child(iconBtn(t, "commands-strip", svg(ICON("commands")).size(15).text_color(t.muted), "Commands", () => run("app.palette"))))
         .child(div().flex_none().py(8).child(iconBtn(t, "settings-strip", svg(ICON("settings")).size(15).text_color(t.muted), "Herdr settings", () => run("app.settings"))));
     }
 
@@ -324,21 +341,30 @@ export class Rail extends View {
       .when(this.updOpen && !this.updMsg && Boolean(u), (e) => e.child(v_flex().px(10).py(8).gap(8).rounded(8).border(1).border_color(t.border).bg(t.surface)
         .child(div().text_size(11.5).text_color(t.dim).child("You have " + u.current + ". Updating replaces Chatdeck's own files; your teams, history and settings stay, and the old files are kept in chatdeck-data/backups."))
         .child(div().id("upd-notes").max_h(180).overflow_y_scroll().text_size(12).line_height(1.45).text_color(t.muted).child(TextView.markdown("upd-md-" + (u.latest || ""), String(u.notes || "").replace(/</g, "\\<").trim() || "No notes for this release.")))
+        .when(Boolean(this.updErr), (e2) => e2.child(div().id("upd-err").text_size(12).line_height(1.45).text_color(t.blocked).child(this.updErr)))
         .child(h_flex().flex_wrap().gap(6)
           .child(btn(t, "upd-go", this.updBusy ? "Updating…" : "Update now", (_e, cx) => {
             if (this.updBusy) return;
-            this.updBusy = true; cx.notify();
-            this.updateCmd(["apply", u.latest], cx, (r) => { this.updBusy = false; this.updOpen = false; this.updMsg = r && r.ok ? "Updated to " + r.installed : "Update failed: " + ((r && r.error) || "unknown error"); });
+            this.updBusy = true; this.updErr = null; cx.notify();
+            // A failure stays in the open panel, where Update now is there for another try.
+            this.updateCmd(["apply", u.latest], cx, (r) => { this.updBusy = false; if (r && r.ok) { this.updOpen = false; this.updMsg = "Updated to " + r.installed; } else { this.updOpen = true; this.updErr = "Update failed: " + ((r && r.error) || "unknown error"); } });
           }, "primary"))
-          .child(btn(t, "upd-later", "Later", (_e, cx) => { this.updLater = true; this.updOpen = false; cx.notify(); }))
-          .child(btn(t, "upd-skip", "Skip this version", (_e, cx) => this.updateCmd(["skip", u.latest], cx, (r) => { this.upd = r; this.updOpen = false; }))))
+          .child(btn(t, "upd-later", "Later", (_e, cx) => { this.updErr = null; this.updLater = true; this.updOpen = false; cx.notify(); }))
+          .child(btn(t, "upd-skip", "Skip this version", (_e, cx) => this.updateCmd(["skip", u.latest], cx, (r) => { if (r && r.ok === false) { this.updErr = r.error || "Not skipped."; return; } this.upd = r; this.updOpen = false; }))))
         .child(div().id("upd-off").text_size(11).text_color(t.dim).cursor_pointer().hover((h) => h.text_color(t.muted))
           .on_click((_e, cx) => this.updateCmd(["off"], cx, (r) => { this.upd = r; this.updOpen = false; }))
           .child("Don't check for updates"))));
 
     // Herdr's own settings, always at the bottom of the sidebar.
+    // A row at the bottom: icon, name, and a word at the right when there is one.
+    const footRow = (id, icon, label, go, tip, word) => h_flex().id(id).h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+      .when(Boolean(tip), (e) => e.tooltip(tip)).on_click(go).child(svg(ICON(icon)).size(15).flex_none().text_color(t.muted))
+      .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(label)).when(Boolean(word), (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(word)));
     const settingsRow = v_flex().flex_none().px(4).pb(6)
       .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+      .when(Boolean(S("setupLeft", false)), (e) => e.child(h_flex().id("setup-row").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .tooltip("Finish setting up Chatdeck").on_click(() => openSetup())
+        .child(div().w(15).flex_none().text_size(13).text_color(t.accent).child("→")).child(div().flex_1().truncate().text_size(13).text_color(t.foreground).child("Set up Chatdeck"))))
       // Check for updates now, rather than at the daily check. A newer release opens its note; otherwise it says so here.
       .child(h_flex().id("upd-check").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => {
@@ -346,20 +372,18 @@ export class Rail extends View {
           this.updChecking = true; this.updCheckMsg = null; cx.notify();
           this.updateCmd(["check", "--force"], cx, (r) => {
             this.updChecking = false;
-            if (r && r.available) { this.upd = { ...r, forced: true }; this.updLater = false; this.updMsg = null; this.updOpen = true; }
+            if (r && r.available) { this.upd = { ...r, forced: true }; this.updLater = false; this.updMsg = null; this.updErr = null; this.updOpen = true; }
             else this.updCheckMsg = !r ? "Couldn't check" : r.error ? "Couldn't check: " + r.error : "Up to date (" + r.current + ")";
           });
         })
         .child(div().flex_none().w(15).text_size(13).text_color(t.muted).child("↻"))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(this.updChecking ? "Checking…" : this.updCheckMsg || "Check for updates")))
-      .when(this.dev === true, (e) => e.child(h_flex().id("developer").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
-        .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
-      .child(h_flex().id("settings").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => run("app.settings"))
-        .child(svg(ICON("settings")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Settings")));
+      .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
+      .child(footRow("report-row", "report", "Reports", () => openReport(), "What Claude used by week and project, and what came of it."))
+      .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
+      .child(footRow("phone-row", "phone", "Phone page", () => openPhone(), "See from your phone what is going on here, and answer or write when you allow it.", S("phoneOn", false) ? "On" : null))
+      .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
+      .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 
     // The Dashboard (placement 0.2, specs/dashboard.md): first row, same height and padding as Coordination. Its badge is what the
     // amber "Next" row was: the count of things that need you; clicking the badge goes to the next one, the rest of the row opens the page.
@@ -384,6 +408,15 @@ export class Rail extends View {
       .when(coordNeeds > 0, (e) => e.child(div().text_size(11).text_color(t.blocked).child(coordNeeds + " need you")))
       .child(h_flex().gap(3).children(teamMembers.slice(0, 6).map((m) => dot(statusColor(t, m.status), 7))))
       .child(iconBtn(t, "new-team", ICON("plus"), "New team", () => { setS("newTeam", Date.now()); openCoord(); }));
+
+    // Night Shift (specs/night-shift.md): the time left while one runs, else the nights that wait for a review.
+    const ns = S("night", null);
+    const nightRow = h_flex().id("night-row").tooltip("A team that works on a project while you're away. Click to start one, or to see how it went.").flex_none().h(40).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+      .on_click(() => openNight())
+      .child(svg(ICON("moon")).size(15).text_color(t.accent))
+      .child(div().flex_1().text_size(13.5).font_semibold().text_color(t.foreground).child("Night Shift"))
+      .when(Boolean(ns?.text), (e) => e.child(div().id("night-note").flex_none().text_size(11).text_color(ns.on ? t.working : ns.calm ? t.dim : t.blocked).child(ns.text)))
+      .when(Boolean(ns?.on), (e) => e.child(iconBtn(t, "night-view", ICON("show"), "Night View", () => openNightView(), 24)));
 
     // Same look as the Coordination row: icon, title, then its actions.
     const spacesHead = h_flex().id("spaces-head").flex_none().h(40).pl(10).pr(4).gap(8).items_center()
@@ -515,7 +548,9 @@ export class Rail extends View {
         .child(coordRow)
         .children(teamRows)
         .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
-        .when(dev, (e) => e.child(sysHead).children(sysRows)
+        .child(nightRow)
+        .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+        .when(dev, (e) => e.child(sysHead).when(Boolean(this.sysErr), (e2) => e2.child(div().id("system-err").flex_none().pl(33).pr(8).pb(6).text_size(11.5).line_height(1.4).text_color(t.blocked).child(this.sysErr))).children(sysRows)
           .when(!sysTeams.length, (x) => x.child(div().pl(34).py(4).text_size(12).text_color(t.dim).child("Nothing yet. Press + to start the Chatdeck team.")))
           .child(div().flex_none().h(1).mx(8).my(6).bg(t.border)))
         .child(spacesHead)
