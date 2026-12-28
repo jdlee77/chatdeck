@@ -296,8 +296,8 @@ export class Coord extends View {
   // The task board (Board A): five columns of cards; switched with the graph above the team's main area.
   addTask(cx) {
     const title = this.taskIn.value().trim(); if (!title) return;
-    if (this.taskBusy) return; this.taskBusy = true; // the text stays in the box until the task is there
-    this.teamCmd(["task", "add", title, ...(this.taskFor ? ["--for", this.taskFor] : [])], cx, (r) => { this.taskBusy = false; if (r.code === 0 && this.taskIn.value().trim() === title) this.taskIn.set_value(""); this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200) || "The task was not added."; });
+    const id = this.teamId(); if (this.taskBusy === id) return; this.taskBusy = id; // the text stays in the box until the task is there
+    this.teamCmd(["task", "add", title, ...(this.taskFor ? ["--for", this.taskFor] : [])], cx, (r) => { if (this.taskBusy === id) this.taskBusy = null; if (r.code === 0 && this.taskIn.value().trim() === title) this.taskIn.set_value(""); if (this.teamId() === id) this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200) || "The task was not added."; });
   }
   boardView(t, ms) {
     const COLS = [["todo", "To do", t.dim], ["doing", "Doing", t.working], ["review", "Review", PURPLE], ["blocked", "Blocked", t.blocked], ["done", "Done", t.done]];
@@ -392,7 +392,7 @@ export class Coord extends View {
     const id = this.teamId(); if (!id) return;
     cx.spawn(async (cx) => {
       const r = await exec("node", [BIN() + "/team.mjs", ...args, "--team", id], { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (after) after(r, cx);
+      if (after) after(r, cx, id);
       this.load(cx); cx.notify();
     });
   }
@@ -415,7 +415,7 @@ export class Coord extends View {
     return div().id("cm-" + m.address).absolute().left(0).top(top).w(150).p(4).rounded(8).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(div().id("cm-go-" + m.address).px(8).h(26).flex().items_center().rounded(6).cursor_pointer().hover((h) => h.bg(t.hover)).text_size(12).text_color(t.foreground).child(label)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.cardMenu = null; this.teamCmd(["convert", m.name, toMember ? "--member" : "--helper"], cx, (r) => { this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200); }); }));
+        .on_click((_e, cx) => { cx.stop_propagation(); this.cardMenu = null; this.teamCmd(["convert", m.name, toMember ? "--member" : "--helper"], cx, (r, _cx, id) => { if (this.teamId() === id) this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200); }); }));
   }
   // Billing project: the label ActivityWatch bills this team's focused time to; empty clears it (time then goes to the team's own name).
   saveBilling(cx) {

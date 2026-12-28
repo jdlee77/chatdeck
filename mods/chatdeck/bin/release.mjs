@@ -196,7 +196,7 @@ export function releaseText(version, r) {
 // T211 item 9: the release denylist checked at commit time, in Chatdeck's own (public) repository. git(...) runs git in the repository;
 // text is the whole command (it holds the message); all: git commit -a (tracked changes against HEAD, not just the index).
 // Returns the places that match (never the words), or [].
-export function commitDenyHits(git, patterns, { text = '', all = false, messageFiles = [], add = [], force = false, dir = '.' } = {}) {
+export function commitDenyHits(git, patterns, { text = '', all = false, messageFiles = [], add = [], tracked = [], force = false, dir = '.' } = {}) {
   const hits = []
   const scan = (where, t) => { for (const p of patterns) if (p.re.test(t)) hits.push('denylist line ' + p.line + ' matches in ' + where) }
   scan('the commit command (its message)', text)
@@ -204,12 +204,12 @@ export function commitDenyHits(git, patterns, { text = '', all = false, messageF
   let nm = 0
   for (const f of messageFiles) { nm++; try { if (statSync(f).size <= 1048576) scan('message file number ' + nm + ' (git commit -F)', readFileSync(f, 'utf8')) } catch {} }
   // What this same command adds first (git add x && git commit), or the commit names itself: not staged yet, so read from the folder.
-  if (add.length) {
+  if (add.length || tracked.length) {
     const list = (r) => (r.code === 0 ? r.out.split('\0').filter(Boolean) : [])
-    list(git(...NAMES, 'HEAD', '--', ...add)).forEach((f, i) => scan('a file name (changed file number ' + (i + 1) + ' of what is added)', f))
-    const d = git('diff', '--no-color', ...PLAIN, '-U0', 'HEAD', '--', ...add); let n = 0
+    list(git(...NAMES, 'HEAD', '--', ...add, ...tracked)).forEach((f, i) => scan('a file name (changed file number ' + (i + 1) + ' of what is added)', f))
+    const d = git('diff', '--no-color', ...PLAIN, '-U0', 'HEAD', '--', ...add, ...tracked); let n = 0
     if (d.code === 0) for (const l of d.out.split('\n')) { if (l.startsWith('+++ ')) n++; else if (l.startsWith('+')) scan('an added line in changed file number ' + n + ' of what is added', l.slice(1)) }
-    list(git('ls-files', '--others', ...(force ? [] : ['--exclude-standard']), '-z', '--', ...add)).forEach((f, i) => { scan('the name of new file number ' + (i + 1), f); try { const p = join(dir, f); if (statSync(p).size <= 1048576) scan('new file number ' + (i + 1), readFileSync(p, 'utf8')) } catch {} })
+    if (add.length) list(git('ls-files', '--others', ...(force ? [] : ['--exclude-standard']), '-z', '--', ...add)).forEach((f, i) => { scan('the name of new file number ' + (i + 1), f); try { const p = join(dir, f); if (statSync(p).size <= 1048576) scan('new file number ' + (i + 1), readFileSync(p, 'utf8')) } catch {} })
   }
   const names = git(...NAMES, all ? 'HEAD' : '--cached')
   if (names.code === 0) names.out.split('\0').forEach((f, i) => scan('a file name (file number ' + (i + 1) + ' of git diff ' + (all ? 'HEAD' : '--cached') + ' --stat)', f))

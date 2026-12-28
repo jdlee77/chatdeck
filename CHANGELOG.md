@@ -113,6 +113,12 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `status.showUntrackedFiles=no` hid new files from snapshots, and `diff.context=0` made restoring one fail.
 - Fixed: a task whose commit is the repository's first was never seen as installed.
 - Fixed: a long chat lost its title in the sidebar. `run-tests.mjs` could lose the last lines of a failing test.
+- Fixed: **a `cd` inside `( )`, `$( )` or `sh -c` no longer changes the folder the task gate checks the next commands against.** `X="$(cd /tmp/a && pwd)"; rm -rf data` was judged as if it ran in `/tmp/a`. Also read as the shell reads them: `echo x>file` without a space, a command that goes on after a backslash, and `bash --norc -c` or `bash -o pipefail -c`.
+- Fixed: without a task, `team board | sed -n 1,40p`, `team report "$(pwd)"` and the like are allowed again; a team command whose output is written to a file is not.
+- Fixed: **auto-approve no longer takes commands that write a file or start a program for reading**, such as `cat a>b`, `sed 's/x/y/e'`, `git grep -O` and `git -c diff.external=...`, or MCP tools such as `list_and_delete`.
+- Fixed: `git add -u` before a commit no longer makes the denylist check look at untracked files.
+- Fixed: Enter or typing just after picking another chat no longer sends the first chat's text there, and that chat's own draft stays. How a chat command ended is shown when you return to its chat. A double click on an answer no longer says "Not answered".
+- Fixed: `team accept` says when the helper could not be ended. A chat command that runs `team check` finds its team. Adding a task no longer blocks Add, or shows its error, in another team.
 
 ## 0.1.24 (2026-12-19)
 

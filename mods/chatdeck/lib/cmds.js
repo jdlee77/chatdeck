@@ -38,9 +38,13 @@ export function runCmd(v, c, cx) {
     if (!v.cmdModal) doRun(v, c, at, cx); else cx.notify();
   });
 }
+// How a command goes, for the chat it was run in: shown there also when another chat was looked at meanwhile.
+const late = new Map();
+export const lateNotice = (addr) => { const n = late.get(addr) || null; if (n && !n.running) late.delete(addr); return n; };
 function doRun(v, c, at, cx) {
-  v.cmdModal = null; v.notice = { kind: "info", text: c.name + ": running…" }; cx.notify();
-  io(["run", c.id, "--team", at.team, "--cwd", at.cwd]).then((r) => { if (v.addr !== at.addr) return; v.notice = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; cx.notify(); });
+  const run = { kind: "info", text: c.name + ": running…", running: true }; late.set(at.addr, run);
+  v.cmdModal = null; if (v.addr === at.addr) v.notice = run; cx.notify();
+  io(["run", c.id, "--team", at.team, "--cwd", at.cwd]).then((r) => { const n = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; if (v.addr === at.addr) { late.delete(at.addr); v.notice = n; } else late.set(at.addr, n); cx.notify(); });
 }
 
 // ---- the list above the button, and the "/cd-" list

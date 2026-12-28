@@ -2939,9 +2939,9 @@ async function main() {
       if (t.status !== 'review' && !(t.status === 'done' && isShort)) fail(t.id + ' is ' + t.status + ', not in Review')
       if (t.status === 'review') changeTask(teamId, t.id, { status: 'done', stage: 'done', ...(() => { const p = gitPosition((t.owner && workFolderOf(teamId, t)) || null, t); return p.commits || p.branch ? { branch: p.branch, base: p.base, commits: p.commits } : {} })() }, by, auto ? 'accepted by the watchdog (no answer from ' + (parentOwner || 'the lead') + ')' : 'accepted')
       log(teamId, { kind: 'task', from: by, to: t.owner || 'board', text: t.id + ' accepted' + (auto ? ' (no answer from the lead)' : '') + ': ' + shortTitle(t.title), task: t.id })
-      let stopped
-      if (isShort) { const r = spawnSync('node', [join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs'), 'stop', nameOf(m), '--team', teamId], { encoding: 'utf8', env: process.env }); if (r.status === 0) stopped = nameOf(m) }
-      out({ accepted: t.id, ...(stopped ? { stopped } : {}) })
+      let ended = {}
+      if (isShort) { const n = nameOf(m), r = spawnSync('node', [join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs'), 'stop', n, '--team', teamId], { encoding: 'utf8', env: process.env }); ended = r.status === 0 ? { stopped: n } : { notStopped: n, why: ((r.stderr || '').trim().split('\n')[0] || 'team stop failed').replace(/^team: (refused: )?/, '').slice(0, 200), next: 'It still runs: team stop ' + n } }
+      out({ accepted: t.id, ...ended })
       return
     }
     const why = argv.join(' ').trim()

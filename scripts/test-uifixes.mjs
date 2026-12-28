@@ -36,7 +36,7 @@ await t('a team command runs for the chat it was picked in, and not after anothe
 const term = (screens) => { const keys = []; let i = 0; ui.host.set({ shared: {}, appHome: () => '/x', terminals: () => [], fs: {}, hc: async (a) => { if (a[0] === 'read') return { code: 0, stdout: screens[Math.min(i++, screens.length - 1)] }; keys.push(a); return { code: 0, stdout: '' } } }); return keys }
 await t('an answer is pressed only on the prompt that was shown, and once', async () => {
   const one = prompt('ls', 'Yes', 'No'), two = prompt('rm -rf build', 'Yes', 'No'), d = D.parseDialog(one); assert.equal(d.options.length, 2)
-  let k = term([one]); assert.deepEqual(await Promise.all([M.answerDialog('t', d.options[0], d), M.answerDialog('t', d.options[0], d)]), [true, false]); assert.deepEqual(k, [['keys', 't', '1']])
+  let k = term([one]); assert.deepEqual(await Promise.all([M.answerDialog('t', d.options[0], d), M.answerDialog('t', d.options[0], d)]), [true, null]); assert.deepEqual(k, [['keys', 't', '1']])
   k = term([two]); assert.equal(await M.answerDialog('t', d.options[0], d), false); assert.equal(k.length, 0); k = term(['nothing']); assert.equal(await M.answerDialog('t', d.options[0], d), false); assert.equal(k.length, 0)
   const c = Object.create(Chat.prototype), cx = mkCx(); Object.assign(c, { addr: 't', dialog: d }); term([two]); c.pickOption(d.options[0], d, cx); await cx.settle(); assert.match(c.notice.text, /asks something else now/)
 })
@@ -113,4 +113,16 @@ await t('editing a queued message keeps the draft; "Send all now" does not type 
   const run = (q) => { sent.length = put.length = 0; new Function('q', 'patchS', 'sendMessage', 'addr', '(' + fn + ')()').call({ status: () => 'idle' }, q, (_k, _a, v) => put.push(v), (_a, text, o) => sent.push([text, Boolean(o.typed)]), 'a') }
   run([{ id: '1', text: 'one', typed: true, failed: 'x' }, { id: '2', text: 'two' }, { id: '3', text: 'three' }]); assert.deepEqual(sent, [['one', true]]); assert.deepEqual(put, [[{ id: '2', text: 'two\n\nthree' }]]); run([{ id: '1', text: 'one' }, { id: '2', text: 'two' }]); assert.deepEqual(sent, [['one\n\ntwo', false]]); assert.deepEqual(put, [undefined])
 })
+await t('typed or Enter just after picking another chat, as the box reports it: only what is new goes there, after the draft it has', () => {
+  const sh = {}; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, terminals: () => [], agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }) }); store.clear()
+  const q = () => JSON.stringify(sh), type = (c, v) => { c.input.v = v; c.changed() }, c = chatAt('a', ''); type(c, 'for a')
+  c.to('b'); type(c, 'for a\n'); c.submit(mkCx()); assert.equal(c.addr, 'b'); assert.ok(!q().includes('"text"'), 'Enter alone sends nothing'); assert.equal(store.get('draft:a'), 'for a'); assert.equal(c.input.v, '')
+  store.set('draft:c', 'had '); type(c, 'for b'); c.to('c'); type(c, 'for bX'); assert.equal(c.input.v, 'had X'); assert.equal(store.get('draft:b'), 'for b'); type(c, 'had XY'); c.submit(mkCx()); assert.match(q(), /"c":\[\{[^\]]*"text":"had XY"/); assert.ok(!q().includes('"text":"for b'))
+})
+await t('a second click while the answer is under way says nothing; how a command went waits for its chat', async () => {
+  const c = Object.create(Chat.prototype), cx = mkCx(), d = D.parseDialog(prompt('ls', 'Yes', 'No')); term([prompt('ls', 'Yes', 'No')]); Object.assign(c, { addr: 't', dialog: d }); c.pickOption(d.options[0], d, cx); c.pickOption(d.options[0], d, cx); await Promise.all(cx.p); assert.ok(!c.notice)
+  ui.host.set({ shared: {}, appHome: () => '/x', terminals: () => [], exec: async (_n, a) => (a[1] === 'run' && await new Promise((r) => setTimeout(r, 8)), { stdout: JSON.stringify(a[1] === 'run' ? { ok: false, why: 'tests failed' } : { ok: true, line: 'x' }) }) })
+  const v = { addr: 'a', data: { cwd: '/a' }, chips: [], input: box() }; Cmds.runCmd(v, { id: 'c', name: 'C', kind: 'team', needs_confirm: false }, mkCx()); await new Promise((r) => setTimeout(r, 2)); v.addr = 'b'; v.notice = null; await tick(); await tick(); await tick(); assert.equal(v.notice, null); assert.match(Cmds.lateNotice('a').text, /tests failed/); assert.equal(Cmds.lateNotice('a'), null, 'once')
+})
+await t('a chat command names its team right after team, so team check runs the command as written', async () => { const { withTeam } = await import('../mods/chatdeck/bin/commandsio.mjs'); assert.deepEqual(withTeam(['team', 'check', 'true'], 'x'), ['team', '--team', 'x', 'check', 'true']); assert.deepEqual(withTeam(['team', 'ls', '--team', 'y'], 'x'), ['team', 'ls', '--team', 'y']) })
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

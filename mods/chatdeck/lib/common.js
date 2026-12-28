@@ -592,7 +592,7 @@ export const resolvedElsewhere = (addr) => approvals.gone(addr);         // it w
 // `shown` is the prompt the button belongs to: the screen is read again first, and nothing is pressed (false) when it asks something else by now.
 const answeringNow = new Set();
 export async function answerDialog(addr, picked, shown) {
-  if (answeringNow.has(addr)) return false; // a double click answers once
+  if (answeringNow.has(addr)) return null; // a double click answers once: the first one says how it went
   answeringNow.add(addr);
   try { const o = optionNow(shown, picked, await screen(addr)); if (!o) return false; await pressOption(addr, o); return true; }
   catch { return false; } finally { answeringNow.delete(addr); }

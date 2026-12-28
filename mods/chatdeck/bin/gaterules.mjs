@@ -178,8 +178,8 @@ export function stripHeredocs(text, opts = {}) {
 // index where its first quote or backslash starts (-1: none); redirectAt reads it.
 const quoteAt = new WeakMap()
 // The end of the $( that starts just before i: the index of its ), past quotes, comments and heredoc bodies in it; -1 when there is none.
-function substEnd(s, i) {
-  let depth = 1, q = null, docs = []
+function substEnd(s, from, cases = true) {
+  let i = from, depth = 1, q = null, docs = [], inCase = 0
   for (; i < s.length; i++) {
     const c = s[i]
     if (q === "'") { if (c === "'") q = null; continue }
@@ -189,7 +189,10 @@ function substEnd(s, i) {
     if (q) continue
     if (c === "'") { q = c; continue }
     if (commentAt(s, i)) { i = commentEnd(s, i, false) - 1; continue }
+    // The ) after a pattern of case ... in a) closes nothing.
+    if (cases && (c === 'c' || c === 'e') && /(?:^|[;&|(\n]|\b(?:do|then|else|in))\s*$/.test(s.slice(Math.max(from, i - 12), i))) { const m = /^(case\s|esac\b)/.exec(s.slice(i, i + 5)); if (m) { inCase = Math.max(0, inCase + (m[1] === 'esac' ? -1 : 1)); i += 3; continue } }
     if (c === '(') depth++
+    if (c === ')' && inCase && depth === 1) continue
     if (c === ')' && !--depth) return i
     if (c === '<' && s[i + 1] === '<' && s[i + 2] !== '<' && s[i - 1] !== '<') {
       const m = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|([\w.-]+))/.exec(s.slice(i))
@@ -205,13 +208,19 @@ function substEnd(s, i) {
       docs = []; i = at - 1
     }
   }
-  return -1
+  return cases && inCase ? substEnd(s, from, false) : -1
 }
 
-export function simpleCommands(text, depth = 0, opts = {}) {
-  const cmds = [], inner = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1, tick = false
-  const endWord = () => { if (has) { words.push(cur); qs.push(qa) } cur = ''; has = false; qa = -1 }
-  const endCmd = () => { endWord(); if (words.length) { cmds.push(words); quoteAt.set(words, qs) } words = []; qs = []; cmds.push(...inner.splice(0)) }
+// Which ( ), $( ), `...` or sh -c a command is in: a list of ids, outermost first. A cd in one moves only what is in it (folderWalk).
+const scopeAt = new WeakMap()
+let scopeIds = 0
+const scopeOf = (raw) => scopeAt.get(raw) || []
+export function simpleCommands(text, depth = 0, opts = {}, scope = []) {
+  const cmds = [], inner = []; let words = [], qs = [], cur = '', has = false, q = null, qa = -1, tick = false, test = false
+  const groups = [scope]
+  const endWord = () => { if (has) { if (!words.length && cur === '[[') test = true; else if (cur === ']]') test = false; words.push(cur); qs.push(test && qa < 0 ? 0 : qa) } cur = ''; has = false; qa = -1 } // > in [[ a > b ]] compares
+  const endCmd = () => { endWord(); if (words.length) { cmds.push(words); quoteAt.set(words, qs); scopeAt.set(words, groups[groups.length - 1]) } words = []; qs = []; cmds.push(...inner.splice(0)) }
+  const nested = (body) => simpleCommands(body, depth, opts, [...groups[groups.length - 1], ++scopeIds])
   const s = stripHeredocs(text, opts)
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
@@ -219,25 +228,75 @@ export function simpleCommands(text, depth = 0, opts = {}) {
     if (q === '"' && (c === '`' || (c === '$' && s[i + 1] === '(' && s[i + 2] !== '('))) {
       let from = i + (c === '`' ? 1 : 2), e = from
       if (c === '`') { while (e < s.length && s[e] !== '`') e += s[e] === '\\' ? 2 : 1; if (e >= s.length) e = -1 } else e = substEnd(s, from)
-      const body = s.slice(from, e < 0 ? s.length : e); inner.push(...simpleCommands(c === '`' ? body.replace(/\\([`$\\])/g, '$1') : body, depth, opts))
+      const body = s.slice(from, e < 0 ? s.length : e); inner.push(...nested(c === '`' ? body.replace(/\\([`$\\])/g, '$1') : body))
       if (e >= 0) { cur += s.slice(i, e + 1); i = e; continue }
     }
     if (q) { if (c === q) q = null; else if (c === '\\' && q === '"' && i + 1 < s.length) { const n = s[++i]; if (n !== '\n') cur += /[$`"\\]/.test(n) ? n : c + n } else cur += c; continue } // sh takes that backslash off only before these: "C:\x" keeps it
     if (c === '"' || c === "'") { q = c; has = true; if (qa < 0) qa = cur.length; continue }
+    if (c === '\\' && (s[i + 1] === '\n' || (s[i + 1] === '\r' && s[i + 2] === '\n'))) { i += s[i + 1] === '\r' ? 2 : 1; continue } // the line goes on
     if (c === '\\' && i + 1 < s.length) { if (qa < 0) qa = cur.length; cur += s[++i]; has = true; continue }
     if (!has && commentAt(s, i)) { i = commentEnd(s, i, tick) - 1; continue }
-    if (c === '`') tick = !tick
-    if (c === ';' || c === '\n' || c === '|' || c === '(' || c === ')' || c === '`') { endCmd(); continue }
-    if (c === '&') { if (s[i + 1] === '>' || s[i - 1] === '>' ) { cur += c; has = true } else endCmd(); continue }
+    // ((n > 5)) and $((5 > 3)) compute: no redirect in them, but a $( ) or `...` in them runs.
+    if (c === '(' && s[i + 1] === '(' && (cur.endsWith('$') || !has)) {
+      const e = substEnd(s, i + 2)
+      if (e > 0 && s[e + 1] === ')') { const body = s.slice(i + 2, e); if (/\$\([^(]|`/.test(body)) inner.push(...simpleCommands('"' + body.replace(/"/g, '') + '"', depth, opts, groups[groups.length - 1]).filter((w) => w[0] !== body.replace(/"/g, ''))); if (qa < 0) qa = 0; cur += s.slice(i, e + 2); has = true; i = e + 1; continue }
+    }
+    if (c === '`') { endCmd(); tick = !tick; if (tick) groups.push([...groups[groups.length - 1], ++scopeIds]); else if (groups.length > 1) groups.pop(); continue }
+    if (c === '(') { endCmd(); groups.push([...groups[groups.length - 1], ++scopeIds]); continue }
+    if (c === ')') { endCmd(); if (groups.length > 1) groups.pop(); continue }
+    if (c === '|' && s[i - 1] === '>' && qa < 0 && /^\d*>$/.test(cur)) continue // >| is > that also replaces
+    if (c === ';' || c === '\n' || c === '|') { if (c === '\n') { endWord(); test = false } endCmd(); continue }
+    if (c === '&') { if (s[i + 1] === '>' || s[i - 1] === '>') { if (s[i - 1] !== '>') endWord(); cur += c; has = true } else endCmd(); continue }
     if (/\s/.test(c)) { endWord(); continue }
+    if ((c === '>' || c === '<') && has && !(qa < 0 && /^(?:\d+|&>?|\d*[<>]{1,2})$/.test(cur))) endWord() // x>file: the operator ends the word before it
     cur += c; has = true
   }
   endCmd()
-  if (depth < 2) for (const w of cmds.slice()) { // sh -c "<script>" and the like
-    const i = w.findIndex((x, k) => /^(ba|z|da|k)?sh$/.test(x.replace(/^.*\//, '')) && /^-[a-z]*c$/.test(w[k + 1] || ''))
-    if (i >= 0 && w[i + 2]) cmds.push(...simpleCommands(w[i + 2], depth + 1))
+  if (depth >= 2) return cmds
+  return cmds.flatMap((w) => { const r = scriptIn(w); return r ? [w, ...simpleCommands(r, depth + 1, {}, [...scopeOf(w), ++scopeIds])] : [w] })
+}
+/** The script a command hands to a shell: sh -c "<script>" with any options around the -c, pwsh -Command ..., eval ...; or null. */
+function scriptIn(w) {
+  const k = w.findIndex((x) => /^(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?$/i.test(x.replace(/^.*[\\/]/, '')))
+  if (k < 0) return stripWrappers(w)[0] === 'eval' ? w.slice(w.indexOf('eval') + 1).join(' ') || null : null
+  let j = k + 1, c = false
+  if (/^(pwsh|powershell)/i.test(w[k].replace(/^.*[\\/]/, ''))) { const at = w.findIndex((x, i) => i > k && /^[-/]c(o(m(m(a(n(d)?)?)?)?)?)?$/i.test(x)); return at > 0 ? shellOf('PowerShell', { command: w.slice(at + 1).join(' ') }) || null : null }
+  for (; j < w.length && /^[-+]./.test(w[j]); j++) {
+    if (w[j] === '--') { j++; break }
+    if (w[j].startsWith('--')) { if (/^--(rcfile|init-file)$/.test(w[j])) j++; continue }
+    if (/^-[a-zA-Z]*c/.test(w[j])) c = true
+    if (/[oO]/.test(w[j])) j++ // -o pipefail, -euo pipefail
   }
-  return cmds
+  return c && w[j] ? w[j] : null
+}
+/**
+ * Where each command of a line runs. cur: the folder now (null: one we can't tell); enter(raw) before a command is judged; cd(w) moves for cd, pushd, popd and
+ * Set-Location and says whether w was one. A cd in ( ), $( ), `...` or sh -c ends with it.
+ */
+export function folderWalk(start, { home = homedir(), env = {}, sub = (x) => x } = {}) {
+  let stack = [{ id: 0, cur: start, prev: null, dirs: [] }]
+  const top = () => stack[stack.length - 1]
+  return {
+    get cur() { return top().cur },
+    enter(raw) {
+      const sc = scopeOf(raw); let n = 0
+      while (n < sc.length && stack[n + 1] && stack[n + 1].id === sc[n]) n++
+      stack = stack.slice(0, n + 1)
+      for (; n < sc.length; n++) stack.push({ ...top(), dirs: [...top().dirs], id: sc[n] })
+    },
+    /** p (a -C, a file) as a folder from base; null when it can't be told. */
+    dir(base, p) { const e = expand(sub(this.here(p)), home, env); return /\$|`/.test(e) || (!isAbsolute(e) && !base) ? null : resolve(base || '/', e) },
+    here(p) { const at = top().cur; return at ? String(p).replace(/^(?:\$\{?PWD\}?|\$\(\s*pwd\s*\)|`\s*pwd\s*`)(?=[\\/]|$)/, () => at) : String(p) },
+    cd(w) {
+      const name = String(w[0] || '').replace(/^.*\//, ''), f = top(); if (!/^(cd|pushd|popd|set-location)$/i.test(name)) return false
+      const d = w.slice(1).find((a, i) => (a === '-' || !a.startsWith('-')) && !redirectAt(w, i + 1)), was = f.cur
+      if (name === 'popd') { f.cur = f.dirs.length ? f.dirs.pop() : null; f.prev = was; return true }
+      const dd = d === '-' ? f.prev : d ? expand(sub(this.here(d)), home, env) : home
+      if (name === 'pushd') f.dirs.push(was)
+      f.cur = dd && !/\$|`/.test(dd) && (was || isAbsolute(dd)) ? resolve(was || '/', dd) : null; f.prev = was
+      return true
+    },
+  }
 }
 
 /** The redirect that word i of a simple command is (a match: [1] is the target, '' when it is the next word), or null: not an operator, or its > was quoted or escaped. */
@@ -279,7 +338,7 @@ export function withChecks(cmds, depth = 0) {
   return cmds.flatMap((raw) => {
     const inner = depth < 4 ? teamCheckInner(stripWrappers(raw)) : null
     if (!inner) return [raw]
-    return withChecks(simpleCommands(inner.length === 1 ? inner[0] : inner.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'")).join(' ')), depth + 1)
+    return withChecks(simpleCommands(inner.length === 1 ? inner[0] : inner.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : "'" + x.replace(/'/g, "'\\''") + "'")).join(' '), 0, {}, [...scopeOf(raw), ++scopeIds]), depth + 1)
   })
 }
 export const expand = (p, home, env) => {
@@ -331,7 +390,7 @@ export function teamFunctions(text) {
 /** The commands with a call of such a function read as `team ...` (so team check, release, decided and the rest are seen through the wrapper). */
 export const throughTeamFunctions = (cmds, text) => {
   const fns = teamFunctions(text); if (!fns.size) return cmds
-  return cmds.map((raw) => { const w = stripWrappers(raw); return w.length && fns.has(w[0]) ? ['team', ...w.slice(1)] : raw })
+  return cmds.map((raw) => { const w = stripWrappers(raw); if (!w.length || !fns.has(w[0])) return raw; const t = ['team', ...w.slice(1)]; scopeAt.set(t, scopeOf(raw)); return t })
 }
 export const inside = (p, dir) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep)
 
@@ -379,11 +438,11 @@ export function checkRules(tool, ti, ctx) {
 }
 /** The absolute folders a text creates with mkdir (a cd before it moves the base), for Tier 0 (d): a command that re-creates what it deletes. */
 function mkdirTargets(text, ctx, sub, home, env) {
-  const out = []; let cur = ctx.cwd || '/'
+  const out = [], F = folderWalk(ctx.cwd || '/', { home, env, sub })
   for (const raw of simpleCommands(text)) {
-    const w = stripWrappers(raw); if (!w.length) continue
+    F.enter(raw); const w = stripWrappers(raw); if (!w.length || F.cd(w)) continue
+    const cur = F.cur
     const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
-    if (cmd === 'cd' || cmd === 'pushd') { const d = args.find((a) => !a.startsWith('-')); const dd = d ? expand(sub(d), home, env) : null; cur = dd && !/\$|`/.test(dd) && (cur || isAbsolute(dd)) ? resolve(cur || '/', dd) : null; continue }
     if (cmd === 'mkdir') for (const a of args) { if (a.startsWith('-')) continue; const e = expand(sub(a), home, env); if (/\$|`|[*?[]/.test(e)) continue; const abs = isAbsolute(e) ? resolve(e) : cur ? resolve(cur, e) : null; if (abs) out.push(abs) }
   }
   return out
@@ -438,12 +497,12 @@ function baseRules(tool, ti, ctx) {
     try { return typeof ctx.gitIgnored === 'function' && Boolean(ctx.gitIgnored(abs)) } catch { return false }
   }
   for (const pass of passes) {
-  let cur = ctx.cwd || '/' // where this command runs: a cd earlier in the same text moves it (null: somewhere we cannot tell)
+  const F = folderWalk(ctx.cwd || '/', { home, env, sub }) // where each command runs: a cd earlier in the same text moves it (null: somewhere we cannot tell)
   for (const raw of withChecks(throughTeamFunctions(simpleCommands(text, 0, pass.opts), text))) {
-    const w = stripWrappers(raw); if (!w.length) continue
+    F.enter(raw); const w = stripWrappers(raw); if (!w.length || F.cd(w)) continue
+    const cur = F.cur
     let cmd = w[0].replace(/^.*\//, ''); const args = w.slice(1)
     if (tool === 'PowerShell') cmd = /^(remove-item|ri|rd|rm|rmdir|del|erase)$/i.test(cmd) ? 'Remove-Item' : /^(set|add)-content$|^out-file$|^(copy|move)-item$|^set-location$/i.test(cmd) ? cmd.toLowerCase().replace(/(^|-)\w/g, (x) => x.toUpperCase()) : cmd // it doesn't mind the case, and has short names
-    if (cmd === 'cd' || cmd === 'pushd' || cmd === 'Set-Location') { const d = args.find((a) => !a.startsWith('-')); const dd = d ? expand(sub(d), home, env) : null; cur = dd && !/\$|`/.test(dd) && (cur || isAbsolute(dd)) ? resolve(cur || '/', dd) : null; continue }
     if (pass.other) {
     if (cmd === 'git') {
       let i = 0; while (i < args.length && args[i].startsWith('-')) i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1
@@ -467,7 +526,7 @@ function baseRules(tool, ti, ctx) {
       const recursive = args.some((a) => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(a) || a === '--recursive' || /^-r(e(c(u(r(se?)?)?)?)?)?$/i.test(a))
       const targets = paths
       if (cmd === 'rm' && recursive || cmd === 'Remove-Item' && recursive) {
-        for (const t of targets) for (const s1 of subAll(t)) {
+        for (const t of targets) for (const s1 of subAll(F.here(t))) {
           const e = expand(s1, home, env)
           const unresolved = /\$|`|\*\*/.test(e) || (sep === '/' && /^[A-Za-z]:[\\/]/.test(e))
           const abs = isAbsolute(e) ? resolve(e) : cur ? resolve(cur, e) : null
@@ -497,7 +556,7 @@ function baseRules(tool, ti, ctx) {
       if (/^&(?:\d+|-)$/.test(target)) continue // 2> &1 (with a space after the >)
       redirects.push(target)
     }
-    for (const p of [...writes, ...redirects].flatMap((x) => (x ? subAll(x) : []))) if (p && isProtected(p, cur)) { const r = hit('install', 'deny', 'Not run: this writes to ' + p + ', in the installed Chatdeck / the person\'s own bin folder, which a team session does not change.' + how('install'), targetOf(p, cur)); if (r) return r }
+    for (const p of [...writes, ...redirects].flatMap((x) => (x ? subAll(F.here(x)) : []))) if (p && isProtected(p, cur)) { const r = hit('install', 'deny', 'Not run: this writes to ' + p + ', in the installed Chatdeck / the person\'s own bin folder, which a team session does not change.' + how('install'), targetOf(p, cur)); if (r) return r }
   }
   }
   return null
@@ -524,7 +583,7 @@ export function leadHeavy(text) {
       continue
     }
     // Run, not read: grep, wc and node --check of that file are a look at it.
-    if ((/^selftest\.mjs$/.test(b) || (/^(node|bash|sh|zsh)$/.test(b) && !rest.includes('--check') && !rest.includes('-c'))) && /^selftest\.mjs$/.test(wbase(w.find((x) => /selftest\.mjs$/.test(x)) || ''))) return { kind: 'tests', what: 'the selftest' }
+    if ((/^selftest\.mjs$/.test(b) || (/^(node|bun|deno|bash|sh|zsh)$/.test(b) && !rest.slice(0, rest.findIndex((x) => /selftest\.mjs$/.test(x))).some((x) => x === '--check' || x === '-c'))) && /^selftest\.mjs$/.test(wbase(w.find((x) => /selftest\.mjs$/.test(x)) || ''))) return { kind: 'tests', what: 'the selftest' }
     if (/^(for|node|bash|sh|zsh|xargs)$/.test(b) && w.some((x) => /test-\*/.test(x))) return { kind: 'tests', what: 'a test-suite loop' }
     if (/^(npm|pnpm|yarn)$/.test(b) && (/^(test|t|tst)$/.test(rest[0] || '') || (rest[0] === 'run' && /^test/.test(rest[1] || '')))) return { kind: 'tests', what: b + ' test' }
     if (b === 'node' && rest[0] === '--test') return { kind: 'tests', what: 'node --test' }
@@ -557,22 +616,21 @@ export function commitAuthorRule(tool, ti, ctx) {
   if (tool !== 'Bash' && tool !== 'PowerShell') return null
   const text = shellOf(tool, ti)
   if (!/\bgit\b/.test(text) || !/\bcommit\b/.test(text)) return null
-  const home = ctx.home || homedir(), env = ctx.env || {}
-  let cur = ctx.cwd || '/'
+  const home = ctx.home || homedir(), env = ctx.env || {}, F = folderWalk(ctx.cwd || '/', { home, env, sub: variablesOf(text, ctx.tmp, env, home).sub })
   for (const raw of withChecks(simpleCommands(text))) {
     const inline = {}
     for (const x of raw) { const m = /^(GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL)=(.*)$/.exec(x); if (m) inline[m[1]] = m[2]; else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x) && x !== 'env') break }
-    const w = stripWrappers(raw); if (!w.length) continue
-    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
-    if (cmd === 'cd' || cmd === 'pushd') { const d = args.find((a) => !a.startsWith('-')); const dd = d ? expand(d, home, env) : null; cur = dd && !/\$|`/.test(dd) && (cur || isAbsolute(dd)) ? resolve(cur || '/', dd) : null; continue }
+    F.enter(raw); const w = stripWrappers(raw); if (!w.length || F.cd(w)) continue
+    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1), cur = F.cur
     if (cmd !== 'git') continue
-    let i = 0, dir = cur; const cfg = {}
+    let i = 0, dir = cur; const cfg = {} // a folder that can't be told: judged as the session's own
     while (i < args.length && args[i].startsWith('-')) {
-      if (args[i] === '-C') { dir = dir === null && !isAbsolute(args[i + 1] || '') ? null : resolve(dir || '/', expand(args[i + 1] || '.', home, env)); i += 2; continue }
+      if (args[i] === '-C') { dir = F.dir(dir, args[i + 1] || '.'); i += 2; continue }
       if (args[i] === '-c') { const m = /^user\.(name|email)=(.*)$/i.exec(args[i + 1] || ''); if (m) cfg[m[1].toLowerCase()] = m[2]; i += 2; continue }
       i += /^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1
     }
-    if (args[i] !== 'commit' || dir === null) continue
+    if (args[i] !== 'commit') continue
+    if (dir === null) dir = ctx.cwd || '/'
     const rule = ctx.expectFor(dir); if (!rule || !rule.author) continue
     let flagAuthor = null
     for (let k = i + 1; k < args.length; k++) { const m = /^--author=(.*)$/.exec(args[k]); if (m) flagAuthor = m[1]; else if (args[k] === '--author') flagAuthor = args[k + 1] || '' }
@@ -608,6 +666,13 @@ const WRITE_VERBS = new Set(['create', 'update', 'delete', 'remove', 'add', 'pos
 const READ_VERBS = new Set(['get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'query', 'count', 'view', 'show', 'lookup'])
 const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+const NOUN_TOO = new Set(['link', 'mark', 'comment', 'post', 'share', 'set', 'schedule', 'update', 'merge', 'reply', 'move', 'patch'])
+/** Whether an MCP tool's name only reads: a reading verb first, and no changing one after it, except as the thing read (get_link, list_comments, get_merge_status). */
+export function mcpReads(name) {
+  const ws = wordsOf(name), i = ws.findIndex((w) => READ_VERBS.has(w) || WRITE_VERBS.has(w))
+  if (i < 0 || !READ_VERBS.has(ws[i]) || ws.includes('or') || ws.includes('and')) return false
+  return !ws.some((w, k) => k > i && WRITE_VERBS.has(w) && !NOUN_TOO.has(w) && ws[k - 1] !== 'to')
+}
 /** For an audit/scan team: { kind: 'download' | 'external', action: 'deny', message } when the call downloads a file or writes to an external system, or null. */
 export function auditRule(tool, ti, allowed = new Set()) {
   const how = (k) => ' This is an audit/scan team: ' + (k === 'download' ? 'files and attachments are not downloaded' : 'external systems are only read') + ' unless the person says so; then the lead records it: team decided "allow ' + k + '".'
@@ -617,14 +682,14 @@ export function auditRule(tool, ti, allowed = new Set()) {
     if (DOWNLOAD_WORDS.test(name) || (ws.includes('file') && ws.some((w) => ['get', 'fetch', 'read', 'content', 'contents'].includes(w)))) return hit('download', tool + ' fetches a file or attachment')
     // The first verb says what it does: get_link and list_marks read. "get_or_create" does both.
     const verb = ws.find((w) => READ_VERBS.has(w) || WRITE_VERBS.has(w))
-    if (verb && READ_VERBS.has(verb) && !ws.includes('or') && !ws.includes('and')) return null
+    if (verb && mcpReads(name)) return null
     if (ws.some((w) => WRITE_VERBS.has(w))) return hit('external', tool + ' changes an external system')
     return null
   }
   if (tool !== 'Bash' && tool !== 'PowerShell') return null
   const text = shellOf(tool, ti)
   if (!/\b(curl|wget|gh|aws|gsutil|scp|rsync|http|https|xh)\b/.test(text)) return null
-  for (const raw of withChecks(simpleCommands(text))) {
+  for (const raw of withChecks(simpleCommands(text, 0, { interp: true }))) { // the > in a script fed to python or node is that language's
     const w = stripWrappers(raw); if (!w.length) continue
     const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
     const redirect = raw.some((x, i) => { const m = redirectAt(raw, i); if (!m) return false; const t = m[1] || raw[i + 1] || ''; return !/^&|^\/dev\/null$/.test(t) })
@@ -763,18 +828,18 @@ export function pickaxeAllRule(tool, ti) {
 // folders in allow (the team's specs and scout, temp folders). Refused: Edit/Write/MultiEdit/NotebookEdit elsewhere, git commands that change
 // the tree or the branch, and in-place edits (sed -i, perl -i), and (T217) writes through shell redirection (> f, >> f, &> f, >| f) and tee, except to /dev/null; 2>&1 and >&2 only move a descriptor.
 const RO_GIT = new Set(['commit', 'switch', 'checkout', 'stash', 'reset', 'merge', 'rebase', 'cherry-pick', 'revert', 'apply', 'am', 'restore', 'rm', 'mv', 'add', 'clean', 'worktree', 'branch', 'tag', 'push'])
-export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', home = homedir(), env = {}, task = 'this task' } = {}) {
+export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', home = homedir(), env = {}, tmp = undefined, task = 'this task' } = {}) {
   const okPath = (p) => { const r = resolve(cwd || '/', expand(String(p), home, env)); return (output && r === resolve(output)) || allow.some((d) => inside(r, resolve(d))) }
   const okAt = (p, base) => { const r = resolve(base, expand(String(p), home, env)); return (output && r === resolve(output)) || allow.some((d) => inside(r, resolve(d))) }
   const deny = (what) => ({ kind: 'read-only', action: 'deny', message: 'Not run: ' + task + ' is read-only' + (output ? ': change nothing except ' + output : ': change nothing') + ' (the team\'s specs and scout folders and temp folders stay writable). ' + what + ' If the task needs a change, say so in your report: team report "<what should change, and where>".' })
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) { const p = ti.file_path || ti.notebook_path; return p && !okPath(p) ? deny(tool + ' of ' + p + ' was refused.') : null }
   if (tool !== 'Bash' && tool !== 'PowerShell') return null
   const text = shellOf(tool, ti)
-  let at = cwd // T217: cd and pushd move where a relative redirect target lands
-  for (const raw of withChecks(simpleCommands(text))) {
-    const w = stripWrappers(raw); if (!w.length) continue
-    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
-    if (cmd === 'cd' || cmd === 'pushd') { const d = args.find((a) => !a.startsWith('-')); const dd = d ? expand(d, home, env) : null; at = dd && !/\$|`/.test(dd) ? resolve(at || '/', dd) : null; continue }
+  const { sub, subAll } = variablesOf(text, tmp, env, home), F = folderWalk(cwd, { home, env, sub }) // T217: cd and pushd move where a relative redirect target lands
+  const okTo = (p, at) => subAll(F.here(p)).every((x) => { const e = expand(x, home, env); return !/[$`*?]/.test(e) && (isAbsolute(e) || at !== null) && okAt(e, at || '/') })
+  for (const raw of withChecks(simpleCommands(text, 0, { interp: true }))) { // the > in a script fed to python or node is that language's
+    F.enter(raw); const w = stripWrappers(raw); if (!w.length || F.cd(w)) continue
+    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1), at = F.cur
     // T217: a redirect writes its file whatever the command is; the same parsing as the install-folder rule (fd moves are not writes).
     for (let i = 0; i < raw.length; i++) {
       const m = redirectAt(raw, i); if (!m) continue
@@ -784,12 +849,12 @@ export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', h
       if (!target) target = (raw[i + 1] || '').replace(/^&(?=\D)/, '')
       if (!target) return deny('A redirect with no file the gate can read (>| splits at the pipe) was refused.') // >| f arrives as ">" then a new command
       if (/^&(?:\d+|-)$/.test(target) || target === '/dev/null') continue
-      if (/[$`*?]/.test(target) || at === null || !okAt(target, at)) return deny('A redirect (> ' + target + ') was refused: it writes that file.')
+      if (!okTo(target, at)) return deny('A redirect (> ' + target + ') was refused: it writes that file.')
     }
-    if (cmd === 'tee') { const files = args.filter((a) => !a.startsWith('-')); const bad = files.find((f) => f !== '/dev/null' && (/[$`*?]/.test(f) || at === null || !okAt(f, at))); if (bad) return deny('tee to ' + bad + ' was refused.') }
+    if (cmd === 'tee') { const files = args.filter((a) => !a.startsWith('-')); const bad = files.find((f) => f !== '/dev/null' && !okTo(f, at)); if (bad) return deny('tee to ' + bad + ' was refused.') }
     if (cmd === 'git') {
       let i = 0; while (i < args.length && args[i].startsWith('-')) i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1
-      const sub = args[i], rest = args.slice(i + 1)
+      const sub = args[i], rest = args.slice(i + 1).filter((_a, k, all) => !/^--(sort|format|color|column)$/.test(all[k - 1] || ''))
       if (!RO_GIT.has(sub)) continue
       // Listing: no name given, or one that --list, --contains, --merged and the like take.
       if ((sub === 'branch' || sub === 'tag') && !rest.some((a) => /^-[a-zA-Z]*[dDmMfcCuFs]/.test(a) || /^--(delete|move|force|copy|set-upstream-to|unset-upstream|edit-description|annotate|sign|message|file|create-reflog)\b/.test(a))
@@ -798,7 +863,7 @@ export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', h
       if (sub === 'worktree' && rest[0] === 'list') continue
       return deny('git ' + sub + ' was refused.')
     }
-    if ((cmd === 'sed' || cmd === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === '--in-place')) { const files = args.filter((a) => !a.startsWith('-') && a !== '').slice(1); if (!files.length || files.some((f) => /[$`]/.test(f) || (at === null ? !isAbsolute(expand(f, home, env)) || !okPath(f) : !okAt(f, at)))) return deny(cmd + ' -i (an in-place edit) was refused.') }
+    if ((cmd === 'sed' || cmd === 'perl') && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === '--in-place')) { const files = args.filter((a) => !a.startsWith('-') && a !== '').slice(1); if (!files.length || files.some((f) => !okTo(f, at))) return deny(cmd + ' -i (an in-place edit) was refused.') }
   }
   return null
 }
@@ -806,21 +871,21 @@ export function readOnlyRule(tool, ti, { output = null, allow = [], cwd = '/', h
 // add: what git add names before it in the same line, and the paths the commit names itself (pathspecs): not in the index yet when the gate looks. force: git add -f.
 const COMMIT_VALUE = /^(-[a-zA-Z]*[mFCct]|--(message|file|author|date|template|reuse-message|reedit-message|fixup|squash|cleanup|trailer|pathspec-from-file))$/
 export function commitCalls(text, cwd = '/', home = homedir(), env = {}) {
-  const out = [], added = []; let cur = cwd, forced = false
+  const out = [], added = [], F = folderWalk(cwd, { home, env, sub: variablesOf(String(text || ''), undefined, env, home).sub }); let forced = false
   const spec = (a) => (/[$`]/.test(a) ? ':/' : expand(a, home, env)) // one we can't read: everything
   for (const raw of withChecks(simpleCommands(String(text || '')))) {
-    const w = stripWrappers(raw); if (!w.length) continue
-    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1)
-    if (cmd === 'cd' || cmd === 'pushd') { const d = args.find((a) => !a.startsWith('-')); const dd = d ? expand(d, home, env) : null; cur = dd && !/\$|`/.test(dd) && (cur || isAbsolute(dd)) ? resolve(cur || '/', dd) : null; continue }
+    F.enter(raw); const w = stripWrappers(raw); if (!w.length || F.cd(w)) continue
+    const cmd = w[0].replace(/^.*\//, ''), args = w.slice(1), cur = F.cur
     if (cmd !== 'git') continue
     let i = 0, dir = cur
-    while (i < args.length && args[i].startsWith('-')) { if (args[i] === '-C') { dir = dir === null && !isAbsolute(args[i + 1] || '') ? null : resolve(dir || '/', expand(args[i + 1] || '.', home, env)); i += 2; continue } i += /^-c$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1 }
-    if ((args[i] === 'add' || args[i] === 'stage') && dir !== null) {
+    while (i < args.length && args[i].startsWith('-')) { if (args[i] === '-C') { dir = F.dir(dir, args[i + 1] || '.'); i += 2; continue } i += /^-c$|^--(git-dir|work-tree|namespace)$/.test(args[i]) ? 2 : 1 }
+    if (dir === null) dir = cwd // can't be told: the session's own folder
+    if (args[i] === 'add' || args[i] === 'stage') {
       const r = args.slice(i + 1), ps = r.filter((a, k) => !a.startsWith('-') && !/^--(chmod|pathspec-from-file)$/.test(r[k - 1] || '')); if (r.some((a) => a === '--force' || /^-[a-zA-Z]*f/.test(a))) forced = true
-      for (const p of ps.length ? ps.map(spec) : r.some((a) => /^(-A|-u|--all|--update|--pathspec-from-file.*)$/.test(a)) ? [':/'] : []) added.push({ dir, p })
+      for (const p of ps.length ? ps.map(spec) : r.some((a) => /^(-A|-u|--all|--update|--pathspec-from-file.*)$/.test(a)) ? [':/'] : []) added.push({ dir, p, tracked: r.some((a) => a === '--update' || /^-[a-zA-Z]*u/.test(a)) })
       continue
     }
-    if (args[i] !== 'commit' || dir === null) continue
+    if (args[i] !== 'commit') continue
     const rest = args.slice(i + 1)
     const files = []
     for (let k = 0; k < rest.length; k++) { // T217: -F <file>, -F<file>, --file <file>, --file=<file> (not - : stdin)
@@ -831,9 +896,9 @@ export function commitCalls(text, cwd = '/', home = homedir(), env = {}) {
       else if (/^-[a-zA-Z]*F$/.test(a)) f = rest[++k]
       if (f && f !== '-' && !/[$`]/.test(f)) files.push(resolve(dir || '/', expand(f, home, env)))
     }
-    const add = added.filter((x) => inside(x.dir, dir) || inside(dir, x.dir)).map((x) => (x.dir === dir || x.p.startsWith(':') ? x.p : resolve(x.dir, x.p)))
-    for (let k = 0, only = false; k < rest.length; k++) { const a = rest[k]; if (a === '--') only = true; else if (!only && COMMIT_VALUE.test(a)) k++; else if ((only || !a.startsWith('-')) && !redirectAt(raw, raw.length - rest.length + k) && !/^\d?<|^&/.test(a) && !((m) => m && !m[1])(k > 0 && redirectAt(raw, raw.length - rest.length + k - 1))) add.push(spec(a)) }
-    out.push({ files, dir, ...(add.length ? { add, ...(forced ? { force: true } : {}) } : {}), all: rest.some((a) => a === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a) && !/^-[a-zA-Z]*[mFC]a/.test(a)) })
+    const at = (x) => (x.dir === dir || x.p.startsWith(':') ? x.p : resolve(x.dir, x.p)), add = added.filter((x) => inside(x.dir, dir) || inside(dir, x.dir)); const fresh = add.filter((x) => !x.tracked).map(at), known = add.filter((x) => x.tracked).map(at)
+    for (let k = 0, only = false; k < rest.length; k++) { const a = rest[k]; if (a === '--') only = true; else if (!only && COMMIT_VALUE.test(a)) k++; else if ((only || !a.startsWith('-')) && !redirectAt(raw, raw.length - rest.length + k) && !/^\d?<|^&/.test(a) && !((m) => m && !m[1])(k > 0 && redirectAt(raw, raw.length - rest.length + k - 1))) known.push(spec(a)) }
+    out.push({ files, dir, ...(fresh.length ? { add: fresh, ...(forced ? { force: true } : {}) } : {}), ...(known.length ? { tracked: known } : {}), all: rest.some((a) => a === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a) && !/^-[a-zA-Z]*[mFC]a/.test(a)) })
   }
   return out
 }

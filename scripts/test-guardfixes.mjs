@@ -48,7 +48,7 @@ await t('the lead may look at the selftest and run one test file', () => {
 })
 await t('a commit is checked for what the same command adds: changed files, new ones and named ones', async () => {
   const { commitDenyHits } = await import('../mods/chatdeck/bin/release.mjs'), d = repo('deny'); put(d, 'a.txt', 'one\n'); put(d, 'b.txt', 'one\n'); git(d, 'add', '.'); git(d, 'commit', '-qm', 'x'); put(d, 'a.txt', 'one\nacme\n'); put(d, 'new.txt', 'acme\n')
-  const g = (...a) => { const x = spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' }); return { code: x.status, out: (x.stdout || '').trim() } }, hits = (c) => { const [k] = R.commitCalls(c, d); return commitDenyHits(g, [{ re: /acme/i, line: 1 }], { text: 'git commit', all: k.all, add: k.add, force: k.force, dir: k.dir }).length }
+  const g = (...a) => { const x = spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' }); return { code: x.status, out: (x.stdout || '').trim() } }, hits = (c) => { const [k] = R.commitCalls(c, d); return commitDenyHits(g, [{ re: /acme/i, line: 1 }], { text: 'git commit', all: k.all, add: k.add, tracked: k.tracked, force: k.force, dir: k.dir }).length }
   assert.equal(hits('git commit -m x'), 0); assert.equal(hits('git add b.txt && git commit -m x'), 0, 'only what is added'); assert.ok(hits('git add a.txt && git commit -m x')); assert.ok(hits('git add new.txt && git commit -m x')); assert.ok(hits('git add -A; git commit -m x')); assert.ok(hits('git add "$F" && git commit -m x')); assert.ok(hits('git commit -m x a.txt')); assert.equal(hits('git commit -m a.txt b.txt'), 0); assert.equal(hits('git commit -m x > a.txt'), 0)
   put(d, '.gitignore', 'new.txt\n'); assert.equal(hits('git add b.txt . && git commit -m x') > 0, true); git(d, 'checkout', 'a.txt'); assert.equal(hits('git add . && git commit -m x'), 0); assert.ok(hits('git add -f new.txt && git commit -m x'))
 })
@@ -97,8 +97,49 @@ await t('a chat keeps its title when that is no longer at either end of its log'
   const head = line({ type: 'user', message: { content: 'hello' } }) + pad(600); writeFileSync(f, head + line({ type: 'ai-title', aiTitle: 'Named' })); assert.equal(list().title, 'Named'); writeFileSync(f, head + line({ type: 'ai-title', aiTitle: 'Named' }) + pad(1200)); assert.equal(list().title, 'Named')
 })
 await t('auto-approve does not take a command that writes for one that reads', async () => {
-  const A = await import('../mods/chatdeck/bin/autoapprove.mjs'), src = readFileSync(join(BIN, 'autoapprove.mjs'), 'utf8'), body = src.slice(src.indexOf('const RO = new Set'), src.indexOf('// ---- The never list')), ro = new Function('redirectAt', body + '; return readOnlyCmd')(R.redirectAt); assert.ok(A)
+  const { readOnlyCmd: ro } = await import('../mods/chatdeck/bin/autoapprove.mjs')
   const is = (c) => R.simpleCommands(c).every((raw) => ro({ raw, w: raw, name: raw[0], args: raw.slice(1) })); for (const c of ['sort -oX a', 'sort -uo x a', 'uniq a b', 'uniq -c a b', 'tree -o x', 'git log --output=x', 'git show --output x', 'git reflog expire --all', 'git reflog delete x']) assert.equal(is(c), false, c); for (const c of ['sort -u a', 'uniq -c a', 'uniq -f 2 a', 'tree -L 2', 'git log --oneline', 'git reflog', 'git reflog show main']) assert.equal(is(c), true, c)
 })
+// ---- the reader the rules share: a cd ends with its ( ), $( ) or sh -c; > needs no space; a line goes on after a backslash; options before -c
+await t('a cd in a subshell does not move the commands after it, in any rule', async () => {
+  for (const c of ['cd /home/p/x; X="$(cd /tmp/a && pwd)"; rm -rf data', 'cd /home/p/x; (cd /tmp/a && ls); rm -rf data', 'cd /home/p/x; X=$(cd /tmp/a; pwd); rm -rf data', 'cd /home/p/x; bash -c "cd /tmp/a"; rm -rf data', 'cd /home/p/x; X=`cd /tmp/a; pwd`; rm -rf data', 'cd /home/p/x && cd - && cd /home/p/x && rm -rf data']) assert.equal(kind(c), 'rm', c)
+  for (const c of ['X="$(cd ~/.config/herdr-app && ls)"; touch foo', 'D="$(cd "$(dirname "$0")" && pwd)"; rm -rf dist', '(cd /home/p/x && ls); rm -rf dist', 'cd sub && rm -rf dist && cd .. && rm -rf build', 'pushd /home/p/x; popd; rm -rf dist', '(cd /tmp/a && rm -rf data)']) assert.equal(kind(c), null, c)
+  assert.deepEqual(R.commitCalls('X="$(cd /tmp/a && pwd)"; git commit -m x', '/w/repo').map((c) => c.dir), ['/w/repo']); assert.deepEqual(R.commitCalls('W=/w/two; cd $W && git commit -m x; git -C "$W" commit -m y; cd "$(git rev-parse --show-toplevel)" && git commit -m z', '/w/repo').map((c) => c.dir), ['/w/two', '/w/two', '/w/repo'])
+  board(true); const no = async (c) => /would switch the branch/.test((await gate(c)).text), wt = join(tmp, 'wt')
+  for (const c of ['X="$(cd ' + wt + ' && pwd)"; git switch other', '(cd ' + wt + ' && ls); git switch other', 'D=' + main + '; git -C $D switch other', 'git \\\n switch other', 'bash --norc -c "git switch other"']) assert.ok(await no(c), c); for (const c of ['D=' + wt + '; cd $D && git switch other', '(cd ' + wt + ' && git switch other)', 'git switch --help']) assert.ok(!(await no(c)), c)
+})
+await t('a redirect without a space, a line that goes on and options before -c are read as the shell reads them', () => {
+  for (const c of ['echo x>~/.local/bin/t', 'cat a>>~/.local/bin/t', 'cat a >|~/.local/bin/t', 'npm test &>~/.local/bin/t', 'echo {}>"$HOME/.local/bin/t"']) assert.equal(kind(c), 'install', c); for (const c of ['git \\\n push', 'git -C d \\\r\n push', 'bash --norc -c "git push"', 'bash -o pipefail -c "git push"', 'bash -euo pipefail -c "git push"', 'bash -lc "git push"', 'eval "git push"', 'pwsh -NoProfile -Command "git push"', 'echo "$(case $x in a) git push;; esac)"', 'echo $(( $(git push) + 1 ))']) assert.equal(kind(c), 'push', c)
+  for (const c of ['bash --norc script.sh push', 'echo "a>~/.local/bin/t"', "grep 'x>y' ~/.local/bin/t", 'ls ~/.local/bin 2>/dev/null', 'ls ~/.local/bin 2>&1', 'cat ~/.local/bin/t &>> /dev/null', 'echo \\\n push git']) assert.equal(kind(c), null, c)
+  const words = (c) => R.simpleCommands(c); assert.deepEqual(words('a 2>&1|b'), [['a', '2>&1'], ['b']]); assert.deepEqual(words('diff <(a) b'), [['diff', '<'], ['a'], ['b']]); assert.deepEqual(words('x=1>f'), [['x=1', '>f']]); assert.deepEqual(words('cat<<E\nhi\nE\nls'), [['cat', '<<E'], ['ls']])
+  const ro = (command) => Boolean(R.readOnlyRule('Bash', { command }, { cwd: '/w/repo', home: H, allow: ['/tmp'], tmp: '/tmp', env: { TMPDIR: '/tmp' } })); for (const c of ['if (( n > 5 )); then ls; fi', '[[ $a > $b ]] && ls', '[[ a && $b > c ]]', 'echo $((5 > 3))', 'T=$(mktemp); ls > "$T"', 'O=/tmp/o; ls >$O', 'ls > "$TMPDIR/a"', 'git branch --sort -committerdate', "git branch --format '%(refname)'", 'git tag -l --sort -creatordate']) assert.equal(ro(c), false, c)
+  for (const c of ['git diff>p.patch', '[[ a ]] > f', 'cat a>>b', 'O=/w/repo/o; ls > $O', 'ls > $UNKNOWN', 'git branch --sort -committerdate new']) assert.equal(ro(c), true, c)
+})
+await t('without a task: team commands with what reads or shapes their text pass; writing a file does not', async () => {
+  board(false); const ok = async (c) => (await gate(c)).code === 0
+  for (const c of ['team board | sed -n 1,40p', 'team board | less', "team board | awk '{print $1}'", "team board | awk '$3 > 5'", 'team report "$(pwd)"', 'team report "$(git branch --show-current)"', 'team report "$(git -C d log -1)"', 'team report "$(hostname)"', 'team board --json | python3 -c "import json,sys; print(json.load(sys.stdin))"', 'team board 2>&1 | tail -3']) assert.ok(await ok(c), c)
+  for (const c of ['team board > f', 'team board>f', 'team board | tee f', 'team board | sort -o f', 'team board\ncat > f <<E\nx\nE', 'team report "$(echo hi > src/a.js)"', 'team board | awk \'{print > "f"}\'', 'team board | sed -n "w f"', 'team board | python3 -c "open(\'f\',\'w\')"']) assert.ok(!(await ok(c)), c)
+  assert.match((await gate('team report "used `npm test`"')).text, /single quotes/)
+})
+await t('settings: every shell that writes them is refused; reads pass', async () => {
+  board(true); const no = async (c) => /permission rules among them/.test((await gate(c)).text)
+  for (const c of ['bash --norc -c "echo {} > .claude/settings.json"', 'bash -o pipefail -c "echo {}>.claude/settings.json"', 'pwsh -Command "echo {} > .claude/settings.json"', 'awk \'BEGIN{print "{}" > ".claude/settings.json"}\'', 'echo {}>.claude/settings.json']) assert.ok(await no(c), c); for (const c of ["awk '/allow/' .claude/settings.json", 'bash -c "cat .claude/settings.json"']) assert.ok(!(await no(c)), c)
+})
+await t('an MCP tool reads only when no later word changes something, and the thing read may be a link or a comment', async () => {
+  const a = (n) => Boolean(R.auditRule('mcp__x__' + n, {})), { decide } = await import('../mods/chatdeck/bin/autoapprove.mjs'), ap = (n) => decide('mcp__x__' + n, {}, { ...ctx, decisions: [] }).verdict === 'approve'
+  for (const n of ['list_create', 'view_publish', 'list_item_add', 'find_replace', 'search_replace', 'query_delete', 'list_members_invite']) assert.ok(a(n), n); for (const n of ['get_share_link', 'list_issue_comments', 'get_issue_comment', 'get_merge_status', 'search_posts']) assert.ok(!a(n), n)
+  for (const n of ['list_and_delete', 'search_replace', 'get_or_create_x', 'read_delete']) assert.ok(!ap(n), n); for (const n of ['get_issue', 'list_marks', 'search']) assert.ok(ap(n), n)
+})
+await t('auto-approve: what runs another program or writes a file is not reading; ordinary reads still are', async () => {
+  const { readOnlyCmd: ro } = await import('../mods/chatdeck/bin/autoapprove.mjs'), is = (c) => R.simpleCommands(c).every((raw) => ro({ raw, w: raw, name: raw[0], args: raw.slice(1) }))
+  for (const c of ['cat a>b', "sed 's/x/id/e' f", "sed 's/a/b/w out' f", 'sed "5w out" f', 'sed "/x/w out" f', 'sed "1e id" f', 'git grep -Ofoo x', 'git -c diff.external=foo diff', 'git -c core.fsmonitor=./x status', 'git diff --ext-diff', 'rg --pre ./x y', 'xxd a b', 'xxd -r a b', 'date -s 1', 'hostname x', 'less -o out f']) assert.equal(is(c), false, c)
+  for (const c of ["sed -n '1,5p' f", "sed 's/a/b/g' f", "sed -E 's/we/they/' f", "sed 's/new/old/;s/e/w/' f", "sed -n '/where/p' f", 'git -c core.quotepath=false status', 'git grep foo', 'rg foo', 'xxd -l 16 a', 'date +%s', 'hostname', 'cat a 2>/dev/null', 'git -C d log']) assert.equal(is(c), true, c)
+})
+await t('git add -u and the paths a commit names take no new file, so one lying about is not its business', async () => {
+  const { commitDenyHits } = await import('../mods/chatdeck/bin/release.mjs'), d = repo('deny2'); put(d, 'a.txt', 'one\n'); git(d, 'add', '.'); git(d, 'commit', '-qm', 'x'); put(d, 'new.txt', 'acme\n'); put(d, 'a.txt', 'two\n')
+  const g = (...a) => { const x = spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' }); return { code: x.status, out: (x.stdout || '').trim() } }, hits = (c) => { const [k] = R.commitCalls(c, d); return commitDenyHits(g, [{ re: /acme/i, line: 1 }], { text: 'git commit', ...k, messageFiles: [] }).length }
+  assert.equal(hits('git add -u && git commit -m x'), 0); assert.equal(hits('git commit -m x .'), 0); assert.ok(hits('git add -A && git commit -m x')); assert.ok(hits('git add . && git commit -m x')); put(d, 'a.txt', 'acme\n'); assert.ok(hits('git add -u && git commit -m x')); assert.ok(hits('git commit -m x a.txt'))
+})
+await t('the lead: running the selftest is delegated also with bun, and --check counts only before the file', () => { for (const c of ['bun selftest.mjs', 'node selftest.mjs --check']) assert.equal(R.leadHeavy(c).kind, 'tests', c); assert.equal(R.leadHeavy('node --check selftest.mjs'), null) })
 rmSync(tmp, { recursive: true, force: true })
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

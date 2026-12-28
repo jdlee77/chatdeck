@@ -3,7 +3,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, ScrollHandle, TextView } from "gpui-base";
 import { theme, props, agents, spaces, terminals, hc, run, checking, pickFiles, window, notify, settings, closeOverlay, watchFolder } from "herdr";
-import { loadCmds, cmdMenu, cmdRows, cmdModalView } from "./cmds.js";
+import { loadCmds, cmdMenu, cmdRows, cmdModalView, lateNotice } from "./cmds.js";
 import { artifactsFold, readArtifacts, readTeamArtifacts } from "./artifacts.js";
 import { filterCmds, merge as mergeCmds } from "../bin/commands.mjs";
 import { useCx, sendMessage, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
@@ -89,7 +89,7 @@ export class Chat extends View {
     this.input = TextareaState.new({ placeholder: "Reply…", rows: 1 });
     this.input.set_auto_grow(1, 8);
     this.input.set_soft_wrap(true);
-    this.input.on("change", (_e, cx) => { this.typedFor = this.addrNow(); if (this.typedFor === this.addr) this.saveDraft(); cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.changed(); cx.notify(); });
     this.input.on("submit", (e, cx) => {
       if (e?.shift) return;
       // A multi-line box puts the newline in before telling us: take it back out.
@@ -111,6 +111,7 @@ export class Chat extends View {
   // back resumes it. While following, anything that moves the end away (new entries, a resize, a zoom,
   // Markdown laid out late) is answered by going back to the end.
   measure(cx) {
+    if (this.addrNow() === this.addr) this.boxWas = this.input.value();
     // Hidden behind Coordination the list has no size to measure; coming back shows the end again.
     if (!this.p.addr && !this.float) {
       const hidden = isCoord();
@@ -152,6 +153,23 @@ export class Chat extends View {
     return w === "error" ? "blocked" : ["working", "blocked", "done", "idle"].includes(w) ? w : null;
   }
 
+  // What is typed after another chat was picked, before this view follows (up to 1.5 s): only the new part is for that chat, after the draft it has.
+  // The text that stood here stays the draft of the chat it was typed for. Enter's own new line is no text.
+  changed() {
+    if (this.setting) return;
+    const now = this.addrNow(), v = this.input.value();
+    if (now === this.addr) { this.typedFor = now; this.boxWas = v; this.saveDraft(); return; }
+    if (this.typedFor === now) return;
+    const was = this.boxWas ?? "", set = (x) => { this.setting = true; try { this.input.set_value(x); } finally { this.setting = false; } };
+    let a = 0; while (a < was.length && was[a] === v[a]) a++;
+    let z = 0; while (z < was.length - a && z < v.length - a && was[was.length - 1 - z] === v[v.length - 1 - z]) z++;
+    const added = v.slice(a, v.length - z);
+    set(was); this.saveDraft();
+    if (!added.trim()) return;
+    let had = ""; try { had = localStorage.getItem("draft:" + now) ?? ""; } catch {}
+    set(had + added); this.typedFor = now;
+  }
+
   saveDraft() {
     if (!this.addr) return;
     const v = this.input.value();
@@ -174,10 +192,10 @@ export class Chat extends View {
       const typed = this.typedFor === addr ? this.input.value() : null; this.typedFor = null;
       if (this.addr && typed === null) this.saveDraft();
       if (this.cmdModal?.at) this.cmdModal = null;
-      this.addr = addr; this.data = null; this.verdicts = []; this.dialog = null; this.rewindFor = null; this.notice = null; this.chips = []; this.stick = true; this.toBottom = 3; this.showJump = false; this.lastScroll = null;
+      this.addr = addr; this.data = null; this.verdicts = []; this.dialog = null; this.rewindFor = null; this.notice = lateNotice(addr); this.chips = []; this.stick = true; this.toBottom = 3; this.showJump = false; this.lastScroll = null;
       this.openTurns = new Set(); this.openTools = new Set(); this.suggest = null; this.sugAt = 0; this.shown = TURNS_SHOWN;
       let d = ""; try { d = localStorage.getItem("draft:" + addr) ?? ""; } catch {}
-      this.input.set_value(typed ?? d);
+      this.input.set_value(typed ?? d); this.boxWas = typed ?? d;
       this.lastLoad = 0;
     }
     // While you're away (window not active) note when it started; coming back after 10+ minutes shows the digest.
@@ -320,7 +338,7 @@ export class Chat extends View {
     const addr = this.addr;
     cx.spawn(async (cx) => {
       const ok = await answerDialog(addr, o, shown);
-      if (this.addr !== addr) return;
+      if (this.addr !== addr || ok === null) return;
       if (this.dialog === shown) this.dialog = null;
       this.dlgAt = 0; if (!ok) this.notice = { kind: "fail", text: "Not answered: the agent asks something else now. Look again." };
       cx.notify();

@@ -13,10 +13,10 @@ import { HOME, SESSIONS, doneIdsOf, byRank, boardOf, claimNext, withBoardLock, a
 import { openSync, readSync, fstatSync, closeSync } from 'node:fs'
 import { ruleClass } from './approvals.mjs'
 import { readPolicies, policyFile, covers, logUse } from './policy.mjs'
-import { shellOf, simpleCommands, withChecks, stripWrappers, redirectAt, checkRules, allowedKinds, leadHeavy, leadDelegateText, LEAD_OVERRIDE, onceKinds } from './gaterules.mjs'
+import { shellOf, simpleCommands, withChecks, stripWrappers, redirectAt, checkRules, allowedKinds, leadHeavy, leadDelegateText, LEAD_OVERRIDE, onceKinds, folderWalk, variablesOf } from './gaterules.mjs'
 import { snapshot as wipSnapshot } from './wip.mjs'
 import { loadDenylist, commitDenyHits } from './release.mjs'
-import { decide } from './autoapprove.mjs'
+import { decide, readOnlyCmd } from './autoapprove.mjs'
 import { switchState, logVerdict, runJudge } from './autoapproveio.mjs'
 import { teamInfo } from './teamkit.mjs'
 import { unfiledQuestions } from './questions.mjs'
@@ -204,7 +204,9 @@ if (event === 'stop') {
   const shellWrites = shellText && SETTINGS_REL.test(shellText) && /(\btee\b|Set-Content|Add-Content|Out-File|\bsed\s+-i|\b(cp|mv|Copy-Item|Move-Item|Remove-Item|rm)\b|\b(write|edit)\s*\(|writeFile|appendFile|update-config)/i.test(shellText)
   // A redirect into a file; 2>/dev/null and 2>&1 on a command that reads them write nothing. What eval runs is not taken apart: any > in it counts.
   const redirects = shellText && SETTINGS_REL.test(shellText) && (tool === 'REPL' || /\beval\b/.test(shellText) ? shellText.includes('>') : simpleCommands(shellOf(tool, ti)).some((raw) => raw.some((_x, i) => { const m = redirectAt(raw, i); return m && !/^(&(\d+|-)|\/dev\/null|\$null)$/i.test(m[1] || raw[i + 1] || '') })))
-  if (writesFile || shellWrites || redirects) {
+  // awk writes by itself: print > "file".
+  const awk = shellText && SETTINGS_REL.test(shellText) && simpleCommands(shellOf(tool, ti)).some((raw) => { const w = stripWrappers(raw); return /^[gmn]?awk$/.test((w[0] || '').replace(/^.*\//, '')) && w.some((x) => />/.test(x) && SETTINGS_REL.test(x)) })
+  if (writesFile || shellWrites || redirects || awk) {
     err('Not changed: Claude Code\'s settings (permission rules among them) are the person\'s to change, not a team session\'s. To propose a permission rule, run ' + teamCmdText('perms') + ' to see the proposals and tell ' + (isLeadHook ? 'the person' : 'the lead') + ' which one you need' + (isLeadHook ? ' (team ask "Allow <rule>?", or ask them to use Permissions in Coordination)' : ' (team report)') + '; the person allows it in Coordination > Permissions. If the person asked for this change in your chat, ask them to apply it there.\n')
     throw new GateExit(2)
   }
@@ -237,7 +239,7 @@ if (event === 'stop') {
       const g = (...a) => { const x = spawnSync('git', ['-C', c.dir, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); return { code: x.status, out: (x.stdout || '').trim() } }
       const top = g('rev-parse', '--show-toplevel'); if (top.code !== 0 || !existsSync(join(top.out, 'mods', 'chatdeck', 'mod.json'))) continue
       const dl = loadDenylist(join(HOME, 'chatdeck-data')); if (dl.error) break
-      const hits = commitDenyHits(g, dl.patterns, { text: ti.command, all: c.all, messageFiles: c.files || [], add: c.add || [], force: Boolean(c.force), dir: c.dir })
+      const hits = commitDenyHits(g, dl.patterns, { text: ti.command, all: c.all, messageFiles: c.files || [], add: c.add || [], tracked: c.tracked || [], force: Boolean(c.force), dir: c.dir })
       if (hits.length) { try { appendLog(team, { kind: 'gate', from: name, to: 'team', text: 'refused a commit that matches the release denylist (' + hits.length + ' places)' }) } catch {} ; err('Not run: this commit in Chatdeck\'s public repository matches the release denylist (client or person names; the words are not repeated here): ' + hits.slice(0, 8).join('; ') + (hits.length > 8 ? '; ...' : '') + '. Take the names out (refer to teams and clients by id), git add again, and commit.\n'); throw new GateExit(2) }
     }
   }
@@ -400,17 +402,18 @@ function gitGuard() {
   const text = tool === 'Bash' || tool === 'PowerShell' ? String(ti.command || '') : tool === 'REPL' ? [...String(ti.code || '').matchAll(/\$`([^`]*)`/g)].map((m) => m[1]).join(' ; ') : ''
   if (!/\bgit\b/.test(text) || !/\b(checkout|switch)\b/.test(text)) return
   const cwd0 = input.cwd || cwd
-  let cwd = cwd0, hit = null
+  let hit = null; const line = tool === 'REPL' ? text : shellOf(tool, ti), F = folderWalk(cwd0, { env, sub: variablesOf(line, undefined, env).sub })
   // Command by command, as the other rules read them: also on a line of its own, after a pipe or &, in $( ), and behind env, timeout and the like.
-  for (const raw of withChecks(simpleCommands(tool === 'REPL' ? text : shellOf(tool, ti)))) {
-    const w = stripWrappers(raw), prog = (w[0] || '').replace(/^.*[\\/]/, '').toLowerCase()
-    if (/^(cd|pushd|set-location)$/.test(prog)) { const d = w.slice(1).find((x) => !x.startsWith('-')); if (d) cwd = resolve(cwd, d.replace(/^~(?=\/|$)/, homedir())); continue }
+  for (const raw of withChecks(simpleCommands(line))) {
+    F.enter(raw); const w = stripWrappers(raw), prog = (w[0] || '').replace(/^.*[\\/]/, '').toLowerCase()
+    if (F.cd(w)) continue
     if (!/^git(\.exe)?$/.test(prog)) continue
-    let i = 1, dir = cwd; while (i < w.length && w[i].startsWith('-')) { if (w[i] === '-C') dir = resolve(dir, w[i + 1] || '.'); i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(w[i]) ? 2 : 1 }
+    let i = 1, dir = F.cur; while (i < w.length && w[i].startsWith('-')) { if (w[i] === '-C') dir = F.dir(dir, w[i + 1] || '.'); i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(w[i]) ? 2 : 1 }
     if (w[i] !== 'checkout' && w[i] !== 'switch') continue
     // Restoring files (checkout -- path, checkout <ref> -- path) changes no branch.
     if (w[i] === 'checkout' && w.slice(i + 1).includes('--')) continue
-    hit = { dir, cmd: w.join(' ') }; break
+    if (w.slice(i + 1).some((x) => /^(--help|-h|-p|--patch)$/.test(x))) continue
+    hit = { dir: dir || cwd0, cmd: w.join(' ') }; break // a folder that can't be told: the session's own
   }
   if (!hit) return
   const top = spawnSync('git', ['-C', hit.dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' })
@@ -491,12 +494,17 @@ const teamCmd = (c) => !/^\s*(team(\.cmd)?|node\s+["']?[^"'\s]*team\.mjs["']?)\s
 // Split at && || ; outside quotes only: a quoted message may contain them ("Go ahead; tree is yours.").
 // A quoted path to team.mjs is the program, not a message: that is how the gate's own refusals write the command.
 // Every command in the line counts (a new line, a pipe, & and $( ) begin one too); what only shapes or feeds the team command's text may be there.
-const SHAPES = new Set(['head', 'tail', 'grep', 'jq', 'wc', 'cat', 'cut', 'sort', 'uniq', 'tr', 'echo', 'printf', 'date', 'true'])
-const teamOnly = (c) => { const cmds = simpleCommands(c).map(stripWrappers).filter((w) => w.length); let any = false
-  return cmds.every((w) => {
+const noFile = (raw) => raw.some((_x, i) => { const m = redirectAt(raw, i); return m && !/^(&(\d+|-)|\/dev\/null)$/.test(m[1] || raw[i + 1] || '') }) // it writes a file
+const readsOnly = (raw) => { const w = stripWrappers(raw); return readOnlyCmd({ raw, w, name: String(w[0] || '').replace(/^.*[\\/]/, ''), args: w.slice(1) }) }
+const teamOnly = (c) => { const cmds = simpleCommands(c).map((raw) => ({ raw, w: stripWrappers(raw) })).filter((x) => x.w.length); let any = false
+  return cmds.every(({ raw, w }) => {
     const js = w[0] === 'node' && /(^|[\\/])team\.mjs$/.test(w[1] || ''), prog = w[0].replace(/^.*[\\/]/, '').toLowerCase()
-    if (js || /^(team(\.cmd)?|hc(\.exe)?)$/.test(prog)) { let i = js ? 2 : 1; if (w[i] === '--team') i += 2; if (!prog.startsWith('hc') && /^(check|install-dev|ship|release)$/i.test(w[i] || '')) return false; any = true; return true }
-    return SHAPES.has(prog) || (prog === 'git' && /^(rev-parse|log|status|diff|show)$/.test(w[1] || '') && !w.some((x) => x.startsWith('--output')))
+    if (js || /^(team(\.cmd)?|hc(\.exe)?)$/.test(prog)) { let i = js ? 2 : 1; if (w[i] === '--team') i += 2; if (!prog.startsWith('hc') && /^(check|install-dev|ship|release)$/i.test(w[i] || '')) return false; any = true; return !noFile(raw) }
+    // The rest only reads (no redirect into a file, no sort -o), or takes the text apart: awk, and python -c or node -e that open and run nothing.
+    if (readsOnly(raw)) return true
+    if (/^(tee)$/.test(prog)) return w.slice(1).every((x) => x.startsWith('-') || x === '/dev/null')
+    if (/^[gmn]?awk$/.test(prog)) return !noFile(raw) && !w.some((x) => />|\bsystem\s*\(|\|/.test(x.replace(/[<>]=?\s*-?\d|\|\|/g, '')))
+    return !noFile(raw) && (/^python3?$/.test(prog) && w[1] === '-c' || prog === 'node' && /^-(e|p|pe)$/.test(w[1] || '')) && !/\b(open|exec|eval|compile|subprocess|os|shutil|pathlib|Path|socket|urllib|requests|child_process|fs|require|fetch|write_text|writeFile\w*|__import__)\b/.test(w[2] || '')
   }) && any }
 const split = (c) => String(c).replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (m) => (/^.(?:[^`]*[\\/])?team\.mjs.$/.test(m) && !m.includes('$(') ? 'team.mjs' : '""')).split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)
 if (tool === 'Bash' && ti.command && split(ti.command).every(teamCmd) && teamOnly(ti.command)) allow()
@@ -534,7 +542,7 @@ if ((tool === 'Bash' || tool === 'PowerShell') && ti.command) {
 const doneIds = doneIdsOf(team, b.tasks)
 // Without a task in Doing: take one for the member if there is one it may take, else ask the lead for one.
 const what = tool === 'Bash' ? String(ti.command || '').slice(0, 80) : tool === 'Edit' || tool === 'Write' ? String(ti.file_path || '').split(/[\\/]/).pop() : tool
-const block = (m) => { err('Blocked by the team\'s task board (' + tool + '). ' + m + ' You can still read files and use team and hc commands.\n'); throw new GateExit(2) }
+const block = (m) => { err('Blocked by the team\'s task board (' + tool + '). ' + m + ' You can still read files and use team and hc commands.' + (tool === 'Bash' && /^\s*team\b[^']*"[^"]*`/.test(String(ti.command || '')) ? ' (Backticks inside double quotes run as a command: put a message that holds them in single quotes.)' : '') + '\n'); throw new GateExit(2) }
 const taken = () => ({ takenAt: new Date().toISOString() }) // where the diff in the done report starts (evidence.mjs)
 const tookIt = (t, how) => {
   appendLog(team, { kind: 'task', from: name, to: 'board', text: t.id + ' taken (by the board, ' + how + '): ' + t.title, task: t.id })
