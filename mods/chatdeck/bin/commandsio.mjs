@@ -43,6 +43,11 @@ export function defaults(cwd) {
   try { const v = JSON.parse(readFileSync(join(cwd, 'mods', 'chatdeck', 'mod.json'), 'utf8')).version, m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v); if (m) version = m[1] + '.' + m[2] + '.' + (+m[3] + 1) } catch {}
   return { branch: cwd ? git(cwd, ['branch', '--show-current']) : '', version }
 }
+/** The same for one by its id, with the project and the decisions of a team. */
+export function planFor(id, { team, cwd = '', branch, version } = {}) {
+  const c = listAll().find((x) => x.id === id); if (!c) return { ok: false, why: 'no such command' }
+  return plan(c.kind === 'team' ? { ...c, argv: withTeam(c.argv, team) } : c, { cwd, home: home(), ...defaults(cwd), ...(branch ? { branch } : {}), ...(version ? { version } : {}) }, decisionsOf(team || 'chatdeck'))
+}
 const TEAM_JS = join(dirname(fileURLToPath(import.meta.url)), 'team.mjs')
 /** A `team` command is for the team of the chat it is run from, unless it names one. */
 export const withTeam = (argv, team) => (argv[0] === 'team' && team && !argv.includes('--team') ? ['team', '--team', team, ...argv.slice(1)] : argv)
@@ -56,8 +61,7 @@ function main(argv) {
     if (cmd === 'save') { save(JSON.parse(a)); return out({ ok: true }) }
     if (cmd === 'delete') return out({ ok: remove(a) })
     if (cmd === 'run' || cmd === 'plan') {
-      const c = listAll().find((x) => x.id === a); if (!c) return out({ ok: false, why: 'no such command' })
-      const cwd = flag('--cwd') || '', p = plan(c.kind === 'team' ? { ...c, argv: withTeam(c.argv, flag('--team')) } : c, { cwd: flag('--cwd'), home: home(), ...defaults(flag('--cwd') || ''), ...(flag('--branch') ? { branch: flag('--branch') } : {}), ...(flag('--version') ? { version: flag('--version') } : {}) }, decisionsOf(flag('--team') || 'chatdeck'))
+      const cwd = flag('--cwd') || '', p = planFor(a, { team: flag('--team'), cwd, branch: flag('--branch'), version: flag('--version') })
       if (cmd === 'plan' || !p.ok) return out(p)
       const sa = spawnArgv(p.argv), r = spawnSync(sa[0], sa.slice(1), { ...(cwd && existsSync(cwd) ? { cwd } : {}), encoding: 'utf8', timeout: 2000000 })
       return out({ ok: r.status === 0, line: p.line, code: r.status, output: String((r.stdout || '') + (r.stderr || '')).slice(-600) })

@@ -25,7 +25,7 @@ const { Chat } = await ui.load('chat.js'), M = await ui.load('common.js'), { Coo
 const host = (o = {}) => { const sh = o.shared || {}; ui.host.set({ setShared: (k, v) => { sh[k] = v }, appHome: () => '/x', home: () => '/x', terminals: () => [], agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }), settings: () => ({}), checking: () => false, ...o, shared: sh }); return sh }
 
 // ---- the chat
-const chat = (o) => Object.assign(Object.create(Chat.prototype), { p: {}, addr: 'a', input: box(), chips: [], verdicts: [], openTools: new Set(), openTurns: new Set(), status: () => 'idle', ...o })
+const chat = (o) => Object.assign(Object.create(Chat.prototype), { p: {}, slash: { around: (_t, el) => el, changed() {} }, addr: 'a', input: box(), chips: [], verdicts: [], openTools: new Set(), openTurns: new Set(), status: () => 'idle', ...o })
 const item = { id: 'm', k: 'user', text: 'fix it' }
 const list = (msgs, keys, o = {}) => { let at = msgs.length, picked = null; const L = [...msgs, '(current)']
   host({ shared: o.shared, run: o.run, layout: () => null, exec: async (_n, a) => { keys.push('send ' + a.at(-1)); return o.refuse ? { code: 1, stderr: 'the terminal is blocked on a prompt' } : { code: 0, stdout: '{}' } }, hc: async (a) => {
@@ -65,14 +65,14 @@ await t('an answer whose key is not taken is not called answered', async () => {
   const c = chat({ dialog: d }), cx = mkCx(); c.pickOption(d.options[0], d, cx); await cx.settle(); assert.match(c.notice.text, /Not answered: the terminal/); code = 0; assert.equal(await M.answerDialog('a', d.options[0], d), true)
 })
 await t('attached files wait with their chat, and go with its message', async () => {
-  let cur = 'a', give; const sh = host({ pickFiles: () => new Promise((r) => { give = r }) }), c = chat({ addrNow: () => cur, seenNow: () => false, status: () => 'working' }), cx = mkCx(), to = (x) => { cur = x; c.tick(cx, false) }; store.clear()
+  let cur = 'a', give; const sh = host({ terminals: () => [{ address: 'a', state: 'live', status: 'working', labels: {} }], pickFiles: () => new Promise((r) => { give = r }) }), c = chat({ addrNow: () => cur, seenNow: () => false, status: () => 'working' }), cx = mkCx(), to = (x) => { cur = x; c.tick(cx, false) }; store.clear()
   c.attach('a', ['/one.txt', '/one.txt']); assert.deepEqual(c.chips, ['/one.txt']); to('b'); assert.deepEqual(c.chips, []); to('a'); assert.deepEqual(c.chips, ['/one.txt'])
   click(c.composer(T), 'attach', cx); await wait(); to('b'); give(['/two.txt']); await cx.settle(); assert.deepEqual(c.chips, [], 'the picker was opened for the other chat'); to('a'); assert.deepEqual(c.chips, ['/one.txt', '/two.txt'])
   click(c.composer(T), 'chipx-/one.txt', cx); assert.deepEqual(c.chips, ['/two.txt']); c.input.v = 'look'; c.submit(cx); assert.equal(sh['chatdeck.queue'].a[0].text, 'look @/two.txt'); to('b'); to('a'); assert.deepEqual(c.chips, [], 'sent')
 })
 
 // ---- Coordination
-const coord = (o) => { const v = Object.create(Coord.prototype); let id = 'a'; Object.assign(v, { teamId: () => id, load() {}, newReq: 0, creating: false, qPick: {}, questions: [], teams: [{ id: 'a' }, { id: 'b' }], uiTeam: 'a', msgIn: box(), taskIn: box(), answerIn: box(), mNameIn: box(), mRoleIn: box(), mTaskIn: box(), nameIn: box(), goalIn: box(), billIn: box(), log: [], board: { tasks: [] }, holds: [], size: { width: 900, height: 600 }, tab: 'graph', filter: 'all', logW: 300, chatW: 380, members: () => [], ...o }); v.show = (x) => { id = x; v.followTeam() }; return v }
+const coord = (o) => { const v = Object.create(Coord.prototype); let id = 'a'; Object.assign(v, { slash: { around: (_t, el) => el, changed() {} }, teamId: () => id, load() {}, newReq: 0, creating: false, qPick: {}, questions: [], teams: [{ id: 'a' }, { id: 'b' }], uiTeam: 'a', msgIn: box(), taskIn: box(), answerIn: box(), mNameIn: box(), mRoleIn: box(), mTaskIn: box(), nameIn: box(), goalIn: box(), billIn: box(), log: [], board: { tasks: [] }, holds: [], size: { width: 900, height: 600 }, tab: 'graph', filter: 'all', logW: 300, chatW: 380, members: () => [], ...o }); v.show = (x) => { id = x; v.followTeam() }; return v }
 const fails = (why, rec = []) => host({ exec: async (_n, a) => { rec.push(a.slice(1)); return { code: 1, stdout: '', stderr: 'team: ' + why + '\n' } } })
 await t('a refused permission rule keeps the ticks and says why; a taken one clears them; each rule goes by itself', async () => {
   const ran = [], perms = { file: 'f', applied: ['Bash(git log --format=%h,%s:*)'], proposals: [{ rule: 'Bash(ls:*)', count: 3, examples: [] }] }, v = coord({ panel: 'perms', perms, permSel: new Set(['Bash(ls:*)', 'Bash(a,b)']) }), cx = mkCx(); let res = { code: 1, stderr: 'team: settings.local.json is not valid JSON' }

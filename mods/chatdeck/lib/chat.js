@@ -3,11 +3,15 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, ScrollHandle, TextView } from "gpui-base";
 import { theme, props, agents, spaces, terminals, hc, run, checking, pickFiles, window, notify, settings, closeOverlay, watchFolder } from "herdr";
-import { loadCmds, cmdMenu, cmdRows, cmdModalView, lateNotice } from "./cmds.js";
+import { loadCmds, cmdMenu, cmdModalView, runCmd, lateNotice } from "./cmds.js";
+import { SlashList } from "./slash.js";
 import { artifactsFold, readArtifacts, readTeamArtifacts } from "./artifacts.js";
-import { filterCmds, merge as mergeCmds } from "../bin/commands.mjs";
-import { useCx, sendMessage, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
-import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, rawDialog, looksLikeDialog, recordDialogMiss, noteStatus, answerDialog, pressRaw, noteDialog, resolvedElsewhere, setView, openConvo,
+import { splitBlocks, fenced, copyBtn, copyWith, fullText, fullBlock, fullStep, stepLabel } from "./copy.js";
+import { merge as mergeCmds } from "../bin/commands.mjs";
+import { ownRows } from "../bin/slash.mjs";
+import { withFiles } from "../bin/attach.mjs";
+import { useCx, putText, sendMessage, sendOrQueue, statusOf, folderOf, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
+import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, readDialog, queueOp, answerDialog, pressRaw, resolvedElsewhere, setView, openConvo,
   statusColor, statusWord, btn, iconBtn, ICON, effortName, mono, hhmm, isClaudeTerm, nameOf, digestFloats, dot, onScreen } from "./common.js";
 
 // Markdown drops anything shaped like an HTML tag, so placeholders such as "<answer>" or "<title>" in agents' and team
@@ -46,11 +50,6 @@ const plainMd = (text) => String(text ?? "").replace(/\r\n?/g, "\n").split(URL_S
 // Links open in the system browser. open_url takes only absolute http(s) addresses, so anything else is ignored.
 const openLink = (url, cx) => { if (/^https?:\/\/[^\s]+$/i.test(String(url))) cx.open_url(String(url)); };
 
-const SLASH = [
-  ["/rewind", "Pick a point in this chat to go back to"], ["/compact", "Summarize the chat to free up context"], ["/model", "Switch the model for this conversation"],
-  ["/frugal stats", "Frugal's numbers for this session"], ["/frugal off", "Pause Frugal for this session"], ["/clear", "Start a fresh conversation here"],
-  ["/cost", "What this session has cost"], ["/review", "Review the current changes"], ["/init", "Write a CLAUDE.md for this project"],
-];
 const GEN = String(Math.random()).slice(2, 10);
 // The chat draws its latest turns; "Show earlier" adds more. Each one drawn costs render time, and Herdr stops a
 // render that runs past its limit (long team chats did, more often on a busy machine).
@@ -97,7 +96,8 @@ export class Chat extends View {
     this.input = TextareaState.new({ placeholder: "Reply…", rows: 1 });
     this.input.set_auto_grow(1, 8);
     this.input.set_soft_wrap(true);
-    this.input.on("change", (_e, cx) => { this.changed(); cx.notify(); });
+    this.slash = new SlashList(this.input, { folder: () => (isClaudeTerm(this.addr) ? folderOf(this.addr) : null), more: () => ownRows(this.cmds || mergeCmds([])), own: (c, cx) => runCmd(this, c, cx) });
+    this.input.on("change", (_e, cx) => { this.changed(); this.slash.changed(cx); cx.notify(); });
     this.input.on("submit", (e, cx) => {
       if (e?.shift) return;
       // A multi-line box puts the newline in before telling us: take it back out.
@@ -152,14 +152,7 @@ export class Chat extends View {
   }
 
   addrNow() { return this.p.addr ?? currentAddress(); }
-  status() {
-    const c = convos().find((x) => x.address === this.addr);
-    if (c) return c.status;
-    const tm = terminals().find((x) => x.address === this.addr && x.state === "live");
-    const w = typeof tm?.status === "string" ? tm.status : tm?.status?.state;
-    noteStatus(w);
-    return w === "error" ? "blocked" : ["working", "blocked", "done", "idle"].includes(w) ? w : null;
-  }
+  status() { return statusOf(this.addr); }
 
   // What is typed after another chat was picked, before this view follows (up to 1.5 s): only the new part is for that chat, after the draft it has.
   // The text that stood here stays the draft of the chat it was typed for. Enter's own new line is no text.
@@ -250,12 +243,7 @@ export class Chat extends View {
     if (st === "blocked" && !this.readingScreen && Date.now() - (this.dlgAt || 0) > 800) {
       this.readingScreen = true; this.dlgAt = Date.now();
       cx.spawn(async (cx) => {
-        const text = await screen(addr);
-        let d = parseDialog(text);
-        // A prompt the parser can't read still shows the terminal's text (never just "waiting for you"), and is saved once for fixing the parser.
-        if (!d) { d = rawDialog(text); const k = addr + ":" + (d ? d.question : ""); if (d && looksLikeDialog(text) && this.missKey !== k) { this.missKey = k; recordDialogMiss(addr, text, d.question); } }
-        this.readingScreen = false;
-        noteDialog(addr, d);
+        const d = await readDialog(addr); this.readingScreen = false;
         if (addr === this.addr && JSON.stringify(d) !== JSON.stringify(this.dialog)) { this.dialog = d; cx.notify(); }
       });
     } else if (st !== "blocked") { resolvedElsewhere(addr); if (this.dialog) { this.dialog = null; cx.notify(); } }
@@ -379,39 +367,16 @@ export class Chat extends View {
     // Another chat was picked since the last look: what is in the box goes to the one it was typed for, or stays there as its draft.
     if (this.addrNow() !== this.addr) { const mine = this.typedFor === this.addrNow(); this.tick(cx, false); if (!mine) { cx.notify(); return; } }
     const text = this.input.value().trim();
-    const files = this.chips.map((c) => (/\s/.test(c) ? '"' + c + '"' : c));
-    if (!text && !files.length) return;
-    const msg = [text, ...files.map((f) => "@" + f)].filter(Boolean).join(" ");
+    if (!text && !this.chips.length) return;
+    const msg = withFiles(text, this.chips);
     this.input.set_value("");
     this.setChips(this.addr, []);
     this.saveDraft();
-    const st = this.status();
-    if (st === "working" || st === "blocked") {
-      const q = [...(S("queue", {})[this.addr] || []), { id: String(Date.now()), text: msg }];
-      patchS("queue", this.addr, q);
-    } else {
-      sendMessage(this.addr, msg);
-      this.stick = true;
-      this.toBottom = 3;
-    }
+    if (sendOrQueue(this.addr, msg)) { this.stick = true; this.toBottom = 3; }
     cx.notify();
   }
 
-  queueOp(op, id, cx) {
-    const q = [...(S("queue", {})[this.addr] || [])];
-    const i = q.findIndex((x) => x.id === id);
-    if (i < 0) return;
-    if (op === "remove") q.splice(i, 1);
-    if (op === "up" && i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]];
-    if (op === "edit") { this.input.set_value(joinDraft(q[i].text, this.input.value())); q.splice(i, 1); this.input.focus(); }
-    if (op === "now") {
-      const [item] = q.splice(i, 1);
-      const st = this.status();
-      sendMessage(this.addr, item.text, { id: item.id, force: true, interrupt: st === "working", typed: item.typed, retry: item.typed, queued: true }); // typed: already in the terminal, only Enter is needed
-    }
-    patchS("queue", this.addr, q.length ? q : undefined);
-    cx.notify();
-  }
+  queueOp(op, id, cx) { const text = queueOp(this.addr, op, id); if (op === "edit" && text != null) putText(this.input, joinDraft(text, this.input.value())); cx.notify(); }
 
   // Drives Claude Code's own /rewind: picks the message, then the kind of restore.
   rewind(item, mode, then, cx) {
@@ -568,7 +533,9 @@ export class Chat extends View {
         .when(it.error, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.blocked).child("failed")))
         .child(div().flex_none().text_size(12).text_color(t.dim).child(open ? "Hide" : "Show")))
       .when(open, (e) => e.child(div().id("td-" + it.id).w_full().min_w(0).max_h(360).overflow_y_scroll().border_t(1).border_color(t.border).py(10).px(16).font_family(mono).text_size(12).line_height(1.55).text_color(t.muted)
-        .child(div().whitespace_normal().child(it.detail || "")).when(Boolean(it.result), (x) => x.child(div().mt(8).pt(8).border_t(1).border_color(t.border).text_color(it.error ? t.blocked : t.muted).child(it.result)))));
+        .child(h_flex().justify_end().child(copyBtn(t, this, "ct-" + it.id, stepLabel(it), (cx) => fullStep(this.path, it, "code", cx))))
+        .child(div().whitespace_normal().child(it.detail || "")).when(Boolean(it.result), (x) => x.child(div().mt(8).pt(8).border_t(1).border_color(t.border).text_color(it.error ? t.blocked : t.muted)
+          .child(h_flex().justify_end().child(copyBtn(t, this, "cu-" + it.id, "Copy output", (cx) => fullStep(this.path, it, "result", cx)))).child(it.result)))));
   }
 
   // A relayed team message as its own card: "Clinical → Verifier", flags, the message, and what it asks of this member.
@@ -591,9 +558,31 @@ export class Chat extends View {
           .when(Boolean(s.re), (e) => e.child(tag("answers " + s.re, t.done)))
           .child(div().flex_1())
           .child(div().flex_none().font_family(mono).text_size(11).text_color(t.dim).child(it.ts ? hhmm(it.ts) : "")))
-        .child(div().px(14).py(10).min_w(0).text_size(13.5).line_height(1.55).text_color(t.foreground).child(TextView.markdown("rcm-" + it.id + "-" + i, cached("ka", s.body, keepAngles)).selectable(true).on_link_click(openLink)))
+        .child(div().px(14).py(10).min_w(0).text_size(13.5).line_height(1.55).text_color(t.foreground).child(this.blocks(t, "rcm-" + it.id + "-" + i, s.body, (n) => async () => ({ text: splitBlocks(s.body).filter((b) => b.k === "code")[n]?.code }))))
         .when(Boolean(s.note), (e) => e.child(div().px(14).pb(10).text_size(12).italic().text_color(t.dim).child(s.note)));
     }));
+  }
+
+  // Markdown with each code block in a frame of its own, headed by its language and a Copy button. get(n) copies the nth block.
+  blocks(t, id, text, get) {
+    const parts = cached("parts", text, (x) => splitBlocks(x).map((b) => ({ ...b, md: b.k === "code" ? fenced(b) : keepAngles(b.text) })));
+    const view = (key, md) => TextView.markdown(key, md).selectable(true).on_link_click(openLink);
+    let n = -1;
+    return v_flex().w_full().min_w(0).gap(10).children(parts.map((b, i) => {
+      if (b.k === "md") return div().w_full().min_w(0).child(view(id + "-" + i, b.md));
+      n++;
+      return v_flex().w_full().min_w(0).rounded(8).border(1).border_color(t.border).overflow_hidden()
+        .child(h_flex().w_full().h(28).pl(12).pr(4).items_center().border_b(1).border_color(t.border).bg(t.surface)
+          .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.dim).child(b.lang || "code"))
+          .child(copyBtn(t, this, "cc-" + id + "-" + i, "Copy", get(n))))
+        .child(div().w_full().min_w(0).child(view(id + "-" + i, b.md)));
+    }));
+  }
+  // An agent's reply, with a button under it that copies all of it as it was written.
+  reply(t, id, it) {
+    return v_flex().w_full().max_w(720).min_w(0).overflow_hidden().gap(4).text_size(14).line_height(1.6).text_color(t.foreground)
+      .child(this.blocks(t, id, it.text, (n) => (cx) => fullBlock(this.path, it, n, cx)))
+      .child(h_flex().ml(-7).child(copyBtn(t, this, "cr-" + id, "Copy reply", (cx) => fullText(this.path, it, cx))));
   }
 
   // Your own words, shown exactly as typed (no Markdown) but selectable like the agent's replies.
@@ -629,9 +618,9 @@ export class Chat extends View {
       .child(h_flex().flex_wrap().justify_end().gap(6).items_center().min_h(28)
         .when(showActs, (e) => e.child(h_flex().p(2).gap(0).rounded(8).border(1).border_color(t.border).bg(t.surface)
           .when(!past, (e2) => e2.child(act("rw-", "rewind", "Rewind", (_e, cx) => { this.rewindFor = { id: it.id, item: it }; cx.notify(); }))
-          .child(act("ed-", "edit", "Edit", (_e, cx) => { const to = this.addr; this.rewind(it, "chat", (here) => { if (here) { this.input.set_value(joinDraft(it.text, this.input.value())); this.input.focus(); } else try { localStorage.setItem("draft:" + to, joinDraft(it.text, localStorage.getItem("draft:" + to))); } catch {} }, cx); })))
+          .child(act("ed-", "edit", "Edit", (_e, cx) => { const to = this.addr; this.rewind(it, "chat", (here) => { if (here) putText(this.input, joinDraft(it.text, this.input.value())); else try { localStorage.setItem("draft:" + to, joinDraft(it.text, localStorage.getItem("draft:" + to))); } catch {} }, cx); })))
           .child(act("fk-", "fork", "Fork", () => this.fork(it), "Fork: a new tab that continues this whole conversation from its latest point"))
-          .child(act("cp-", "copy", "Copy", (_e, cx) => { cx.write_to_clipboard(it.text); }))))
+          .child(act("cp-", "copy", this.copied?.key === "cp-" + it.id ? this.copied.word : "Copy", (_e, cx) => copyWith(this, "cp-" + it.id, (cx) => fullText(this.path, it, cx), cx)))))
         // Frugal's verdict for this message: effort, score and confidence, kept per message.
         // The actions take the verdict's place while they show: the row stays one line at any width, so nothing moves.
         .when(Boolean(v) && !showActs, (e) => e.child(div().text_size(11).font_family(mono).text_color(t.dim)
@@ -728,17 +717,10 @@ export class Chat extends View {
       .child(btn(t, "resume", "Resume", () => resumePast(past), "primary"));
     const val = this.input.value();
     const sug = !val && this.suggest && this.suggest.length < 400 ? this.suggest : null;
-    const slash = val.startsWith("/") && !val.includes(" ") ? SLASH.filter(([c]) => c.startsWith(val)) : [];
-    const ours = val.startsWith("/cd") && !val.includes(" ") ? filterCmds(this.cmds || mergeCmds([]), val) : []; // our own: /cd-<id>, never Claude Code's
     const st = this.status();
     const busy = st === "working" || st === "blocked";
-    return v_flex().relative().w_full()
-      .when(ours.length > 0, (e) => e.child(v_flex().id("cd-slash").absolute().left(0).bottom(64).w(420).max_h(300).overflow_y_scroll().p(6).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg().children(cmdRows(t, this, ours))))
+    return this.slash.around(t, v_flex().w_full()
       .when(this.cmdMenu, (e) => e.child(cmdMenu(t, this)))
-      .when(slash.length > 0, (e) => e.child(v_flex().absolute().left(0).bottom(64).w(380).p(6).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
-        .children(slash.map(([c, d]) => h_flex().id("sl-" + c).py(8).px(10).gap(12).rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-          .on_click((_e, cx) => { this.input.set_value(c + " "); this.input.focus(); cx.notify(); })
-          .child(div().w(110).flex_none().font_family(mono).text_size(12.5).text_color(t.foreground).child(c)).child(div().text_size(12).text_color(t.dim).child(d))))))
       // Claude Code's suggested next prompt: click to send it; Tab in the empty box puts it there to edit first.
       .when(Boolean(sug), (e) => e.child(h_flex().w_full().pb(8).gap(6).items_center()
         .child(h_flex().id("sug").flex_shrink_1().min_w(0).h(28).pl(10).pr(4).gap(8).items_center().rounded(14).border(1).border_color(t.border).bg(t.surface).cursor_pointer()
@@ -749,7 +731,7 @@ export class Chat extends View {
           .child(div().flex_shrink_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(sug))
           .child(div().flex_none().size(22).flex().items_center().justify_center().text_color(t.muted).child(svg(ICON("send")).size(12))))))
       .child(v_flex().id("composer").gap(8).py(8).px(12).rounded(12).border(1).border_color(t.border).bg(t.background)
-        .on_key_down((ev, cx) => { if (ev.key === "tab" && !this.input.value() && this.suggest) { this.input.set_value(this.suggest); cx.stop_propagation(); cx.notify(); } })
+        .on_key_down((ev, cx) => { if (ev.key === "tab" && !this.input.value() && this.suggest) { putText(this.input, this.suggest); cx.stop_propagation(); cx.notify(); } })
         .on_drop((ev, cx) => { this.attach(this.addrNow(), ev.paths ?? []); cx.notify(); })
         .when(this.chips.length > 0, (e) => e.child(h_flex().flex_wrap().gap(6).children(this.chips.map((c) => h_flex().id("chip-" + c).h(24).px(8).gap(6).items_center().rounded(6).bg(t.raised).font_family(mono).text_size(12).text_color(t.muted)
           .child(c.replace(/\\/g, "/").split("/").pop()).child(div().id("chipx-" + c).text_color(t.dim).cursor_pointer().on_click((_e, cx) => { this.setChips(this.addr, this.chips.filter((x) => x !== c)); cx.notify(); }).child("✕"))))))
@@ -763,7 +745,7 @@ export class Chat extends View {
             .child(busy ? "Queue" : "Send").child(svg(ICON("send")).size(13)))
           .when(st === "working", (e) => e.child(div().id("stop").flex_none().size(28).rounded(7).border(1).border_color(t.border).text_color(t.foreground).flex().items_center().justify_center().cursor_pointer()
             .hover((h) => h.bg(t.hover)).tooltip("Stop the agent").on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => interrupt(this.addr))
-            .child(svg(ICON("stop")).size(14))))));
+            .child(svg(ICON("stop")).size(14)))))));
   }
 
   render(cx) {
@@ -826,11 +808,11 @@ export class Chat extends View {
           .when(showLive, (e) => e.child(div().flex_1().w(0).min_w(0).truncate().text_size(12.5).text_color(t.dim).child("· " + [lastTool.verb, lastTool.what].filter(Boolean).join(" "))))
           .when(!showLive, (e) => e.child(div().flex_1()))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(narrow ? "Show" : "Show steps")));
-        if (lastText) body.push(div().w_full().max_w(720).min_w(0).overflow_hidden().text_size(14).line_height(1.6).text_color(t.foreground).child(TextView.markdown("md-" + lastText.id + turn.id, cached("ka", lastText.text, keepAngles)).selectable(true).on_link_click(openLink)));
+        if (lastText) body.push(this.reply(t, "md-" + lastText.id + turn.id, lastText));
       } else {
         if (s.count > 1 && this.openTurns.has(turn.id)) body.push(h_flex().id("hide-" + turn.id).gap(6).items_center().cursor_pointer().text_size(12).text_color(t.dim).on_click((_e, cx) => { this.openTurns.delete(turn.id); cx.notify(); }).child(svg(ICON("chevron-down")).size(12)).child("Hide steps"));
         turn.items.forEach((it, ii) => {
-          if (it.k === "text") body.push(div().w_full().max_w(720).min_w(0).overflow_hidden().text_size(14).line_height(1.6).text_color(t.foreground).child(TextView.markdown("md-" + turn.id + "-" + ii, cached("ka", it.text, keepAngles)).selectable(true).on_link_click(openLink)));
+          if (it.k === "text") body.push(this.reply(t, "md-" + turn.id + "-" + ii, it));
           else if (it.k === "tool") body.push(this.toolLine(t, it));
           else if (it.k === "checkpoint") body.push(h_flex().gap(10).items_center().text_size(11.5).text_color(t.dim)
             .child(div().flex_1().h(1).bg(t.border)).child(svg(ICON("rewind")).size(12)).child("Checkpoint" + (it.ts ? " · " + hhmm(it.ts) : ""))
@@ -860,10 +842,7 @@ export class Chat extends View {
     if (q.length) {
       const failedN = q.filter((x) => x.failed).length;
       body.push(h_flex().self_end().gap(10).items_center().text_size(12).text_color(t.dim).child(q.length + " queued · " + (failedN ? "one didn't send" : "sends when this turn ends"))
-        .child(btn(t, "q-all", "Send all now", (_e, cx) => { // One that is typed in the terminal already only needs Enter: it goes by itself, the others right after it, as one message.
-          const typed = q.find((x) => x.typed), rest = q.filter((x) => x !== typed), all = rest.map((x) => x.text).join("\n\n"), interrupt = this.status() === "working";
-          patchS("queue", addr, typed && rest.length ? [{ id: rest[0].id, text: all }] : undefined);
-          if (typed) sendMessage(addr, typed.text, { id: typed.id, force: true, queued: true, interrupt, typed: true }); else sendMessage(addr, all, { force: true, queued: true, interrupt }); })));
+        .child(btn(t, "q-all", "Send all now", (_e, cx) => this.queueOp("all", null, cx))));
       q.forEach((m, i) => body.push(v_flex().self_end().max_w("72%").items_end().gap(4)
         .child(div().rounded_tl(14).rounded_tr(14).rounded_bl(14).rounded_br(4).border(1).border_dashed().border_color(m.failed ? t.blocked : t.dim).py(10).px(14).text_size(14).text_color(t.muted).child(m.text))
         .child(h_flex().gap(4).items_center().child(div().text_size(11).text_color(m.failed ? t.blocked : t.dim).child(m.failed ? "Couldn't send: " + m.failed : "Queued " + (i + 1) + " of " + q.length))

@@ -1,17 +1,17 @@
 // Chat commands in the reply box: a button next to the paperclip opens the list (built-ins and your own, chatdeck-data/commands/<id>.json);
-// typing "/cd-" shows the same list. Picking a prompt puts it into the reply box, "Summarise since I left" opens the digest card, a team
+// typing "/" shows them too, after Claude Code's (lib/slash.js). Picking a prompt puts it into the reply box, "Summarise since I left" opens the digest card, a team
 // command is checked against the task-board gate first and shows the exact command before it runs. Add / edit / delete in the form modal.
 // The pure parts are bin/commands.mjs; reading, writing and running is bin/commandsio.mjs (through exec).
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
 import { exec, terminals } from "herdr";
-import { S, setS, BIN, btn, mono } from "./common.js";
+import { S, setS, BIN, btn, mono, putText } from "./common.js";
 import { merge, fill, slashName, commandLine, splitLine, GATES } from "../bin/commands.mjs";
 
 // As long as commandsio.mjs itself lets a command run, and a little more.
 const io = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout: 2010000 })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
 
-// Read the list once (when the menu or "/cd-" is first used, and after a change), never while drawing.
+// Read the list once (when the chat opens, and after a change), never while drawing.
 export function loadCmds(v, cx) {
   if (v.cmdBusy) return; v.cmdBusy = true;
   io(["list"]).then((r) => { v.cmds = Array.isArray(r) ? r : merge([]); v.cmdBusy = false; cx.notify(); });
@@ -25,7 +25,7 @@ export function runCmd(v, c, cx) {
   if (/^\/cd\S*$/.test(v.input.value().trim())) v.input.set_value(""); // what was typed to find the command
   if (c.kind === "prompt") {
     const text = fill(c.text, { cwd: cwdOf(v), file: v.chips[0] || "" }), cur = v.input.value();
-    v.input.set_value(cur ? cur + "\n" + text : text); v.input.focus(); cx.notify(); return;
+    putText(v.input, cur ? cur + "\n" + text : text); cx.notify(); return;
   }
   if (c.kind === "action") { setS("digest", { addr: v.addr, mode: "big", at: Date.now() }); cx.notify(); return; }
   // A team command: ask the gate first (nothing runs here), then the confirm dialog shows exactly what will run.
@@ -38,28 +38,33 @@ export function runCmd(v, c, cx) {
     if (!v.cmdModal) doRun(v, c, at, cx); else cx.notify();
   });
 }
+/** Runs a team command that was checked and confirmed: { ok, why }. */
+export async function runTeamCommand(id, team, cwd) {
+  const r = await io(["run", id, "--team", team || "chatdeck", "--cwd", cwd]);
+  return { ok: r.ok, why: r.ok ? null : (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200) };
+}
 // How a command goes, for the chat it was run in: shown there also when another chat was looked at meanwhile.
 const late = new Map();
 export const lateNotice = (addr) => { const n = late.get(addr) || null; if (n && !n.running) late.delete(addr); return n; };
 function doRun(v, c, at, cx) {
   const run = { kind: "info", text: c.name + ": running…", running: true }; late.set(at.addr, run);
   v.cmdModal = null; if (v.addr === at.addr) v.notice = run; cx.notify();
-  io(["run", c.id, "--team", at.team, "--cwd", at.cwd]).then((r) => { const n = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; if (v.addr === at.addr) { late.delete(at.addr); v.notice = n; } else late.set(at.addr, n); cx.notify(); });
+  runTeamCommand(c.id, at.team, at.cwd).then((r) => { const n = { kind: r.ok ? "info" : "fail", text: c.name + ": " + (r.ok ? "done." : r.why) }; if (v.addr === at.addr) { late.delete(at.addr); v.notice = n; } else late.set(at.addr, n); cx.notify(); });
 }
 
-// ---- the list above the button, and the "/cd-" list
-export function cmdRows(t, v, list) {
-  return list.map((c) => h_flex().id("cm-" + c.id).py(7).px(10).gap(12).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); runCmd(v, c, cx); })
-    .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(12.5).text_color(t.foreground).child(c.name)).child(div().truncate().text_size(11).text_color(t.dim).child(c.description || (c.kind === "prompt" ? c.text : ""))))
-    .child(div().flex_none().font_family(mono).text_size(11).text_color(t.dim).child(slashName(c))));
-}
+// ---- lists above a message box: Commands (the button) and "/" (lib/slash.js)
+export const menuBox = (t) => v_flex().absolute().left(0).right(0).max_w(520).bottom("100%").mb(8).p(6).gap(2).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
+  .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation());
+/** list: { id, name, what, side }. pick(i, cx) on a click; sel: the row the arrow keys are on. */
+export const menuRows = (t, list, pick, sel = -1) => list.map((r, i) => h_flex().id("cm-" + r.id).flex_none().py(7).px(10).gap(12).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover)).when(i === sel, (e) => e.bg(t.raised))
+  .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+  .on_click((_e, cx) => { cx.stop_propagation(); pick(i, cx); })
+  .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(12.5).text_color(t.foreground).child(r.name)).child(div().truncate().text_size(11).text_color(t.dim).child(r.what || "")))
+  .when(Boolean(r.side), (e) => e.child(div().flex_none().max_w("35%").truncate().font_family(mono).text_size(11).text_color(t.dim).child(r.side))));
 export function cmdMenu(t, v) {
   const list = v.cmds || merge([]);
-  return v_flex().absolute().left(0).bottom(64).w(420).max_h(360).p(6).gap(2).rounded(12).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation())
-    .child(v_flex().id("cm-list").gap(2).max_h(290).overflow_y_scroll().children(cmdRows(t, v, list)))
+  return menuBox(t)
+    .child(v_flex().id("cm-list").gap(2).max_h(290).overflow_y_scroll().children(menuRows(t, list.map((c) => ({ id: c.id, name: c.name, what: c.description || (c.kind === "prompt" ? c.text : ""), side: slashName(c) })), (i, cx) => runCmd(v, list[i], cx))))
     .child(h_flex().gap(6).pt(4).child(btn(t, "cm-new", "New command", (_e, cx) => { v.cmdMenu = false; openForm(v, null, cx); }))
       .child(btn(t, "cm-manage", "Manage", (_e, cx) => { v.cmdMenu = false; v.cmdModal = { kind: "manage" }; cx.notify(); })));
 }

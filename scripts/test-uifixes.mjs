@@ -46,7 +46,7 @@ await t('a rewind that ends after another chat was picked leaves that one alone;
 })
 const chatAt = (addr, text) => { const c = Object.create(Chat.prototype); let cur = addr; Object.assign(c, { p: {}, addr, input: box(text), chips: [], verdicts: [], addrNow: () => cur, seenNow: () => false, status: () => 'working' }); c.to = (a) => { cur = a }; return c }
 await t('Enter just after picking another chat sends to that one, and an older text stays a draft of its own chat', () => {
-  const sh = {}; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, terminals: () => [], agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }) }); store.clear()
+  const sh = {}; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, terminals: () => ['a', 'b', 'c'].map((address) => ({ address, state: 'live', status: 'working', labels: {} })), agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }) }); store.clear()
   const queued = () => JSON.stringify(sh), c = chatAt('a', 'for a'); c.typedFor = 'a'; c.to('b'); c.submit(mkCx()); assert.equal(c.addr, 'b'); assert.equal(store.get('draft:a'), 'for a'); assert.equal(c.input.v, ''); assert.ok(!queued().includes('"text":"for a"'), 'not sent anywhere')
   c.input.v = 'for c'; c.typedFor = 'c'; c.to('c'); c.submit(mkCx()); assert.equal(c.addr, 'c'); assert.match(queued(), /"c":\[\{[^\]]*"text":"for c"/); assert.ok(!store.get('draft:b'))
 })
@@ -88,7 +88,7 @@ await t('a quick reply is sent once, keeps its text when it fails, and dismisses
 })
 // ---- what a button says, long lists, the queue
 await t('deleting, pausing or stopping a team that fails is said', async () => {
-  const sh = { 'chatdeck.team': 'a' }; let code = 1; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, appHome: () => '/x', terminals: () => [{ address: 't1', state: 'live' }], exec: async () => ({ code, stdout: '', stderr: 'team: it is in use' }), hc: async () => ({ code: 1, stdout: '', stderr: 'no' }) })
+  const sh = { 'chatdeck.team': 'a' }; let code = 1; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, appHome: () => '/x', terminals: () => [{ address: 't1', state: 'live', name: 'lead', labels: { team: 'a', member: 'lead', role: 'lead' } }], exec: async () => ({ code, stdout: '', stderr: 'team: it is in use' }), hc: async () => ({ code: 1, stdout: '', stderr: 'no' }) })
   const cx = mkCx(), v = coord({ members: () => [{ name: 'lead', role: 'lead', address: 't1' }], billIn: box() }), go = async (id) => { v.panel = 'more'; v.confirmDel = true; v.actErr = null; press(v.panelView(T), id, cx); await cx.settle() }
   await go('dt-yes'); assert.match(v.actErr, /not deleted: it is in use/); assert.equal(sh['chatdeck.team'], 'a'); assert.ok(ui.texts(v.panelView(T)).out.includes(v.actErr)); await go('ps'); assert.match(v.actErr, /not asked to pause/); await go('sp'); assert.match(v.actErr, /Still running: lead/)
   code = 0; await go('ps'); assert.equal(v.actErr, null); assert.equal(v.panel, null)
@@ -109,12 +109,11 @@ await t('a task whose earlier one is finished and archived is not said to wait f
 })
 await t('editing a queued message keeps the draft; "Send all now" does not type one twice', () => {
   const sh = { 'chatdeck.queue': { a: [{ id: '1', text: 'queued' }] } }, c = Object.create(Chat.prototype); ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v } }); Object.assign(c, { addr: 'a', input: box('my draft'), status: () => 'idle' }); c.queueOp('edit', '1', mkCx()); assert.equal(c.input.v, 'queued\nmy draft')
-  const src = readFileSync(join(LIB, 'chat.js'), 'utf8'), fn = /"Send all now", (\(_e, cx\) => \{[\s\S]*?interrupt \}\); \})\)/.exec(src)[1], sent = [], put = []
-  const run = (q) => { sent.length = put.length = 0; new Function('q', 'patchS', 'sendMessage', 'addr', '(' + fn + ')()').call({ status: () => 'idle' }, q, (_k, _a, v) => put.push(v), (_a, text, o) => sent.push([text, Boolean(o.typed)]), 'a') }
-  run([{ id: '1', text: 'one', typed: true, failed: 'x' }, { id: '2', text: 'two' }, { id: '3', text: 'three' }]); assert.deepEqual(sent, [['one', true]]); assert.deepEqual(put, [[{ id: '2', text: 'two\n\nthree' }]]); run([{ id: '1', text: 'one' }, { id: '2', text: 'two' }]); assert.deepEqual(sent, [['one\n\ntwo', false]]); assert.deepEqual(put, [undefined])
+  const all = (q) => { const now = { 'chatdeck.queue': { a: q } }; ui.host.set({ shared: now, setShared: (k, v) => { now[k] = v }, terminals: () => [{ address: 'a', state: 'live', status: 'idle', labels: {} }] }); M.queueOp('a', 'all'); return [now['chatdeck.sending'].a.text, now['chatdeck.queue'].a] }
+  assert.deepEqual(all([{ id: '1', text: 'one', typed: true, failed: 'x' }, { id: '2', text: 'two' }, { id: '3', text: 'three' }]), ['one', [{ id: '2', text: 'two\n\nthree' }]]); assert.deepEqual(all([{ id: '1', text: 'one' }, { id: '2', text: 'two' }]), ['one\n\ntwo', undefined])
 })
 await t('typed or Enter just after picking another chat, as the box reports it: only what is new goes there, after the draft it has', () => {
-  const sh = {}; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, terminals: () => [], agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }) }); store.clear()
+  const sh = {}; ui.host.set({ shared: sh, setShared: (k, v) => { sh[k] = v }, terminals: () => ['a', 'b', 'c'].map((address) => ({ address, state: 'live', status: 'working', labels: {} })), agents: () => [], panes: () => [], spaces: () => [], window: () => ({ active: true }) }); store.clear()
   const q = () => JSON.stringify(sh), type = (c, v) => { c.input.v = v; c.changed() }, c = chatAt('a', ''); type(c, 'for a')
   c.to('b'); type(c, 'for a\n'); c.submit(mkCx()); assert.equal(c.addr, 'b'); assert.ok(!q().includes('"text"'), 'Enter alone sends nothing'); assert.equal(store.get('draft:a'), 'for a'); assert.equal(c.input.v, '')
   store.set('draft:c', 'had '); type(c, 'for b'); c.to('c'); type(c, 'for bX'); assert.equal(c.input.v, 'had X'); assert.equal(store.get('draft:b'), 'for b'); type(c, 'had XY'); c.submit(mkCx()); assert.match(q(), /"c":\[\{[^\]]*"text":"had XY"/); assert.ok(!q().includes('"text":"for b'))

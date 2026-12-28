@@ -36,10 +36,6 @@ export function merge(user) {
 }
 /** Ours are typed as /cd-<id> so they never collide with Claude Code's own slash commands. */
 export const slashName = (c) => '/cd-' + c.id
-export function filterCmds(list, q) {
-  const s = String(q || '').toLowerCase().replace(/^\/(cd-?)?/, '')
-  return s ? list.filter((c) => c.id.includes(s) || c.name.toLowerCase().includes(s)) : list
-}
 export const fill = (text, vars = {}) => String(text).replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null && vars[k] !== '' ? String(vars[k]) : m))
 export const placeholders = (text) => [...new Set([...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]))]
 /** A team command's argv with the placeholders filled, and what is still missing. */
