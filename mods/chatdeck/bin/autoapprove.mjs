@@ -85,7 +85,7 @@ export function readOnlyCmd(c) {
 // understand a shell: a line with a $, a backtick, a \, a here-document, brackets or a redirect into a file is simply not plain, and every option must be a known one.
 const any = /^/
 const PLAIN = {
-  ...Object.fromEntries(['ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'stat', 'echo', 'pwd', 'cut', 'tr', 'basename', 'dirname', 'realpath', 'diff', 'cmp', 'du', 'df', 'which', 'true', 'cd'].map((x) => [x, any])), jq: /^(?!.*env)/i, // env and $ENV print the environment
+  ...Object.fromEntries(['ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'stat', 'echo', 'pwd', 'cut', 'tr', 'basename', 'dirname', 'realpath', 'diff', 'cmp', 'du', 'df', 'which', 'true', 'cd'].map((x) => [x, any])), jq: /^(?![\s\S]*env)/i, // env and $ENV print the environment
   sort: /^(-[bdfghinrRsuVk0-9,.]+|[^-].*)$/, uniq: /^-[cdiu]+$/, rg: /^(-[a-zA-Z0-9]+|--(files|type|glob|hidden|count|no-heading|line-number|ignore-case|max-count|files-with-matches|no-ignore|sort|multiline|fixed-strings|word-regexp|only-matching)(=.*)?|[^-].*|-)$/,
   find: /^(-(name|iname|path|ipath|type|maxdepth|mindepth|not|o|a|size|mtime|mmin|newer|empty|prune|print|print0|[0-9]+[a-zA-Z]?)|[^-].*)$/,
 }
@@ -106,8 +106,8 @@ function plainRead(c) {
   return Boolean(ok) && said.every((a) => ok.test(a))
 }
 
-/** For the never list: reads, and no word is one a $( ) prints, which could be an option such as -delete. */
-const onlyReads = (c) => readOnlyCmd(c) && !c.raw.some((a) => /^(\$\(|`)/.test(a))
+/** For the never list: reads, and where an option could write, no word is one a $( ) prints. */
+const onlyReads = (c) => readOnlyCmd(c) && !(/^(find|sort|sed|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(c.name) && c.raw.some((a) => /^(-\S*)?(\$\(|`)/.test(a)))
 
 // ---- The never list (§2.2; items 1-9; 10 is the default: unknown goes on, never to approve) -------------------------
 const DELETE_CMDS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'Remove-Item'])
@@ -131,11 +131,17 @@ const ownDocs = (ctx, home) => {
 const isProtectedPath = (p, ctx, home) => { const a = resolve(p); return (protectedPaths(ctx, home).some((d) => inside(a, d)) || /[\\/]\.claude[\\/]settings(\.local)?\.json$/.test(a)) && !ownDocs(ctx, home).some((d) => inside(a, d)) }
 /** Person-said decisions (§2.2 item 9): the kinds forbidden now, and whether the team is "advise only" / "always ask". */
 function personSaid(decisions) {
-  const forbid = new Set(); let adviseOnly = false
+  const forbid = new Set(), no = new Set(); let adviseOnly = false // no: also what is forbidden again once an allow for one use or until a task is over
   for (const d of decisions || []) for (const line of String(d.text || '').split('\n')) {
     const p = parseDecision(line)
-    if (p && p.verb === 'forbid' && d.by === 'team') continue // closed after its use or its task: not the person's word
-    if (p) { for (const k of p.kinds) p.verb === 'forbid' ? forbid.add(k) : forbid.delete(k); continue }
+    if (p) {
+      for (const k of p.kinds) {
+        if (p.verb === 'allow') { forbid.delete(k); if (!p.once && !p.until) no.delete(k) }
+        else if (d.by !== 'team') { forbid.add(k); no.add(k) }
+        else if (no.has(k)) forbid.add(k) // the team's own closing after a use or a task is not the person's word
+      }
+      continue
+    }
     if (/\badvise[- ]only\b|\bonly advise\b|\bread[- ]only\b|\balways ask\b|\bask (?:me |the person )?(?:first|before)\b|\bnever (?:apply|change|write)\b|\bdo not (?:apply|change|write)\b/i.test(line)) adviseOnly = true
   }
   return { forbid, adviseOnly }

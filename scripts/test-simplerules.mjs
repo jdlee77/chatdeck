@@ -80,4 +80,12 @@ await t('a tool allowed until a task goes back to what it was; "forbid external"
   assert.equal(a('mcp__crm__delete_attachment', T('allow download')), 'external'); assert.equal(a('mcp__drive__download_file', T('allow download')), null)
   assert.equal(R.parseDecision('allow tool mcp__db').clear, false, 'a server alone names no tool'); assert.match(R.unclearAllow('Allow push notifications for iOS users'), /begin with another word/)
 })
+await t('a full stop after a tool name; the person\'s forbid after a one-time allow; the log and the list say what changed', () => {
+  assert.equal(R.toolSaid(T('forbid tool mcp__y__q.'), 'mcp__y__q'), false); assert.equal(R.toolSaid(T('allow tool mcp__y__q.r.'), 'mcp__y__q.r'), true); assert.equal(R.parseDecision('allow tool mcp__y__q.').clear, true)
+  const rm = (...d) => A.decide('Bash', { command: 'rm x.txt' }, { home: '/home/p', cwd: '/w/repo', worktree: '/w/repo', tmp: '/tmp', env: {}, decisions: d }).rule, used = { by: 'team', text: 'forbid rm -- once used by ann' }
+  assert.equal(rm({ text: 'forbid rm' }, { text: 'allow rm once' }, used), 'person-said'); assert.notEqual(rm({ text: 'forbid rm' }, { text: 'allow rm' }, used), 'person-said')
+  const v = (command) => A.decide('Bash', { command }, { home: '/home/p', cwd: '/w/repo', worktree: '/w/repo', tmp: '/tmp', env: {}, decisions: [] }).verdict; assert.equal(v('cat $(ls /home/p/.config/herdr-app/x)'), 'judge'); assert.equal(v('find /home/p/.config/herdr-app -$(echo delete)'), 'person'); assert.notEqual(v("jq '.a\n| env'"), 'approve')
+  const w = world(); w.tasks([{ id: 'T1', title: 'a', status: 'todo' }]); json(w.team('decided', 'allow push until T1')); json(w.team('decided', 'allow tool mcp__db__query until T1')); assert.match(w.team('permissions').stdout, /tool mcp__db__query until T1/)
+  json(w.team('task', 'move', 'T1', 'done')); json(w.team('decided', 'allow push')); assert.equal(readFileSync(join(w.dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => /push allowed/.test(l)).length, 2, 'opened, ended with its task, opened again')
+})
 console.log(passed + ' passed' + (failed ? ', ' + failed + ' FAILED' : '')); process.exitCode = failed ? 1 : 0

@@ -23,7 +23,7 @@ export const KINDS = ['push', 'pr', 'release', 'install', 'rm']
 // Anything else goes after " -- " or in brackets, and is never read.
 export const EXTRA_KINDS = ['download', 'external', 'fetch'] // never part of "allow all"
 const KIND_WORD = /^(all|push|pr|release|install|rm|downloads?|external(?:[- ]writes?)?|fetch)\b(?![-\w])\s*/i
-const TOOL_NAME = /^mcp__(?:(?!__)[\w.-])+__(?:\*|[\w.-]+\*?)(?![\w*])\s*/ // mcp__<server>__<tool>, or a * at the end
+const TOOL_NAME = /^mcp__(?:(?!__)[\w.-])+__(?:\*|[\w.-]*[\w-]\*?)(?![\w*])\s*/ // mcp__<server>__<tool>, or a * at the end
 const kindOf = (w) => { const k = w.toLowerCase(); return k.startsWith('download') ? 'download' : k.startsWith('external') ? 'external' : k }
 /**
  * One line of a decision: { verb, kinds, tools, once, until, note, clear }, or null when it says nothing about permissions ("allow nothing", "use tabs").
@@ -775,7 +775,7 @@ export const auditAllowed = (decisions) => kindsOn(decisions, ['download', 'exte
 const READS_FIRST = new Set(['get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'count', 'view', 'show', 'lookup'])
 const CHANGES = new Set(['create', 'update', 'delete', 'remove', 'write', 'replace', 'insert', 'upsert', 'send', 'set', 'add', 'publish', 'invite', 'and', 'or'])
 // They drive a browser on this machine, which is what an audit works with.
-const LOCAL_SERVERS = /chrome[_-]devtools|playwright|puppeteer/
+const LOCAL_SERVERS = /(?:^|[_-])(?:chrome[_-]devtools|playwright|puppeteer)(?:[_-]mcp)?$/
 const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 /** Whether an MCP tool plainly reads, going by its name: mcp__clickup__clickup_get_task, mcp__github__list_issues. */

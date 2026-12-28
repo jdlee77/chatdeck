@@ -247,6 +247,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Changed: **audit and scan teams use connector tools from a list.** Tools whose name plainly reads (`get_...`, `list_...`, `search_...`) and the ones of Chrome DevTools, Playwright and Puppeteer need no entry. Any other is refused until the person allows it: `team decided "allow tool mcp__<server>__<tool>"`, or `mcp__<server>__*`. SQL is no longer read to guess whether it changes something, so connect a database with a login that can only read. `"forbid tool ..."` works in every team. `team permissions` shows the list.
 - Changed: **auto-approve takes only plain reading commands by itself.** Anything with a variable, `$( )`, a comment, a here-document or a wrapper goes to the judge.
 - `team permissions` says which permissions are for one use or until a task is done.
+- Fixed: after "forbid rm", a one-time "allow rm once" and its use, auto-approve no longer forgets that you forbade it.
 
 ## 0.1.24 (2026-12-19)
 
