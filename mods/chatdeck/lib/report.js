@@ -15,6 +15,7 @@ export const openReport = () => openOverlay({ mod: "chatdeck", props: { part: "r
 export const money = (x) => (x <= 0 ? "$0" : x < 0.01 ? "under $0.01" : x < 100 ? "$" + x.toFixed(2) : "$" + comma(Math.round(x)));
 export const tok = (x) => (x < 1000 ? String(Math.round(x)) : x < 999500 ? Math.round(x / 1000) + "k" : x < 999.5e6 ? (x / 1e6).toFixed(x < 9.95e6 ? 1 : 0) + "M" : (x / 1e9).toFixed(1) + "B");
 export const pct = (x) => (x > 0 && x < 1 ? "under 1%" : Math.round(x) + "%");
+const NOT_BILL = "What the same use would cost someone who pays Anthropic by use. A subscription is a fixed price, so this isn't what you pay.";
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (ms) => { const d = new Date(ms); return d.getDate() + " " + MONTH[d.getMonth()]; };
 
@@ -40,16 +41,16 @@ export function totals(d, sel) {
   const u = night.use, spent = { cost: u.kept.cost + u.lost.cost, tokens: u.kept.tokens + u.lost.tokens };
   night.each = night.paid ? { cost: spent.cost / night.paid, tokens: spent.tokens / night.paid } : null;
   night.waste = spent.tokens ? (u.lost.tokens / spent.tokens) * 100 : null;
-  const cost = all.day.cost + all.night.cost, used = sel === "all" ? null : d.weeks[sel]?.used ?? null;
-  const projects = Object.values(by).map((p) => ({ ...p, cost: p.day.cost + p.night.cost, tokens: p.day.tokens + p.night.tokens, share: used == null || !cost ? null : (used * (p.day.cost + p.night.cost)) / cost }))
-    .filter((p) => p.tokens || p.done || p.kept || p.waiting || p.lost).sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
-  return { ...all, cost, tokens: all.day.tokens + all.night.tokens, used, nights: night, shifts, projects, finished: all.done + night.kept };
+  const cost = all.day.cost + all.night.cost, tokens = all.day.tokens + all.night.tokens, used = sel === "all" ? null : d.weeks[sel]?.used ?? null;
+  const projects = Object.values(by).map((p) => ({ ...p, cost: p.day.cost + p.night.cost, tokens: p.day.tokens + p.night.tokens, share: used == null || !cost ? null : (used * (p.day.cost + p.night.cost)) / cost, part: tokens ? ((p.day.tokens + p.night.tokens) / tokens) * 100 : 0 }))
+    .filter((p) => p.tokens || p.done || p.kept || p.waiting || p.lost).sort((a, b) => b.tokens - a.tokens);
+  return { ...all, cost, tokens, used, nights: night, shifts, projects, finished: all.done + night.kept };
 }
 /** One plain sentence on whether the nights were worth it. */
 export function verdict(x) {
   if (!x.shifts) return "No Night Shifts in this time.";
   if (!x.each) return x.waiting ? "Nothing kept yet. " + some(x.waiting, "task waits", "tasks wait") + " for your choice in the Morning Briefing." : x.kept ? some(x.kept, "task") + " kept. What that cost isn't known: Claude's records of it were already gone." : "Nothing was kept, so this use brought you nothing yet.";
-  return some(x.paid, "task") + " kept, at about " + tok(x.each.tokens) + " tokens (" + money(x.each.cost) + ") each. " + (x.waste < 0.5 ? "Everything decided so far was kept." : pct(x.waste) + " of the use went to work that was parked or not kept.");
+  return some(x.paid, "task") + " kept, at about " + tok(x.each.tokens) + " tokens each. " + (x.waste < 0.5 ? "Everything decided so far was kept." : pct(x.waste) + " of the use went to work that was parked or not kept.");
 }
 const result = (state) => { const x = nightWord(state) || String(state); return x[0].toUpperCase() + x.slice(1); };
 
@@ -74,22 +75,22 @@ export class Report extends View {
       body.child(this.weeks(t, d, text)).child(this.tiles(t, x, text)).child(this.nights(t, d, x, text)).child(this.projects(t, d, x, text));
       if (d.unpriced.length) body.child(text("No price is known for " + d.unpriced.join(", ") + ", so its tokens count but its cost doesn't.", t.dim, 12));
     }
-    return frame(t, "report", "Reports", body, [btn(t, "rp-close", "Close", close)], { gap: 18, sub: "Counted from Claude Code's records on this computer. Dollar values are what this use would cost without a subscription." });
+    return frame(t, "report", "Reports", body, [btn(t, "rp-close", "Close", close)], { gap: 18, sub: "Counted from Claude Code's records on this computer. The Claude app and other computers aren't in it." });
   }
   head(t, s, more) { return h_flex().gap(8).items_center().child(heading(t, s)).child(div().flex_1()).when(Boolean(more), (e) => e.child(more)); }
   key(t, color, s) { return h_flex().flex_none().gap(6).items_center().child(div().size(9).rounded(2).bg(color)).child(div().text_size(12).text_color(t.muted).child(s)); }
   // Two colours that also stay apart for colour-blind eyes, on light and on dark.
   hues(t) { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(t.popover ?? t.surface ?? "")), dark = m ? m.slice(1).reduce((a, h) => a + parseInt(h, 16), 0) < 384 : false; return dark ? { day: "#338ced", night: "#e76624", kept: "#00a888", lost: "#9887ef" } : { day: "#257de0", night: "#f47230", kept: "#00b894", lost: "#6a4ce2" }; }
   weeks(t, d, text) {
-    const H = 92, c = this.hues(t), of = d.weeks.map((_w, i) => totals(d, i)), top = Math.max(...of.map((x) => x.cost), 0.01), last = d.weeks.length - 1;
+    const H = 92, c = this.hues(t), of = d.weeks.map((_w, i) => totals(d, i)), top = Math.max(...of.map((x) => x.tokens), 1), last = d.weeks.length - 1;
     const pick = (v) => (_e, cx) => { this.sel = v; this.edit = null; this.msg = null; cx.notify(); };
     return v_flex().flex_none().gap(16).child(this.head(t, this.sel === "all" ? "All " + d.weeks.length + " weeks" : this.sel === last ? "This week" : "Week of " + day(d.weeks[this.sel].from),
       h_flex().gap(14).items_center().child(this.key(t, c.day, "By day")).child(this.key(t, c.night, "Night Shift")).child(btn(t, "rp-all", this.sel === "all" ? "Only this week" : "All weeks", pick(this.sel === "all" ? last : "all")).tooltip(this.sel === "all" ? "Back to this week's figures." : "Adds up every week shown here."))))
       .child(h_flex().h(H + 40).gap(8).items_end().children(d.weeks.map((w, i) => {
-        const x = of[i], h = (v) => (v > 0 ? Math.max(2, Math.round((v / top) * H)) : 0), a = h(x.day.cost), b = h(x.night.cost), on = this.sel === "all" || this.sel === i;
+        const x = of[i], h = (v) => (v > 0 ? Math.max(2, Math.round((v / top) * H)) : 0), a = h(x.day.tokens), b = h(x.night.tokens), on = this.sel === "all" || this.sel === i;
         return v_flex().id("rp-w" + i).flex_1().h(H + 40).justify_end().items_center().gap(4).rounded(6).pb(4).cursor_pointer().hover((s) => s.bg(t.hover)).when(this.sel === i, (e) => e.bg(t.raised ?? t.hover))
-          .tooltip(day(w.from) + " to " + day(w.to) + ": by day " + money(x.day.cost) + ", Night Shift " + money(x.night.cost) + (w.used != null ? ", " + pct(w.used) + " of the weekly limit" : "")).on_click(pick(i))
-          .child(div().text_size(11).text_color(on ? t.muted : t.dim).child(x.cost ? money(x.cost) : ""))
+          .tooltip(day(w.from) + " to " + day(w.to) + ": by day " + tok(x.day.tokens) + " tokens, Night Shift " + tok(x.night.tokens) + (w.used != null ? ", " + pct(w.used) + " of the weekly limit" : "")).on_click(pick(i))
+          .child(div().text_size(11).text_color(on ? t.muted : t.dim).child(x.tokens ? tok(x.tokens) : ""))
           .child(v_flex().w(26).gap(2).opacity(on ? 1 : 0.5).when(b > 0, (e) => e.child(div().w(26).h(b).rounded(3).bg(c.night))).when(a > 0, (e) => e.child(div().w(26).h(a).rounded(3).bg(c.day))).when(!a && !b, (e) => e.child(div().w(26).h(1).bg(t.border))))
           .child(div().text_size(11).text_color(on ? t.foreground : t.dim).child(i === last ? "Now" : day(w.from)));
       })));
@@ -99,9 +100,9 @@ export class Report extends View {
       .child(text(name, t.muted, 12)).child(div().text_size(20).font_semibold().text_color(t.foreground).child(value)).child(div().truncate().text_size(11.5).text_color(t.dim).child(note || " "));
     const row = h_flex().flex_none().gap(10);
     if (this.sel !== "all") row.child(tile("rp-t-week", "Weekly limit used", x.used == null ? "–" : pct(x.used), x.used == null ? "not known" : "by everything you do", x.used == null ? "Chatdeck learns this from the status bar or a Night Shift. It has no reading for this week." : "The highest reading in this week, use in the Claude app and on other computers included."));
-    return row.child(tile("rp-t-cost", "Estimated value", money(x.cost), x.cost ? pct((x.night.cost / x.cost) * 100) + " Night Shift" : "", "What the same use would cost at Anthropic's list prices. You don't pay this with a subscription."))
-      .child(tile("rp-t-tok", "Tokens", tok(x.tokens), "rereading included", "Pieces of text Claude read and wrote. Most are Claude rereading the conversation, which costs far less than new text."))
-      .child(tile("rp-t-done", "Tasks finished", String(x.finished), x.done + " teams, " + x.nights.kept + " nights", "Tasks teams finished on their board, and Night Shift tasks you kept. Conversations without a team have no tasks to count."));
+    return row.child(tile("rp-t-tok", "Tokens", tok(x.tokens), x.tokens ? pct((x.night.tokens / x.tokens) * 100) + " Night Shift" : "", "Pieces of text Claude read and wrote. Most are Claude rereading the conversation, which costs far less than new text."))
+      .child(tile("rp-t-done", "Tasks finished", String(x.finished), x.done + " teams, " + x.nights.kept + " nights", "Tasks teams finished on their board, and Night Shift tasks you kept. Conversations without a team have no tasks to count."))
+      .child(tile("rp-t-cost", "Pay-per-use price", money(x.cost), "not your bill", NOT_BILL));
   }
   nights(t, d, x, text) {
     const g = x.nights, c = this.hues(t), el = v_flex().flex_none().gap(8).child(this.head(t, "Was Night Shift worth it?")).child(div().id("rp-verdict").child(text(verdict(g), t.foreground, 13)));
@@ -113,7 +114,7 @@ export class Report extends View {
     el.children(show.map((s, i) => h_flex().id("rp-s" + i).flex_none().gap(10).items_center().px(10).py(6).rounded(7).border(1).border_color(t.border).cursor_pointer().hover((h) => h.bg(t.hover)).tooltip("Opens this shift's Morning Briefing.")
       .on_click(() => { closeOverlay(this.p.overlay); openNight({ dir: s.dir }); })
       .child(div().flex_none().w(56).text_size(12.5).text_color(t.muted).child(day(s.at))).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(d.names[s.project] ?? ""))
-      .child(div().flex_none().text_size(12).text_color(t.dim).child([s.ended ? spell((s.ended - s.at) / 60000) : null, s.known ? tok(s.tokens) + " tokens, " + money(s.cost) : "use not known"].filter(Boolean).join(" · ")))
+      .child(div().flex_none().text_size(12).text_color(t.dim).child([s.ended ? spell((s.ended - s.at) / 60000) : null, s.known ? tok(s.tokens) + " tokens" : "use not known"].filter(Boolean).join(" · ")))
       .child(div().flex_none().w(150).text_size(12).text_color(s.state === "waiting" ? t.accent : t.muted).child(result(s.state) + (s.kept || s.waiting ? ", " + some(s.kept || s.waiting, "task") : "")))));
     if (x.shifts.length > 5) el.child(h_flex().child(btn(t, "rp-every", this.every ? "Show fewer" : "Show all " + x.shifts.length, (_e, cx) => { this.every = !this.every; cx.notify(); }).tooltip("The shifts in the chosen time.")));
     return el;
@@ -121,17 +122,17 @@ export class Report extends View {
   projects(t, d, x, text) {
     const now = this.sel === d.weeks.length - 1, el = v_flex().flex_none().gap(8).child(this.head(t, "Projects"));
     if (!x.projects.length) return el.child(text("No use in this time."));
-    if (now) el.child(text(x.used == null ? "Budgets can be checked once Chatdeck knows how much of your weekly limit is used." : "Each project's share of your weekly limit is an estimate: use outside this computer is spread over the projects too.", t.dim, 12));
+    if (now) el.child(text(x.used == null ? "Budgets can be checked once Chatdeck knows how much of your weekly limit is used." : "A project's part of your weekly limit is at most what it says here: Claude counts the app and other computers in the same limit, and Chatdeck can't tell those apart.", t.dim, 12));
     return el.children(x.projects.map((p, i) => this.project(t, d, p, i, now, text)));
   }
   project(t, d, p, i, now, text) {
     const b = d.budgets[p.key] ?? null, editing = this.edit === p.key, full = b && p.share != null ? (p.share / b) * 100 : null, over = full != null && full > 100, color = over ? t.blocked : full >= 80 ? t.working : t.accent;
     const did = [p.done && some(p.done, "team task") + " finished" + (p.back ? " (" + p.back + " sent back first)" : ""), p.kept && some(p.kept, "night task") + " kept", p.lost && p.lost + " not kept", p.waiting && p.waiting + " waiting"].filter(Boolean).join(", ");
-    const row = v_flex().id("rp-p" + i).flex_none().gap(5).px(12).py(10).rounded(9).border(1).border_color(over ? t.blocked : t.border)
-      .child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(p.name)).child(div().flex_none().font_family(mono).text_size(12.5).text_color(t.foreground).child(money(p.cost))))
-      .child(text("By day " + money(p.day.cost) + " · Night Shift " + money(p.night.cost) + " · " + tok(p.tokens) + " tokens" + (did ? " · " + did : ""), t.muted, 12));
+    const row = v_flex().id("rp-p" + i).tooltip("At pay-per-use prices: " + money(p.cost) + ". " + NOT_BILL).flex_none().gap(5).px(12).py(10).rounded(9).border(1).border_color(over ? t.blocked : t.border)
+      .child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(p.name)).child(div().flex_none().font_family(mono).text_size(12.5).text_color(t.foreground).child(pct(p.part) + " of the use")))
+      .child(text(tok(p.tokens) + " tokens · by day " + tok(p.day.tokens) + " · Night Shift " + tok(p.night.tokens) + (did ? " · " + did : ""), t.muted, 12));
     if (!now) return row;
-    const say = p.share == null ? null : "About " + pct(p.share) + " of your weekly limit" + (b ? over ? ". Over its budget of " + b + "%." : " of the " + b + "% you set." : ".");
+    const say = p.share == null ? null : "At most about " + pct(p.share) + " of your weekly limit" + (b ? over ? ". It may be over its budget of " + b + "%." : " of the " + b + "% you set." : ".");
     if (b && p.share != null) row.child(div().w_full().h(6).rounded(3).bg(t.border).child(h_flex().w_full().h(6).child(div().h(6).rounded(3).bg(color).flex_basis(0).flex_grow(Math.max(0.01, Math.min(1, full / 100)))).child(div().flex_basis(0).flex_grow(Math.max(0.0001, 1 - Math.min(1, full / 100))))));
     if (!editing) return row.child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).child(text(say ?? (b ? "Budget: " + b + "% of the weekly limit." : ""), over ? t.blocked : t.dim, 12)))
       .child(btn(t, "rp-b" + i, b ? "Change budget" : "Set a budget", (_e, cx) => { this.edit = p.key; this.msg = null; this.inp.set_value(b ? String(b) : ""); cx.notify(); }).tooltip("How much of your weekly limit this project may use. It warns you here; it doesn't stop anything.")));
