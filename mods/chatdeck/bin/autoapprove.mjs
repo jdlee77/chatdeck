@@ -9,7 +9,7 @@
 // No tier ever answers "deny" for the person, and nothing here makes the gate ask where it would not have.
 import { join, resolve, isAbsolute, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { checkRules, credentialRead, isSecretFile, simpleCommands, withChecks, stripWrappers, variablesOf, expand, inside, parseDecision, redirectAt, throughTeamFunctions, shellOf, folderWalk, mcpReads } from './gaterules.mjs'
+import { checkRules, credentialRead, isSecretFile, simpleCommands, withChecks, stripWrappers, variablesOf, expand, inside, parseDecision, redirectAt, throughTeamFunctions, shellOf, folderWalk, mcpReads, wideGlob, ghCall } from './gaterules.mjs'
 
 const base = (x) => String(x || '').replace(/^.*[\\/]/, '')
 const shellText = (tool, ti) => (tool === 'Bash' || tool === 'PowerShell' ? shellOf(tool, ti) : tool === 'REPL' ? String(ti.code || '') : '')
@@ -59,6 +59,7 @@ export function readOnlyCmd(c) {
   if (name === 'hostname') return !args.some((a) => !a.startsWith('-') || /^-(F|b|-file|-boot)/.test(a))
   if (name === 'rg') return !args.some((a) => /^--(pre|hostname-bin)(=|$)/.test(a))
   if (name === 'less' || name === 'more') return !args.some((a) => /^-[a-zA-Z]*[oO]/.test(a) || /^--log-file/i.test(a))
+  if (name === 'file') return !args.some((a) => /^-[a-zA-Z]*C/.test(a) || a === '--compile')
   if (name === 'tree') return !args.some((a) => /^-[a-zA-Z]*o/.test(a) || a.startsWith('--output'))
   if (name === 'sed') return !args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place')) && !args.some((a, i) => sedWrites(a) && !(i > 0 && /^-(n|E|r|s|u|z)+$/.test(a)))
   if (name === 'git') {
@@ -127,7 +128,8 @@ export const NEVER = [
     if (g && g.kind === 'rm') return g.message
     const roots = ownRoots(ctx), home = P.home
     const covered = (a) => { try { return typeof ctx.policy === 'function' && !/[*?[]/.test(a) && Boolean(ctx.policy({ kind: 'rm', target: a, tool: 'Bash', ti: {} })) } catch { return false } }
-    const outside = (c, t) => P.absAll(c, t).some((a) => { if (a && covered(a)) return false; return !a || /[*?[]/.test(a) && roots.some((d) => resolve(a, '..') === d) || a === '/' || a === home || !roots.some((d) => inside(a, d) && a !== d) })
+    const own = ctx.worktree || ctx.cwd ? resolve(ctx.worktree || ctx.cwd) : null, temps = ownRoots({ ...ctx, worktree: null, cwd: null })
+    const outside = (c, t) => P.absAll(c, t).some((a) => { if (a && covered(a)) return false; return !a || wideGlob(a, own, temps) || a === '/' || a === home || !roots.some((d) => inside(a, d) && a !== d) })
     for (const c of P.cmds) {
       const { name, args = [] } = c
       if (DELETE_CMDS.has(name)) { const ts = args.filter((a) => !a.startsWith('-')); if (!ts.length) continue; for (const t of ts) if (outside(c, t)) return name + ' ' + t }
@@ -224,8 +226,9 @@ export const NEVER = [
     for (const c of P.cmds) {
       const { name, args = [] } = c
       if (name === 'gh') {
-        const s = args.filter((a, i) => !a.startsWith('-') && !/^(-R|--repo|--hostname|-X|--method|-f|-F|--field|--raw-field|-H|--header|--jq|-q|--input)$/.test(args[i - 1] || ''))
-        if (s[0] === 'api') { const k = args.findIndex((a) => a === '-X' || a === '--method'); const meth = k >= 0 ? String(args[k + 1] || '').toUpperCase() : args.some((a) => a.startsWith('--method=')) ? args.find((a) => a.startsWith('--method=')).slice(9).toUpperCase() : null; if ((meth && meth !== 'GET') || (!meth && args.some((a) => /^(-f|-F|--field|--raw-field|--input)$/.test(a) || /^--(field|raw-field|input)=/.test(a)))) return 'gh api write'; if (/graphql/.test(s[1] || '') && /mutation/i.test(P.text)) return 'gh api mutation'; continue }
+        const { pos: s, writes } = ghCall(args)
+        if (writes) return writes === 'mutation' ? 'gh api mutation' : 'gh api write'
+        if (s[0] === 'api') continue
         if (s[0] && s[1] && GH_WRITE.test(s[1])) return 'gh ' + s[0] + ' ' + s[1]
         if (s[0] === 'workflow' && s[1] === 'run') return 'gh workflow run'
       }
