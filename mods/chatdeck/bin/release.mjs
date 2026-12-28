@@ -59,22 +59,23 @@ export function loadGuard(dataDir) {
   if (!authors || !authors.length) return { error: 'no allowed release authors: add "release_authors": ["you@example.com"] to ' + cfg + ' (the emails the release commits may be authored and committed with)' }
   return { patterns, authors }
 }
-/** The lines a diff adds: [{ file, commit, text }]. Counted by each hunk's own numbers, so an added line that itself begins with "++ " isn't taken for a
+/** The lines a diff adds: [{ file (its number), path, commit, text }]. Counted by each hunk's own numbers, so an added line that itself begins with "++ " isn't taken for a
  *  file header. In a merge's combined diff only what none of the parents has. A commit is a line "\x1e<hash>" (the format releaseGuard asks for). */
 export function addedLines(diff) {
-  const out = []; let file = 0, commit = '', left = null
+  const out = []; let file = 0, path = null, commit = '', left = null
   for (const l of String(diff).split('\n')) {
     if (left && left.some((n) => n > 0)) {
       if (l[0] === '\\') continue // "\ No newline at end of file"
       const n = left.length - 1, mark = l.slice(0, n), gone = mark.includes('-')
       if (!gone) left[n]--
       for (let i = 0; i < n; i++) if (gone ? mark[i] === '-' : mark[i] !== '+') left[i]--
-      if (mark === '+'.repeat(n)) out.push({ file, commit, text: l.slice(n) })
+      if (mark === '+'.repeat(n)) out.push({ file, path, commit, text: l.slice(n) })
       continue
     }
     const h = /^@@+ ((?:[-+]\d+(?:,\d+)? )+)@@/.exec(l)
     if (h) left = h[1].trim().split(' ').map((r) => (r.includes(',') ? Number(r.split(',')[1]) : 1))
-    else if (l[0] === '\x1e') { commit = l.slice(1, 10); left = null } else if (l.startsWith('diff --')) { file++; left = null }
+    else if (l[0] === '\x1e') { commit = l.slice(1, 10); left = null } else if (l.startsWith('diff --')) { file++; path = null; left = null }
+    else if (l.startsWith('+++ ')) path = l === '+++ /dev/null' ? null : l.replace(/^\+\+\+ (b\/)?/, '').replace(/\t$/, '')
   }
   return out
 }
