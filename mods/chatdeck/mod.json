@@ -61,6 +61,11 @@
       "words": "plugins skills add-ons install remove"
     },
     {
+      "title": "Phone page",
+      "command": "chatdeck.phone",
+      "words": "mobile tailscale pin status"
+    },
+    {
       "title": "Dashboard",
       "command": "chatdeck.dashboard",
       "words": "overview teams health map rollup"
