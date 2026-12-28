@@ -201,6 +201,31 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: the watchdog and helper kept running old code after some updates.
 - Changed: wake records and the approvals log are trimmed after 180 days.
 - Fixed: restoring the oldest snapshot of a task with `--force` no longer drops that snapshot, and files marked with `git add -N` are saved in snapshots.
+- Fixed: the gate reads more ways to write the same command (one-time permissions, `$( )` without quotes, exports, curl and wget options, Windows paths), and no longer refuses plain reads, dry runs and `rm -rf dist*` in the own folder.
+- Fixed: a release is tagged on the commit its PR became, not on whatever main is by then. Run again after the merge with later commits on the branch, it stops and says so.
+- Fixed: a release no longer goes on with a PR that was closed.
+- Fixed: the release check also reads what a merge commit itself holds, and added lines that begin with "++".
+- Fixed: one bad line in the release denylist no longer turns the commit check off.
+- Fixed: `team verify` no longer says PASS when a check could not be run again.
+- Fixed: a check stays valid after a commit in a repository with `text=auto`, and counts as old after an edit before the first commit.
+- Fixed: tokens after "Bearer" and passwords in addresses are masked in recorded checks and in the memory guard's log.
+- Fixed: an interrupted `team install-dev`, run again, looks at the files as they are now: it no longer reports files that aren't there or replaces a later edit.
+- Fixed: `team install-dev` installs a change of only the executable bit.
+- Fixed: "Update now" without a network says why it failed. Without a named version, an older release is never put in.
+- Fixed: turning updates off or skipping a version holds while a check is running.
+- Fixed: after an update, new worktrees and the next `team install-dev` no longer start from the commit installed before it.
+- Fixed: `install.ps1 -Update` puts every part back when one fails.
+- Fixed: switching one chat's model no longer changes the default when there was no settings file, leaves a default you changed meanwhile, and waits on when Herdr misses an answer.
+- Fixed: `--since` takes 90m, 12h, 7d, 2w or a date in the cost report and says so when it can't read it. A bare number is no longer taken as a date in 2001.
+- Fixed: searching the last day no longer shows older messages of a long conversation.
+- Fixed: `team why` finds files in folders with "#" in the name, takes a range either way round, and says when there is no such file or member.
+- Fixed: the stats count the conversation a member had, not one that has its old terminal address now.
+- Fixed: improvement rounds with a topic in another alphabet no longer share one file.
+- Fixed: a page published as one text, or edited in place, is checked for its "left out:" line too.
+- Fixed: a member is no longer offered for a task because its file's name is part of another file's name.
+- Fixed: a standing permission that could never apply is refused, and the list shows one that is for a data file only.
+- Fixed: status files of conversations that are long gone are removed.
+- Fixed: `team verify` looks up the checks of the member who reported the result, also when the task has another owner now.
 
 ## 0.1.24 (2026-12-19)
 

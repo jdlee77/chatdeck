@@ -74,7 +74,9 @@ DEFAULTS = {
 # An ancestor that marks a process as agent-run: a Claude Code session, its version-named binary, or a Bash-tool shell.
 AGENT_RE = re.compile(r'(^|/)claude(\s|$)|/\.claude/shell-snapshots/|(^|/)\d+\.\d+\.\d+(\s|$)')
 VERSION_NAME = re.compile(r'^\d+\.\d+\.\d+$')
-SECRET_RE = re.compile(r'(?i)((?:token|key|secret|passw(?:or)?d|auth(?:orization)?|bearer|cookie)[\w-]*[=:\s]+)\S+')
+SECRET_RE = re.compile(r'(?i)((?:token|key|secret|passw(?:or)?d|auth(?:orization)?|bearer|cookie)[\w-]*[=:\s]+)(?:(?:bearer|basic)\s+)?\S+')
+URL_LOGIN_RE = re.compile(r'(://)[^\s/@]*:[^\s/@]+@')
+KEY_RE = re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abp]-[A-Za-z0-9-]{10,})')
 
 libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
 libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
@@ -136,8 +138,8 @@ def load_cfg():
 
 
 def mask(cmd):
-    """Command lines can carry tokens: blank the value after token/key/secret/password/auth/bearer/cookie."""
-    return SECRET_RE.sub(r'\1***', cmd)[:300]
+    """Command lines can carry tokens: blank the value after token/key/secret/password/auth/bearer/cookie, a login in a URL, and anything shaped like a key."""
+    return SECRET_RE.sub(r'\1***', KEY_RE.sub('***', URL_LOGIN_RE.sub(r'\1***@', cmd)))[:300]
 
 
 # ---------------------------------------------------------------- libproc

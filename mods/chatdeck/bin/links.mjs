@@ -7,6 +7,7 @@
 //   team send lead --team <other> "<msg>" [--expect] [--re R<n>]   held as an FYI for the other lead's next turn (no wake)
 //   team peek <other> [board|decisions|specs|requests]             read only those parts of the other team's folder
 // Without one, both are refused, and the gate (crossTeamRead below) refuses any session's direct read of another team's folder.
+import { expand } from './gaterules.mjs'
 import { changeFile } from './safefile.mjs'
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join, resolve, isAbsolute, sep } from 'node:path'
@@ -78,7 +79,7 @@ export function crossTeamRead(tool, ti, ctx) {
   const roots = [...new Set([ctx.home, join(homedir(), '.config', 'herdr-app')].filter(Boolean).map((h) => resolve(h, 'chatdeck-data', 'teams')))]
   const byPath = (p) => {
     if (!p) return null
-    const s = String(p).replace(/^~(?=$|[\\/])/, homedir())
+    const s = expand(p, homedir(), null)
     const abs = isAbsolute(s) ? resolve(s) : ctx.cwd ? resolve(ctx.cwd, s) : null
     if (!abs) return null
     for (const root of roots) {
@@ -99,7 +100,7 @@ export function crossTeamRead(tool, ti, ctx) {
     if (!pre) return true
     let p = pre.replace(/^["']+/, '').replace(/[\\/]+$/, '')
     if (/^\$\{?HERDR_APP_HOME\}?$/.test(p)) return true
-    p = p.replace(/^(~|\$\{?HOME\}?)(?=$|[\\/])/, homedir())
+    p = expand(p, homedir(), null)
     if (/[$`]/.test(p)) return false
     const abs = isAbsolute(p) ? resolve(p) : ctx.cwd ? resolve(ctx.cwd, p) : null
     return !abs || homes.includes(abs)

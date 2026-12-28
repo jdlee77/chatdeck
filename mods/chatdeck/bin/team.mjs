@@ -94,7 +94,7 @@ import { spawnSync } from 'node:child_process'
 import { parseLines, promptsRollup, promptsText } from './approvals.mjs'
 import { switchState, setSwitch, readAuto, stateFile } from './autoapproveio.mjs'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync, realpathSync, mkdtempSync, rmSync } from 'node:fs'
-import { join, resolve, dirname, isAbsolute } from 'node:path'
+import { join, resolve, dirname, isAbsolute, sep } from 'node:path'
 import { homedir, loadavg, cpus, tmpdir } from 'node:os'
 import { randomUUID, createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -131,7 +131,7 @@ import { installDev, installText, acquireLock } from './installdev.mjs'
 import { readRules, addRule, removeRule, rulesFor, ruleLine, parseAuthor, authorText, gitAuthorFor, applyAuthor, briefText, repoOf, livePatterns, UI_WORDS, BUILTIN, BRIEF_CAP } from './rules.mjs'
 import { roundFor, kinds as kickoffKinds, kindOf, itemsFor } from './kickoff.mjs'
 import { scopeOpen, SCOPE_LOCKED_TEXT } from './teamkit.mjs'
-import { stateOf as policyState, readPolicies, policyFile, addPolicy, revokePolicy, covers as policyCovers, logUse as policyUse, usesOf, listText as policyText, proposal as policyProposal, parseWhen, CONDITIONS } from './policy.mjs'
+import { stateOf as policyState, readPolicies, policyFile, addPolicy, revokePolicy, covers as policyCovers, logUse as policyUse, usesOf, listText as policyText, proposal as policyProposal, parseWhen, parseSince, CONDITIONS } from './policy.mjs'
 import { release as runRelease, releaseText, KINDS_NEEDED } from './release.mjs'
 import { reuseCounts, skipsText, SKIP_REASONS_SINCE } from './rework.mjs'
 import { CTX } from './compactrules.mjs'
@@ -160,7 +160,7 @@ const dryFlag = () => { const a = has('--dry'), b = has('--dry-run'); return a |
 const noStray = (what, flags) => { const s = argv.filter((x) => /^--[a-z][a-z-]*$/i.test(x)); if (s.length) fail(what + ' does not know ' + s.join(', ') + '. Flags: ' + (flags || 'none') + '. Quote a text that holds one') }
 /** --since, the same everywhere: 90m, 12h, 14d, 2w or a date → ISO time. Anything else is refused: compared as text, it would find nothing. */
 const sinceOf = (v) => {
-  const m = /^(\d+)\s*(m|min|h|d|w)$/i.exec(String(v).trim()), at = m ? new Date(Date.now() - Number(m[1]) * { m: 60e3, min: 60e3, h: 3600e3, d: 86400e3, w: 7 * 86400e3 }[m[2].toLowerCase()]).toISOString() : parseWhen(v)
+  const at = parseSince(v)
   if (!at) fail('--since is 90m, 12h, 14d, 2w or a date like 2026-12-21, not "' + v + '"'); return at
 }
 /** A time that is still to come, from a flag. */
@@ -917,9 +917,9 @@ function toolManifests() {
 // A command on the PATH that will actually run. Apple's /usr/bin/python3 is a stub that opens an install dialog when the Command Line
 // Tools are missing: don't touch it then.
 function resolveCmd(cmd) {
-  if (cmd.includes('/')) return existsSync(cmd) ? cmd : null
-  const w = spawnSync('which', [cmd], { encoding: 'utf8' })
-  const p = w.status === 0 ? w.stdout.trim() : ''
+  if (/[\\/]/.test(cmd)) return existsSync(cmd) ? cmd : null
+  const w = spawnSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8' })
+  const p = w.status === 0 ? w.stdout.trim().split(/\r?\n/)[0] : '' // where lists every match
   if (!p) return null
   if (p === '/usr/bin/python3' && spawnSync('xcode-select', ['-p']).status !== 0) return null
   if (/python3?$/.test(p) && spawnSync(p, ['-c', 'pass'], { timeout: 8000 }).status !== 0) return null
@@ -970,13 +970,14 @@ function teamTranscripts(id) {
 // Where the work begins: the git head of the folder the member works in, kept on the task so "done" can show what changed since (evidence.mjs).
 // A task the board took for the member has no such mark: its "taken" entry in the history serves, and without either no diff is claimed.
 function startMark() { try { const top = gitTop(process.cwd()); return top ? { base: headOf(top), takenAt: now() } : { takenAt: now() } } catch { return {} } }
+let evidenceLost = null // why there is none
 function evidenceFor(t, member) {
   try {
     const takenAt = t.takenAt || [...(t.history || [])].reverse().find((h) => /taken/.test(h.what || '') && h.by !== 'lead')?.t || null
     const checks = readChecks(checksFile(dirOf(teamId), member)).filter((c) => !takenAt || c.at >= takenAt).filter((c) => !c.task || c.task === t.id)
     const mine = checks.filter((c) => c.top).pop(), where = mine ? mine.top : t.work_in && t.work_in.owner === t.owner ? t.work_in.path : process.cwd() // the folder the checks ran in, else here
-    return buildEvidence(where, { notes: t.notes, base: t.base, takenAt, checks, home: HOME })
-  } catch (e) { return null }
+    return { ...buildEvidence(where, { notes: t.notes, base: t.base, takenAt, checks, home: HOME }), member }
+  } catch (e) { evidenceLost = 'could not be collected: ' + String(e.message || e).slice(0, 200); return null }
 }
 // --spec: a spec name in the team folder, or a path (never a temp folder); stored as the absolute path (A2).
 function specPathOrFail(spec) { const r = resolveSpec(teamId, spec); if (r.error) fail(r.error + '. Nothing was changed.'); return r.path }
@@ -1704,9 +1705,9 @@ async function main() {
     let worst = 0; const lines = []
     for (const n of names) {
       const file = find(n); if (!file) { lines.push('missing ' + n); worst = worst || 2; continue }
-      const r = runCheck(['node', file], top, { env: cleanTestEnv(process.env, realpathSync(mkdtempSync(join(tmpdir(), 'teamtest-')))) })
+      const tmpT = realpathSync(mkdtempSync(join(tmpdir(), 'teamtest-'))), r = runCheck(['node', file], top, { env: cleanTestEnv(process.env, tmpT) }); try { rmSync(tmpT, { recursive: true, force: true }) } catch {} // made for this run
       process.stdout.write(r.output)
-      const rel = file.startsWith(top + '/') ? file.slice(top.length + 1) : file
+      const rel = file.startsWith(top + sep) ? file.slice(top.length + 1) : file
       const rec = { at: now(), member: myName, task: mine[0] ? mine[0].id : null, cmd: 'team test ' + rel, exit: r.exit, tail: tailOf(r.output).split('\n').map(redact).join('\n'), cwd: top, top, head: headOf(top), tree: treeFingerprint(top), ms: r.ms, argv: ['node', rel], clean: true }
       let id = null, lost = 'no team'; if (teamId) { try { id = recordCheck(checksFile(dirOf(teamId), myName), rec) } catch (e) { lost = String(e.message || e) } }
       lines.push((r.exit === 0 ? 'ok   ' : 'FAIL ') + rel + ' (exit ' + r.exit + ', ' + Math.round(r.ms / 100) / 10 + ' s' + (id ? ', ' + id : teamId ? ', NOT recorded: ' + lost : '') + ')')
@@ -1723,7 +1724,7 @@ async function main() {
     if (sub === 'add') {
       if (!isLead() && !byPersonCall) fail('a standing authorization is added by the lead (after the person said yes to a team ask) or by the person; this is a convention like team decided, checked by the label of the calling terminal. Ask your lead: team report "..."')
       const path = flag('--path'), branch = flag('--branch'), dataFile = flag('--data-file'), expires = flag('--expires'), note = flag('--note'), cond = flag('--if'), anyTeam = has('--any-team')
-      const kind = argv.shift(); if (!kind) fail('team policy add <install|rm|trust> [--path <folder>] [--branch <pattern>] [--data-file config.json|release-denylist.txt] [--if tests-green,backup-made] [--expires 7d] [--note "..."] [--any-team]')
+      const kind = argv.shift(); if (!kind) fail('team policy add <install|rm|trust> [--path <folder>] [--branch <pattern>] [--data-file config.json] [--if tests-green,backup-made] [--expires 7d] [--note "..."] [--any-team]')
       let p; try { p = addPolicy(pf, { kind, team: anyTeam ? null : teamId, anyTeam, path, branch, dataFile, conditions: cond ? cond.split(',') : [], expires, by: myName, note, home: homedir(), appHome: HOME }) } catch (e) { fail(String(e.message)) }
       log(teamId, { kind: 'policy', from: myName, to: 'board', text: 'standing authorization ' + p.id + ' added: ' + policyText([p], []) })
       out({ added: p.id, policy: p, note: 'Used by the gate (install, rm under its path) and team install-dev (branch scope). Revoke any time: team policy revoke ' + p.id }); return
@@ -1836,7 +1837,9 @@ async function main() {
     const t = boardOf(teamId).tasks.find((x) => x.id === tid); if (!t) fail('no task ' + tid)
     if (!t.evidence && !t.done) fail(tid + ' carries no evidence: it was finished before evidence was collected, or by someone with no git folder. Read its result, or ask ' + (t.owner || 'its owner') + ' to run team check and report again.')
     const noRerun = has('--no-rerun'), asJson = has('--json')
-    const raw = readChecks(checksFile(dirOf(teamId), t.owner || ''))
+    // The checks are with the member that reported it, also when the task is somebody else's now.
+    const who = (t.evidence && t.evidence.member) || ([...(t.history || [])].reverse().find((h) => /^(done|for review|in review|result)/i.test(h.what || '') && existsSync(checksFile(dirOf(teamId), h.by))) || {}).by || t.owner || ''
+    const raw = readChecks(checksFile(dirOf(teamId), who))
     const gate = (line, cwd) => { const r = checkRules('Bash', { command: line }, { cwd, worktree: cwd, home: homedir(), env: process.env, allowed: new Set() }); return r ? r.message.split('.')[0] : null }
     // A7: the tests the member declared at done (--tests) count as checks, and so do its team check records. Unverified items and risks are flags to read.
     const declared = t.done && t.done.tests ? t.done.tests : null
@@ -2481,7 +2484,7 @@ async function main() {
       const nextT = helperShort || stillDoing ? null : nextTaskFor(teamId, myName) 
       // Requests this member is still waiting on: worth closing when the task they were for is done.
       const stillWaiting = requestsOf(teamId).filter((x) => x.status === 'open' && x.from === myName).map((x) => x.id + ' (to ' + x.to + ')')
-      out({ ...t, history: undefined, evidence: evidence ? { summary: evLines, flags: evidence.flags.filter((f) => f.level !== 'info').map((f) => f.text) } : undefined, reported: unsent ? 'Your result did NOT reach ' + unsent + ' (hc send failed). It is on the board; tell it yourself: team send ' + unsent + ' "' + t.id + ' is done, in Review".' : reported === 'queued' ? QUEUED_NOTE : reported === 'held' ? HELD_NOTE.replace('Held for the lead', 'Your result is held for the lead') : reported ? 'The lead has your result as a message; no separate team report needed.' : undefined, next: stillDoing ? 'You still have ' + stillDoing.id + ' "' + shortTitle(stillDoing.title, 60) + '" in Doing: start on it now, in this turn.' : nextT ? nextT.id + ' "' + shortTitle(nextT.title, 60) + '": take it with team task take ' + nextT.id + ' and start on it now, in this turn.' : undefined, ...(stillWaiting.length ? { stillWaiting: 'You still have open requests: ' + stillWaiting.join(', ') + '. If you no longer need an answer: team requests --close <id>.' } : {}), tip , ...(isShort ? { review: 'Your result is with ' + (reviewer || labelsOf(myTerm)['chatdeck.starter'] || 'the lead') + ' for review: it accepts it' + (helperShort ? ' (you end)' : '') + ' or sends it back with what to fix.' + (helperShort ? ' End your turn now.' : '') } : {}) })
+      out({ ...t, history: undefined, evidence: evidence ? { summary: evLines, flags: evidence.flags.filter((f) => f.level !== 'info').map((f) => f.text) } : evidenceLost || undefined, reported: unsent ? 'Your result did NOT reach ' + unsent + ' (hc send failed). It is on the board; tell it yourself: team send ' + unsent + ' "' + t.id + ' is done, in Review".' : reported === 'queued' ? QUEUED_NOTE : reported === 'held' ? HELD_NOTE.replace('Held for the lead', 'Your result is held for the lead') : reported ? 'The lead has your result as a message; no separate team report needed.' : undefined, next: stillDoing ? 'You still have ' + stillDoing.id + ' "' + shortTitle(stillDoing.title, 60) + '" in Doing: start on it now, in this turn.' : nextT ? nextT.id + ' "' + shortTitle(nextT.title, 60) + '": take it with team task take ' + nextT.id + ' and start on it now, in this turn.' : undefined, ...(stillWaiting.length ? { stillWaiting: 'You still have open requests: ' + stillWaiting.join(', ') + '. If you no longer need an answer: team requests --close <id>.' } : {}), tip , ...(isShort ? { review: 'Your result is with ' + (reviewer || labelsOf(myTerm)['chatdeck.starter'] || 'the lead') + ' for review: it accepts it' + (helperShort ? ' (you end)' : '') + ' or sends it back with what to fix.' + (helperShort ? ' End your turn now.' : '') } : {}) })
       return
     }
     if (sub === 'show') { // the board, then the archive (team board archive)

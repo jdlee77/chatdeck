@@ -90,6 +90,10 @@ await t('--fixes and --commit name something that exists', () => {
   const w = world(), r = makeRepo(w), a = w.addMember('worker', { cwd: r.wt }); w.addMember('lead', { role: 'lead' }); refused(w.team('task', 'add', 'x', '--fixes', 'T77'), /no such task/); w.tasks([{ id: 'T1', owner: 'worker', status: 'doing' }]); refused(w.as(a, 'task', 'done', 'T1', 'ok', '--commit', 'deadbeef'), /no such commit/); assert.equal(w.task('T1').status, 'doing')
   const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.wt, encoding: 'utf8' }).stdout.trim(); const d = w.as(a, 'task', 'done', 'T1', 'ok', '--commit', sha.slice(0, 9)); assert.equal(d.status, 0, d.stderr)
 })
+await t('verify finds the checks of the member that reported, also when the task has another owner now', () => {
+  const w = world(), r = makeRepo(w), a = w.addMember('worker', { cwd: r.wt }); w.addMember('eve'); w.addMember('lead', { role: 'lead' }); w.tasks([{ id: 'T1', owner: 'worker', status: 'doing', takenAt: iso(-H) }]); const at = (...c) => spawnSync('node', [join(BIN, 'team.mjs'), ...c, '--team', w.teamId], { encoding: 'utf8', cwd: r.wt, env: { ...w.env, HC_TERMINAL_ID: a } })
+  assert.equal(at('check', 'true').status, 0); const d = at('task', 'done', 'T1', 'ok'); assert.equal(d.status, 0, d.stderr); assert.equal(w.task('T1').evidence.member, 'worker'); json(w.team('task', 'assign', 'T1', 'eve')); const v = json(w.team('verify', 'T1', '--json')); assert.equal(v.pass, true, JSON.stringify(v)); assert.ok(v.checks.length)
+})
 await t('smoke, spec add and the child programs report their own failure', () => {
   const w = world(); refused(w.team('spec', 'add', 'x', '--from', w.home), /no such file for --from/); refused(w.team('spec', 'add', 'x', '--from'), /--from needs a value/); refused(w.team('heal', 'nonsense'), /./); refused(w.team('smoke', '--mod'), /--mod needs a value/)
 })

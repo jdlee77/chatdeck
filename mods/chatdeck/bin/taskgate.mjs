@@ -265,10 +265,11 @@ if (event === 'stop') {
       const top = g('rev-parse', '--show-toplevel'); if (top.code !== 0 || !existsSync(join(top.out, 'mods', 'chatdeck', 'mod.json'))) continue
       let dl; try { dl = loadDenylist(join(HOME, 'chatdeck-data')) } catch (e) { dl = { error: 'release-denylist.txt can\'t be read (' + String(e.message).slice(0, 120) + ')' } }
       // No list: nothing to check. A list with a fault: said once a day, since the check does not hold what it seems to.
-      if (dl.error && existsSync(join(HOME, 'chatdeck-data', 'release-denylist.txt'))) try {
+      const fault = dl.error || dl.bad
+      if (fault && existsSync(join(HOME, 'chatdeck-data', 'release-denylist.txt'))) try {
         if (changeTeamFile(team, 'gate-asks.json', {}, (a) => { if (Date.now() - Date.parse(a[':denylist'] || 0) < 24 * 3600000) return null; a[':denylist'] = new Date().toISOString(); return true })) {
-          addFyi(team, { to: 'lead', from: 'board', text: 'Commits in Chatdeck\'s public repository are not fully checked for client or person names: ' + dl.error + ' Tell the person, whose file it is.' })
-          appendLog(team, { kind: 'gate', from: name, to: 'team', text: 'the release denylist has a fault, so commits are not fully checked: ' + dl.error })
+          addFyi(team, { to: 'lead', from: 'board', text: 'Commits in Chatdeck\'s public repository are not fully checked for client or person names: ' + fault + '. Tell the person, whose file it is.' })
+          appendLog(team, { kind: 'gate', from: name, to: 'team', text: 'the release denylist has a fault, so commits are not fully checked: ' + fault })
         }
       } catch {}
       if (!dl.patterns || !dl.patterns.length) break

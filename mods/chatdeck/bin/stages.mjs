@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOME, boardOf, changeTask, readJson, writeJson, now } from './teamkit.mjs'
 import { baseOf } from './handoff.mjs'
+import { addedLines } from './release.mjs'
 
 const git = (cwd, args) => { const r = spawnSync('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); return { code: r.status ?? 1, out: (r.stdout || '').trim() } }
 export const STAGES = ['done', 'installed', 'released']
@@ -45,11 +46,7 @@ export function netStands(repo, task, ref) {
   const d = git(repo, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', from, last])
   if (d.code !== 0) return { stands: true, kept: 0, total: 0 }
   const added = new Map()   // file -> added lines
-  let file = null
-  for (const line of d.out.split('\n')) {
-    if (line.startsWith('+++ ')) { file = line === '+++ /dev/null' ? null : line.replace(/^\+\+\+ b\//, '').replace(/\t$/, ''); if (file && !added.has(file)) added.set(file, []); continue }
-    if (file && line.startsWith('+') && !line.startsWith('+++')) { const l = line.slice(1).trim(); if (l.length >= 8) added.get(file).push(l) }
-  }
+  for (const { path, text } of addedLines(d.out)) { const l = text.trim(); if (path && l.length >= 8) added.set(path, [...(added.get(path) || []), l]) }
   let kept = 0, total = 0, moved = null
   // A file renamed since then: its lines are under its new name.
   const nameNow = (f) => { if (!moved) { moved = new Map(); const n = git(repo, ['diff', '--name-status', '-z', '-M', '--diff-filter=R', last, ref]).out.split('\0'); for (let i = 0; i + 2 < n.length; i += 3) moved.set(n[i + 1], n[i + 2]) } return moved.get(f) }

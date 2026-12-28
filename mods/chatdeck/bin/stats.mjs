@@ -192,15 +192,26 @@ const teamDir = (team) => join(HOME, 'chatdeck-data', 'teams', team)
 export function conversationsOf(team) {
   let entries = []; try { entries = readLogSince(teamDir(team), '0000-01-01T00:00:00Z') } catch {}
   const info = readJson(join(teamDir(team), 'team.json'), {})
+  const ended = readJson(join(teamDir(team), 'ended.json'), {}), sessions = join(HOME, 'chatdeck-data', 'sessions')
   const seen = new Set(), out = []
-  const add = (member, address, lead) => {
+  // Herdr gives an address out again, and what is kept under it is then somebody else's conversation. So: the conversation the member ended with, where
+  // that is known; else what was written under its address while it still ran there. until: when it left it (null: still there).
+  const add = (member, address, lead, until = null) => {
     if (!address) return
-    const j = readJson(join(HOME, 'chatdeck-data', 'sessions', address + '.json'), {})
+    const e = ended[member], sid = e && e.address === address && e.session, own = sid ? readJson(join(sessions, 'session-' + sid + '.json'), null) : null
+    const j = own && own.transcript_path ? own : readJson(join(sessions, address + '.json'), {})
+    if (sid ? j.session_id && j.session_id !== sid : until && Date.parse(j.at) > until + 60000) return
     const p = j.transcript_path; if (!p || !existsSync(p) || seen.has(member + '|' + p)) return
     seen.add(member + '|' + p); out.push({ member, lead, path: p })
   }
   if (info.lead) add('lead', info.lead, true)
-  for (const e of entries) if ((e.kind === 'start' || e.kind === 'resume') && e.address && e.to) add(e.to, e.address, e.role === 'lead')
+  const next = new Map(), runs = [] // from the last entry back: when a member next stopped or started elsewhere, or its address went to another member
+  for (const e of [...entries].reverse()) {
+    const run = (e.kind === 'start' || e.kind === 'resume') && e.address && e.to, t = Date.parse(e.t)
+    if (run) runs.push([e.to, e.address, e.role === 'lead', Math.min(next.get('m ' + e.to) ?? Infinity, next.get('a ' + e.address) ?? Infinity)])
+    if ((run || e.kind === 'stop') && e.to && t) { next.set('m ' + e.to, t); if (run) next.set('a ' + e.address, t) }
+  }
+  for (const [to, address, lead, until] of runs.reverse()) add(to, address, lead, Number.isFinite(until) ? until : null)
   return { entries, convs: out, info }
 }
 

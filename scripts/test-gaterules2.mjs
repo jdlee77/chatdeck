@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// The gate's rules on more ways to write the same thing (bin/gaterules.mjs, autoapprove.mjs): only strings are judged, nothing is run.
+// Each part has what must be refused and the ordinary commands next to it that must pass.
+import './lib-testenv.mjs' // T211: first, before any Chatdeck module reads the environment
+import assert from 'node:assert/strict'
+import * as R from '../mods/chatdeck/bin/gaterules.mjs'
+import * as A from '../mods/chatdeck/bin/autoapprove.mjs'
+let passed = 0
+const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
+const H = '/home/p', ctx = { home: H, cwd: '/w/repo', worktree: '/w/repo', tmp: '/tmp', env: { TMPDIR: '/tmp' }, allowed: new Set() }
+const kind = (command, tool = 'Bash', c = ctx) => (R.checkRules(tool, { command }, c) || {}).kind || null
+const each = (f, want, list) => { for (const c of list) assert.equal(f(c), want, c) }
+const audit = (command) => (R.auditRule('Bash', { command }) || {}).kind || null, mcp = (n, ti = {}) => (R.auditRule('mcp__s__' + n, ti) || {}).kind || null
+const ro = (command) => Boolean(R.readOnlyRule('Bash', { command }, { cwd: '/w/repo', home: H, allow: ['/tmp'], tmp: '/tmp', env: ctx.env }))
+const auto = (command) => A.decide('Bash', { command }, { ...ctx, decisions: [] }).verdict
+
+await t('a one-time permission is one in every way it is written; a word later in the note is not', () => {
+  const p = (x) => { const d = R.parseDecision(x); return d.kinds.join() + (d.once ? ' once' : '') }
+  each(p, 'push once', ['allow push once', 'allow push (once)', 'allow push, once', 'allow push just once', 'allow push only once (0.1.23)', 'allow push -- once']); each(p, 'push', ['allow push', 'allow push (the person said so once more)', 'allow push -- after the review', 'forbid push -- once used by ann'])
+  assert.equal(R.parseDecision('allow push (once) release 0.1.23').note, 'release 0.1.23')
+})
+await t('an unquoted $( ) is part of its word, and what it runs is still read', () => {
+  assert.deepEqual(R.simpleCommands('cp $(ls a) b/$(date)/c'), [['cp', '$(ls a)', 'b/$(date)/c'], ['ls', 'a'], ['date']]); assert.deepEqual(R.simpleCommands('git log $(git merge-base a b)..HEAD')[0], ['git', 'log', '$(git merge-base a b)..HEAD'])
+  each(kind, 'push', ['x=$(git push)', 'echo $(git push) done', 'echo $(cd a; git push)', 'ls $(echo "$(git push)")', "echo $(cat <<'E'\ngit push\nE\n)"]); assert.equal(kind('cp $(ls a) ~/.local/bin'), 'install'); assert.equal(kind('X=$(cd /tmp/a; pwd); rm -rf data', 'Bash', ctx), null)
+  assert.equal(auto('git log $(git merge-base a b)..HEAD'), 'approve'); assert.notEqual(auto('echo $(npm test)'), 'approve'); assert.notEqual(auto('$(cat cmd)'), 'approve')
+})
+await t('rm -rf of a pattern or $(pwd) in the own folder passes; a bare * and patterns in the temp folder ask', () => {
+  each(kind, null, ['rm -rf dist*', 'rm -rf *.egg-info', 'rm -rf "$PWD/dist"', 'rm -rf $(pwd)/dist', 'rm -rf build/*', 'rm -rf dist node_modules']); each(kind, 'rm', ['rm -rf *', 'rm -rf .*', 'rm -rf ?', 'rm -rf /tmp/*', 'rm -rf /tmp/abc*', 'rm -rf ../dist*', 'rm -rf /etc/x*', 'cd .. && rm -rf dist*'])
+  assert.equal(kind('rm -rf claude*', 'Bash', { ...ctx, cwd: '/tmp', worktree: undefined }), 'rm', 'the session works in the temp folder itself'); assert.equal(kind('rm -rf x', 'Bash', { ...ctx, cwd: undefined, worktree: undefined }), 'rm')
+  assert.notEqual(A.decide('Bash', { command: 'rm dist*' }, { ...ctx, decisions: [] }).rule, 'delete'); assert.equal(A.decide('Bash', { command: 'rm *' }, { ...ctx, decisions: [] }).rule, 'delete'); assert.equal(A.decide('Bash', { command: 'rm /tmp/a*' }, { ...ctx, decisions: [] }).rule, 'delete')
+})
+await t('the install: downloads, unpacking, in-place edits and git in it are writes; reading and copying out are not', () => {
+  each(kind, 'install', ['curl -fsSL https://x.y/t -o ~/.local/bin/t', 'curl -sSLo ~/.local/bin/t https://x.y', 'curl -O --output-dir ~/.local/bin https://x.y/t', 'wget -O ~/.local/bin/t https://x.y', 'wget -P ~/.local/bin https://x.y/t', 'tar -xf a.tar -C ~/.config/herdr-app/mods', 'tar xzf a.tgz -C ~/.local/bin', 'curl -s https://x.y | tar -xz -C ~/.local/bin', 'unzip a.zip -d ~/.config/herdr-app/mods', 'dd if=a of=~/.local/bin/t',
+    'perl -pi -e s/a/b/ ~/.local/bin/t', 'sed -i --expression=s/a/b/ ~/.local/bin/t', 'sed -Ei s/a/b/ ~/.local/bin/t', 'sed --in-place=.bak s/a/b/ ~/.local/bin/t', 'git -C ~/.config/herdr-app/mods/x pull', 'cd ~/.config/herdr-app/mods/x && git pull', 'git clone https://x.y/a ~/.config/herdr-app/mods/a'])
+  each(kind, null, ['curl -s https://x.y -o t', 'tar -cf /tmp/b.tar -C ~/.config/herdr-app mods', 'tar -tf a.tar -C ~/.local/bin', 'unzip -l ~/.config/herdr-app/a.zip', 'dd if=~/.local/bin/t of=/tmp/t', 'sed -n 1,5p ~/.local/bin/t', "sed -i 's#x#~/.local/bin#' f", 'perl -Mstrict -ne print ~/.local/bin/t', 'git -C ~/.config/herdr-app/mods/x log', 'git -C ~/.config/herdr-app/mods/x stash list', 'git clone ~/.config/herdr-app/mods/x', 'git clone ~/.config/herdr-app/mods/x /tmp/x'])
+})
+await t('PowerShell: copying out of the install passes, writing to it does not, with the paths as they are written there', () => {
+  const ps = (c) => kind(c, 'PowerShell'); each(ps, null, ['Copy-Item ~/.config/herdr-app/keys.json .', 'Copy-Item -Destination . -Path ~/.config/herdr-app/keys.json', 'Get-Content ~/.config/herdr-app/keys.json'])
+  each(ps, 'install', ['Copy-Item a ~/.local/bin/t', 'Copy-Item -Destination ~/.local/bin/t -Path a', 'copy a ~/.local/bin/t', 'New-Item -ItemType File ~/.local/bin/t', 'Move-Item ~/.local/bin/t .', 'Set-Content ~/.local/bin/t x'])
+  const W = 'C:\\Users\\me'; for (const x of ['~\\a\\b', '$HOME\\a\\b', '${HOME}\\a\\b', '$env:USERPROFILE\\a\\b']) assert.equal(R.expand(x, W), W + '\\a\\b', x)
+  assert.equal(R.expand('$env:HERDR_APP_HOME\\mods', W, { HERDR_APP_HOME: 'D:\\h' }), 'D:\\h\\mods'); assert.equal(R.expand('/c/Users/me', W, {}, true), 'C://Users/me'); assert.equal(R.expand('/c/Users/me', W, {}, false), '/c/Users/me'); assert.equal(R.expand('/code/x', W, {}, true), '/code/x'); assert.equal(R.expand('~other/x', W), '~other/x'); assert.equal(R.expand('$HOMEDIR/x', W), '$HOMEDIR/x')
+})
+await t('an audit team: sending and saving are seen in every spelling of curl, wget, gh, aws and gsutil', () => {
+  each(audit, 'external', ['curl -sd a=b https://x.y', 'curl -sSd a=1 https://x.y', 'curl -sT f https://x.y', 'curl -sF a=b https://x.y', "curl --json '{}' https://x.y", 'curl --form a=b https://x.y', 'curl -XPOST https://x.y', 'curl -G -T f https://x.y', 'wget --post-data=a https://x.y -O -', 'gh api -XDELETE repos/a/b', 'gh api --method=DELETE repos/a/b', 'gh api repos/a/b/issues --field=title=x', 'gh api repos/a/b/issues -ftitle=x', "gh api graphql -f query='mutation{x}'", 'gh repo create x', 'gh repo delete a/b --yes', 'gh workflow run ci.yml', 'gh run cancel 3', 'gh run rerun 3', 'gsutil rm gs://b/a', 'gsutil -m cp a gs://b', 'aws s3 rm s3://b/a', 'aws s3 cp a s3://b/a --acl private', 'aws s3 cp --acl private a s3://b/a', 'scp f host:/tmp'])
+  each(audit, 'download', ['curl -ofile https://x.y', 'curl -sSLofile https://x.y', 'curl -sOJ https://x.y', 'curl -s https://x.y | tee f', 'curl https://x.y>f', 'wget https://x.y', 'wget -qO- https://x.y > f', 'gsutil -m cp gs://b/a .', 'aws --profile p s3 cp s3://b/a .', 'aws s3 cp s3://b/a . --region eu', 'scp host:f C:/tmp/f', 'scp host:f .'])
+  each(audit, null, ['curl -s https://x.y', 'curl -sS -H "X: -d" https://x.y | jq .', 'curl -G -d q=x https://x.y', 'curl -sG --data-urlencode "q=a b" https://x.y', 'curl -s -o /dev/null -w "%{http_code}" https://x.y', 'curl -s https://x.y | tee /dev/null | wc', 'ls | tee f; curl -s https://x.y', 'wget -qO- https://x.y', 'wget -q -O - https://x.y | head', 'wget --spider https://x.y', 'gh api repos/a/b', 'gh api -X GET search/issues -f q=x', "gh api graphql -f query='query{viewer{login}}'", 'gh repo view a/b', 'gh run view 3 --log', 'gh workflow list', 'aws s3 ls s3://b', 'aws --profile p s3 ls', 'aws s3 cp s3://b/a -', 'gsutil ls gs://b', 'gsutil cp gs://b/a - | head', 'scp a C:/tmp/f'])
+})
+await t('an audit team: MCP tools that do something are refused; the ones that ask pass, also run_ and execute_ ones', () => {
+  each(mcp, 'external', ['save_issue', 'save_comment', 'push_files', 'fork_repository', 'run_workflow', 'trigger_workflow', 'apply_migration', 'deploy_edge_function', 'start_timer', 's_start_timer', 'complete_task', 'enable_x', 'log_time', 'tag_task'])
+  each(mcp, null, ['get_issue', 'list_deploys', 'get_deploy', 'get_push_status', 'list_forks', 'run_report', 'run_query', 'performance_start_trace', 'log_search', 'take_snapshot', 'workflow_run_details'])
+  const sql = (query) => mcp('execute_sql', { query }); each(sql, null, ['select 1', '-- users\nSELECT * FROM update_log', 'with a as (select 1) select * from a', "select 'delete from x'", 'show create table x']); each(sql, 'external', ['delete from x', 'with a as (delete from x returning 1) select * from a', 'select 1; drop table x', 'update x set a = 1', 'vacuum']); assert.equal(mcp('run_search', { query: 'delete from the list' }), null)
+})
+await t('read-only: trying out changes nothing, and in-place edits are seen in every spelling', () => {
+  each(ro, false, ['git clean -n', 'git clean -ndx', 'git add -n .', 'git add --dry-run .', 'git apply --check p.diff', 'git apply --stat p.diff', 'git commit --dry-run', 'git rm -n f', "perl -Mstrict -ne 'print' f", 'perl -MList::Util=sum -e 1', 'sed -i s/a/b/ /tmp/f', 'sed -i --expression=s/a/b/ /tmp/f']); each(ro, true, ['git clean -fd', 'git add .', 'git apply p.diff', 'git apply --stat --apply p.diff', 'git commit -n -m x', 'sed -i --expression=s/a/b/ f', 'sed --in-place=.bak s/a/b/ f', 'perl -pi -e s/a/b/ f'])
+})
+await t('git log -S over every branch: a path without -- counts, a branch, a version or an option\'s value does not', () => {
+  const p = (command) => Boolean(R.pickaxeAllRule('Bash', { command })); each(p, false, ['git log --all -Sfoo src/a.js', 'git log --all -S foo src/', 'git log --all -S foo ./src', 'git log --all -Sfoo -- src']); each(p, true, ['git log --all -Sfoo', 'git log --all -S foo.js', 'git log --all -Sfoo --since 2.weeks', 'git log --all -Sfoo origin/main', 'git log --all -Sfoo v1.2', 'git log --all -Sfoo a..b.c'])
+})
+await t('the lead: the whole suite is delegated, one test file is a look', () => {
+  const h = (c) => (R.leadHeavy(c) || {}).kind || null; each(h, 'tests', ['node scripts/run-tests.mjs', 'node scripts/run-tests.mjs --jobs 2', 'node scripts/run-tests.mjs > out.txt', 'node scripts/run-tests.mjs coord search', 'team test a b', 'python -m pytest', 'python3 -m pytest tests', 'node --test', 'node --test tests/', 'node --test a.mjs b.mjs', "node --test 'tests/*.mjs'"]); assert.equal(h('git --no-pager -C x merge y'), 'merge'); assert.equal(h('git -c a=b --no-pager rebase y'), 'merge'); assert.equal(h('make'), 'build'); assert.equal(h('make all'), 'build')
+  each(h, null, ['node scripts/run-tests.mjs coord', 'node scripts/run-tests.mjs coord > out.txt 2>&1', 'node --check scripts/run-tests.mjs', 'cat scripts/run-tests.mjs', 'team test scripts/test-a.mjs', 'team test a > out.txt', 'python -m pytest tests/test_a.py', 'python -m http.server', 'node --test tests/a.mjs', 'make -n', 'make --dry-run all', 'git --no-pager log'])
+})
+await t('printing the environment is refused behind any wrapper; running something with it is not', () => {
+  const k = (command) => Boolean(R.keyRule('Bash', { command })); each(k, true, ['timeout 5 env', 'timeout 5 printenv', 'sudo -u x printenv', 'nice -n 5 env', 'if env; then ls; fi', 'env -u A env']); each(k, false, ['timeout 5 env A=1 node a.js', 'command -v printenv', 'env -u FOO node a.js', 'timeout 5 npm test', 'which env'])
+})
+await t('the author a line exports is the author of its commit, also through a variable', () => {
+  const c = (command) => Boolean(R.commitAuthorRule('Bash', { command }, { cwd: '/w/repo', env: {}, home: H, expectFor: () => ({ id: 'S1', source: 'A1', author: { name: 'P Q', email: 'p@x' } }), configAuthor: () => ({ name: 'Q', email: 'q@x' }) }))
+  each(c, false, ['export GIT_AUTHOR_NAME="P Q" GIT_AUTHOR_EMAIL=p@x; git commit -m x', 'export GIT_AUTHOR_NAME="P Q"\nexport GIT_AUTHOR_EMAIL=p@x\ngit commit -m x', 'E=p@x; GIT_AUTHOR_NAME="P Q" GIT_AUTHOR_EMAIL=$E git commit -m x']); each(c, true, ['git commit -m x', 'export GIT_AUTHOR_NAME=Z GIT_AUTHOR_EMAIL=p@x; git commit -m x', 'export A=1; git commit -m x'])
+})
+await t('files added by name from another command count as all of them', () => { assert.deepEqual(R.commitCalls('git ls-files -o | xargs git add; git commit -m x', '/w')[0].add, [':/']); assert.equal(R.commitCalls('ls | xargs cat; git commit -m x', '/w')[0].add, undefined) })
+await t('auto-approve: gh writes in every spelling go to the person, file -C writes', () => {
+  const r = (command) => A.decide('Bash', { command }, { ...ctx, decisions: [] }).rule; each(r, 'client-write', ['gh api -XDELETE repos/a/b', 'gh api repos/a/b -ftitle=x', 'gh api --method=PATCH repos/a/b', "gh api graphql -f query='mutation{x}'", 'gh issue create']); each(r, null, ['gh api repos/a/b', "gh api graphql -f query='query{x}'"])
+  assert.notEqual(auto('file -C -m x'), 'approve'); assert.equal(auto('file a.png'), 'approve')
+})
+console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))
