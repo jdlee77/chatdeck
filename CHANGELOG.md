@@ -126,6 +126,17 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: **a settings file with a typo is no longer saved over as if it were empty.** Changing developer mode, standing rules, standing authorizations, team links, billing projects, self-heal, memory guard or stats markers is refused, with the file to repair.
 - Fixed: two programs changing one of those files at once no longer lose a change, a file that is a link stays a link, and auto-approval verdicts are no longer lost while their log is trimmed.
 - Fixed: one damaged line no longer empties the list of uses of a standing authorization. `team aw project set` without a name no longer clears the project.
+- Fixed: **reloading a member, or changing its tools, no longer ends one that can't come back.** It works by terminal address too, reports a restart that failed, and says so with its exit code. `team resume --old-lead` keeps the current lead when the earlier one can't be resumed.
+- Fixed: two commands resuming the same team at once no longer start a member twice.
+- Fixed: a resumed or reloaded helper still reports to the member who started it, and tools denied to it stay denied.
+- Fixed: **when Herdr gives no answer, members are no longer taken for ended** by `team delete`, `team resume` and `team worktrees --remove`. A member that can't be stopped is reported, and its team is kept.
+- Fixed: `team delete beta --team alpha` is refused; it deleted alpha. A deleted team's links, permissions, rules, auto-approval switch and billing project go with it, so a new team with the same id doesn't get them.
+- Fixed: when Herdr gives a terminal address out again, the conversation there now no longer shows up in `team context` or `team cost`, or gets resumed, as the earlier member's.
+- Fixed: stopping a member tells whoever waits for its answer, and says when its uncommitted work couldn't be saved. Accepting a helper's result puts its other tasks back on the board.
+- Fixed: `team start bob fix the bug` started bob on "fix". Unquoted tasks, unknown kinds of helper, reserved names and missing folders are refused.
+- Fixed: members of a team with a long id no longer get the same terminal name.
+- Fixed: **a mistyped flag, or one without its value, is refused** by the commands that start, stop, resume, keep or delete, instead of being dropped or read as text.
+- Changed: `team resume` and `team reload` exit 1 when a member you named didn't come back.
 
 ## 0.1.24 (2026-12-19)
 
