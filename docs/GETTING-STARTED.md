@@ -426,7 +426,8 @@ This is off at first. On the computer, open **Phone page** and choose **Full con
 
 This needs **Full control** as well.
 
-- **Start a team:** open **Teams**, then **New team**. Choose the project, give it a name and say what it should do. The project has to be open in Chatdeck.
+- **Start a team:** open **Teams**, then **New team**. Choose the project, give the team a name and say what it should do.
+- **A new project:** choose **A new project…** in that form, or tap **New project** under **Now**. Chatdeck makes an empty folder with Git in it, beside your other projects, and opens it. Claude Code may ask whether you trust the new folder: open the team's lead on the phone and answer there. A project you already have but that isn't open in Chatdeck is still opened on the computer.
 - **Change a team:** open it and pull up **Team controls**. Under **Tasks** you see what is open and can add one. Under **Change the team** you add a member, bring back members who ended, pause, stop one member, stop the team or delete it. To go on after a pause, write to the lead.
 - **A team that isn't at work** is under **Teams** too. Open it to resume it, start a lead or delete it.
 - **Start a shift:** open **Night Shift**, on the main page or at the bottom of a team's **Team controls**, then **New Night Shift**. It asks what the window on the computer asks. The less common choices are under **More choices**. A shift that waits for your limit can be started now or cancelled.

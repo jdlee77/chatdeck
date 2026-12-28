@@ -8,15 +8,16 @@ import { MODELS, LEVELS, effortName } from '/models.mjs'
 import { RULES } from '/phonerules.mjs'
 
 const STATUS = { todo: 'to do', doing: 'being worked on', review: 'in review', blocked: 'stuck', done: 'done' }
-const TITLES = { team: 'New team', shift: 'New Night Shift', member: 'New member', task: 'New task' }, GO = { team: 'Start the team', shift: 'Start the shift', member: 'Start the member', task: 'Add the task' }
+const TITLES = { project: 'New project', team: 'New team', shift: 'New Night Shift', member: 'New member', task: 'New task' }, GO = { project: 'Make the project', team: 'Start the team', shift: 'Start the shift', member: 'Start the member', task: 'Add the task' }
 const row = (...kids) => el('div.does', null, ...kids), quiet = (...x) => el('p.quiet', null, ...x)
 /** data(): what /data gave. post(x) and get(path) ask the computer; null: the page is shut. at(): { team, night, form } that is open. changed(): show it again. look(): get /data again. goTo(…names). fold(id, title, line, inside): a section that opens. */
 export function managing({ data, post, get, at, changed, look, goTo, fold }) {
   let work = null, forms = new Map(), about = new Map(), ticks = null, some = null, turn = 0 // work: { id, … } of the team that is open. forms: by what they make. about: what is known of a project, by its place. ticks: who comes back. some: the tasks of a night to keep
   const again = () => { turn++; changed() }
+  const FRESH = 'new' // in place of a project: one that has to be made
   const acts = acting({ changed: again, async send({ values, ...given }) {
     const f = values && forms.get(given.form), none = f?.missing(); if (none) return { ok: false, why: 'told', say: 'Fill in "' + none + '" first.' }
-    return post({ ...values, ...given, ...(values?.when === 'after' && { after: true }) })
+    return post({ ...values, ...given, ...(values && (values.place === FRESH || given.form === 'project' ? { place: values.beside || data().now.homes[0]?.id || null } : { project: null })), ...(values?.when === 'after' && { after: true }) })
   }, done(x) { if (x.form) { forms.delete(x.form); goTo(...(x.team ? ['team', x.team] : [])) } if (x.do.startsWith('night')) some = null; ticks = null; look(); refresh() } })
   const go = (key, label, given, cls = '.wide') => acts.button(key, label, given, cls)
   /** How something that takes long is getting on. */
@@ -68,8 +69,11 @@ export function managing({ data, post, get, at, changed, look, goTo, fold }) {
   }
 
   // ---- the forms ----
+  /** What a new project needs: a name, and where, when there is a choice. */
+  const project = (key) => [{ key: 'project', name: key, kind: 'line', most: RULES.line, need: true, note: 'An empty folder with Git in it, ' + (data().now.homes.length ? 'beside your other projects.' : 'in Projects in your home folder.') }, ...(data().now.homes.length > 1 ? [{ key: 'beside', name: 'Where', kind: 'one', more: true, of: data().now.homes.map((h, i) => ({ id: i ? h.id : '', name: 'Beside ' + h.name })) }] : [])]
   const places = () => data().now.spaces.filter((s) => s.id).map((s) => ({ id: s.id, name: s.name })), FIELDS = {
-    team: () => [{ key: 'place', name: 'Project', kind: 'one', of: places(), need: true }, { key: 'name', name: 'Name', kind: 'line', most: RULES.line, need: true }, { key: 'goal', name: 'What should it do?', kind: 'long', most: RULES.message, need: true, note: 'The lead plans the work and starts the members it needs.' }],
+    project: () => project('Name'),
+    team: (v) => [{ key: 'place', name: 'Project', kind: 'one', of: [...places(), { id: FRESH, name: 'A new project…' }], need: true }, ...(v.place === FRESH ? project('Name of the new project') : []), { key: 'name', name: 'Name of the team', kind: 'line', most: RULES.line, need: true }, { key: 'goal', name: 'What should it do?', kind: 'long', most: RULES.message, need: true, note: 'The lead plans the work and starts the members it needs.' }],
     member: () => [{ key: 'name', name: 'Name', kind: 'line', most: RULES.line, need: true, hint: 'one word, like tester' }, { key: 'task', name: 'What is it responsible for?', kind: 'long', most: RULES.message, need: true }, { key: 'role', name: 'Role', kind: 'line', most: RULES.line, hint: 'implementer', more: true },
       { key: 'model', name: 'Model', kind: 'one', more: true, of: [{ id: '', name: 'Automatic' }, ...MODELS.map(([id, name]) => ({ id, name }))], note: 'You don\'t have to choose one: Jev does, or its role.' }, { key: 'effort', name: 'Effort', kind: 'one', more: true, of: [{ id: '', name: 'Automatic' }, ...LEVELS.map((id) => ({ id, name: effortName(id) }))] }],
     task: (v, id) => [{ key: 'title', name: 'Task', kind: 'line', most: RULES.title, need: true }, { key: 'who', name: 'For', kind: 'one', of: [{ id: '', name: 'Whoever is free' }, ...(data().now.teams.find((t) => t.id === id)?.members.map((m) => ({ id: m.name, name: m.name })) ?? [])] }],
@@ -81,7 +85,7 @@ export function managing({ data, post, get, at, changed, look, goTo, fold }) {
       return [...out, { key: 'profile', name: 'Profile', kind: 'one', of: p.profiles, note: prof?.line }, { key: 'notes', name: 'Notes for this shift', kind: 'long', most: RULES.message, more: true, hint: 'Focus on…, don\'t touch…' },
         { key: 'commands', name: 'Commands it may run to check its work', kind: 'any', more: true, of: p.commands.map((c) => ({ id: c.line, name: c.line, note: c.fresh ? 'new suggestion' : null })), note: v.commands?.length ? null : 'Without tests, it only writes documentation, research and tests.' }, { key: 'more', name: 'Another command', kind: 'line', most: 200, more: true }, { key: 'off', name: 'Leave alone', kind: 'line', most: 1000, more: true, hint: 'Folders or files, separated by commas' }]
     } }
-  async function project(f) {
+  async function lookAt(f) {
     const place = f.v.place; if (!place || about.get(place)?.ok) return fill(f, about.get(place)); about.set(place, null); again()
     let r; try { r = await get('/form/' + encodeURIComponent(place)); if (!r) return } catch { r = { ok: false } } about.set(place, r); if (f.v.place === place) fill(f, r); again()
   }
@@ -89,10 +93,10 @@ export function managing({ data, post, get, at, changed, look, goTo, fold }) {
   /** The form that is open: { what, team }. */
   function form({ what, team: id }) {
     if (id && !data().now.teams.some((t) => t.id === id)) return [quiet('This team isn\'t at work any more.')]
-    if (!forms.has(what)) forms.set(what, former((v) => FIELDS[what](v, id), (key) => { if (what === 'shift' && key === 'place') project(f); if (key === 'when') { const p = about.get(f.v.place); f.v.profile = f.v.when === 'after' ? p.after : p.profile } again() }))
+    if (!forms.has(what)) forms.set(what, former((v) => FIELDS[what](v, id), (key) => { if (what === 'shift' && key === 'place') lookAt(f); if (key === 'when') { const p = about.get(f.v.place); f.v.profile = f.v.when === 'after' ? p.after : p.profile } again() }))
     const f = forms.get(what), p = what === 'shift' && about.get(f.v.place), wait = what === 'shift' && !p?.ok, warn = (x) => x && el('p.warn', { role: 'alert' }, x)
-    if (what !== 'task' && what !== 'member' && !places().length) return [quiet('Open a project on the computer first: click + beside Spaces and choose its folder.')]
-    return [...jobs(what === 'team' ? 'new-team' : what === 'shift' ? 'shift' : 'team-' + id), what === 'shift' && quiet('A team works on one project while you\'re away, on a separate copy. Your project doesn\'t change until you say so.'), ...f.draw(), f.v.place && what === 'shift' && p === null && quiet('Looking at the project…'),
+    if (what === 'shift' && !places().length) return [quiet('A Night Shift needs a project that is open in Chatdeck.')]
+    return [...jobs(what === 'team' || what === 'project' ? 'new-' + what : what === 'shift' ? 'shift' : 'team-' + id), what === 'shift' && quiet('A team works on one project while you\'re away, on a separate copy. Your project doesn\'t change until you say so.'), ...f.draw(), f.v.place && what === 'shift' && p === null && quiet('Looking at the project…'),
       ...(p ? [warn(p.bad ?? (p.ok ? null : p.say ?? 'Couldn\'t look at this project. Try again.')), p.dirty && warn('Your project has changes that aren\'t committed. The night won\'t include them.'), warn(p.sleep), p.rules && quiet(p.rules)] : []), !wait && !p?.bad && go('f-go', GO[what], { do: what === 'shift' ? 'shift-start' : what + '-new', form: what, values: f.v, ...(id && { team: id }) }, '.wide.main'), ...acts.about('f-go')]
   }
   /** Asks what a team that is open has to do. */
@@ -101,7 +105,9 @@ export function managing({ data, post, get, at, changed, look, goTo, fold }) {
     let r; try { r = await get('/work/' + encodeURIComponent(id)) } catch { return } if (!r || at().team !== id) return
     const next = { id, ...r }; if (JSON.stringify(next) !== JSON.stringify(work)) { work = next; changed() }
   }
-  return { team, teams, shift, night, form, refresh, jobs, title: (what) => TITLES[what],
+  /** Under the open projects of the main page. */
+  const projects = () => el('div.part', null, el('button.go.wide', { type: 'button', id: 'new-project', onclick: () => goTo('new', 'project') }, 'New project'))
+  return { team, teams, projects, shift, night, form, refresh, jobs, title: (what) => TITLES[what],
     /** Changes when a form or a choice has to be drawn again. */
     stand: () => turn + JSON.stringify(data()?.jobs ?? []),
     /** Another page was opened. */

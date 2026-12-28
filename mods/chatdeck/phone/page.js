@@ -66,7 +66,7 @@ function route() {
   const [kind, id, ...who] = location.hash.slice(1).split('/').map((x) => { try { return decodeURIComponent(x) } catch { return '' } }), want = { team: 0, talk: 1, between: 2, answer: 1 }[kind]
   if (kind === 'shift') return { kind, who }
   if (/^briefing-[\w-]+$/.test(kind)) return { kind: 'briefing', id: kind.slice(9), who }
-  if (kind === 'new' && ((who.length === 0 && ['team', 'shift'].includes(id)) || (who.length === 1 && who[0] && ['member', 'task'].includes(id)))) return { kind, id, who }
+  if (kind === 'new' && ((who.length === 0 && ['project', 'team', 'shift'].includes(id)) || (who.length === 1 && who[0] && ['member', 'task'].includes(id)))) return { kind, id, who }
   return want != null && id && who.length === want && who.every(Boolean) ? { kind, id, who } : { kind: '', who: [] }
 }
 const atMap = () => !locked && data && !open() // the universe with the drawer; the PIN and a briefing are pages without it
@@ -128,7 +128,7 @@ function main() {
   return [...(full() ? manage.jobs() : []),
     (d.now.at || need.length > 0) && section('Needs you', need.length ? el('div.card', null, need.map(needRow)) : el('p.quiet', null, 'Nothing needs you right now.')),
     el('div.folds', null,
-      fold('now', 'Now', at.now, () => (!d.now.at ? el('p.quiet', null, 'Not known yet.') : d.now.spaces.length ? el('div.card', null, d.now.spaces.flatMap((x) => [group(x), ...d.chats.filter((c) => c.space === x.name).map(chatRow)])) : el('p.quiet', null, 'Nothing is open.'))),
+      fold('now', 'Now', at.now, () => (!d.now.at ? el('p.quiet', null, 'Not known yet.') : d.now.spaces.length || full() ? el('div.card', null, d.now.spaces.flatMap((x) => [group(x), ...d.chats.filter((c) => c.space === x.name).map(chatRow)]), !d.now.spaces.length && el('div.part.quiet', null, 'Nothing is open.'), full() && manage.projects()) : el('p.quiet', null, 'Nothing is open.'))),
       (d.now.teams.length > 0 || full()) && fold('teams', 'Teams', at.teams, () => el('div.card', null, d.now.teams.map((x) => group(x, teamLink(x))), full() && manage.teams())),
       shiftFold(), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)),
       fold('may', 'What this page may do', LEVEL_NAMES[d.may], may))]

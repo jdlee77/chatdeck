@@ -16,11 +16,16 @@ export function phoneManage(source, env = process.env, jobs = phoneJobs(), run =
   const team = (f) => (x) => { const tm = source.team(x.team); return tm ? { key: 'team-' + tm.id, to: tm.name, ...f(tm, x) } : no('gone') }
   const night = (f) => (x) => { const n = source.night(x.night); return n ? { key: 'night-' + n.id, to: 'The night of ' + n.name + ' on ' + n.project, ...f(n, x) } : no('gone') }
   const plan = (word, said) => () => { const p = source.waits(); return p ? { key: 'shift', to: 'Night Shift', go: { id: p.id }, said } : no('changed') }
+  const at = (place) => source.places().find((p) => p.id === place), beside = (place) => at(place) ?? (!place && !source.places().length ? { id: null } : null)
   /** What each asks of Chatdeck (go), how the list on the computer tells it (to, said), what has to be said first (warn), and how long it may take (most). */
   const PLAN = {
-    'team-new'({ place, name, goal }) {
-      const p = source.places().find((y) => y.id === place), as = oneLine(name), what = typedText(goal, RULES.message); if (!p || !as || !what) return unfit
-      return { key: 'new-team', to: 'New team ' + as, go: { place, name: as, goal: what }, said: 'Start in ' + p.name + ': ' + what, most: 3 * MIN }
+    // place: the project to work in; with project, the name of a new one, that one goes beside it, or into the home folder when nothing is open
+    'project-new'({ place, project }) {
+      const as = oneLine(project), p = beside(place); return as && p ? { key: 'new-project', to: 'New project ' + as, go: { place: p.id, project: as }, said: p.id ? 'Make it beside ' + p.name : 'Make it in the home folder', most: 2 * MIN } : unfit
+    },
+    'team-new'({ place, project, name, goal }) {
+      const fresh = project ? oneLine(project) : null, p = fresh ? beside(place) : at(place), as = oneLine(name), what = typedText(goal, RULES.message); if (!p || !as || !what || (project && !fresh)) return unfit
+      return { key: 'new-team', to: 'New team ' + as, go: { place: p.id, name: as, goal: what, ...(fresh && { project: fresh }) }, said: 'Start in ' + (fresh ? 'the new project ' + fresh : p.name) + ': ' + what, most: 4 * MIN }
     },
     'team-pause': team((tm) => (tm.lead ? { go: {}, said: 'Pause the team' } : no('changed'))),
     'team-stop': team((tm) => (tm.live.length ? { go: {}, said: 'Stop the team', warn: ['stop'] } : no('changed'))),
@@ -34,7 +39,7 @@ export function phoneManage(source, env = process.env, jobs = phoneJobs(), run =
     'member-stop': team((tm, x) => (tm.live.includes(x.name) && x.name !== 'lead' ? { go: { name: x.name }, said: 'Stop ' + x.name, warn: ['end'], most: 2 * MIN } : no('changed'))),
     'task-new': team((tm, x) => { const title = oneLine(x.title, RULES.title), who = x.who || null; return title && (!who || tm.live.includes(who)) ? { go: { title, who }, said: 'New task' + (who ? ' for ' + who : '') + ': ' + title, most: 3 * MIN } : unfit }),
     'shift-start'(x) {
-      const p = source.places().find((y) => y.id === x.place), after = x.after === true; if (!p) return unfit
+      const p = at(x.place), after = x.after === true; if (!p) return unfit
       const o = { place: x.place, notes: typedText(x.notes, RULES.message), profile: oneLine(x.profile), commands: [...texts(x.commands), oneLine(x.more, RULES.message)].filter(Boolean), offLimits: oneLine(x.off, RULES.message).split(',') }
       return { key: 'shift', to: 'Night Shift', go: after ? { ...o, after } : { ...o, until: oneLine(x.until), list: x.list === true }, said: 'Start on ' + p.name + (after ? ' after the reset' : ', until ' + oneLine(x.until)) + (o.commands.length ? '. It may run: ' + o.commands.join('; ') : ''), most: 3 * MIN }
     },
@@ -53,7 +58,7 @@ export function phoneManage(source, env = process.env, jobs = phoneJobs(), run =
       const p = PLAN[what](given); if (!p.go) return no(p.why)
       return unsaid(p.warn ?? [], given) ?? jobs.run(p.key, p.to + ': ' + p.said, () => log({ to: p.to, said: p.said }, async () => { const r = await run({ ...p.go, ...(given.team && { team: given.team }), do: what }, RULES.handOver, p.most ?? 2 * MIN); source.fresh(); return r }))
     },
-    form: (place) => (source.places().some((p) => p.id === place) ? run({ do: 'shift-form', place }, RULES.handOver, MIN) : null),
+    form: (place) => (at(place) ? run({ do: 'shift-form', place }, RULES.handOver, MIN) : null),
     jobs: jobs.list,
   }
 }

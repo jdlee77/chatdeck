@@ -82,7 +82,8 @@ Off until you choose **Full control** in the same place. Teams and Night Shifts 
 
 ## Full control: teams and Night Shift
 
-- **Teams:** start one in a project that is open in Chatdeck, pause, stop, resume and delete it, start a lead, add or stop a member, see the open tasks and add one. Teams with nobody at work are in the list too.
+- **Projects:** make a new one, by itself or together with its first team. `bin/projectnew.mjs` makes a folder beside an open project (or in `Projects` in the home folder when nothing is open), with a README as its first commit, and never touches a folder that is there. Chatdeck then opens it without taking the keyboard on the computer.
+- **Teams:** start one in a project that is open in Chatdeck or in a new one, pause, stop, resume and delete it, start a lead, add or stop a member, see the open tasks and add one. Teams with nobody at work are in the list too.
 - **Night Shift:** start one now or after the reset, stop it, start or cancel one that waits: on the main page and, the same part, at the bottom of a team's drawer. Under a Morning Briefing: keep all, keep some, discard, bring back.
 - **The same buttons:** `lib/teamdo.js` and `lib/nightkit.js` have what the buttons on the computer do, and `lib/phonemanage.js` calls them. `bin/phonemanage.mjs` first checks each request against what is on the page and says what needs a warning. No folder and no address gets to the page: a project is asked for by its id.
 - **With the slider:** stopping a team or a member, deleting a team, stopping a shift, keeping and discarding a night. Keeping has one because it changes the project's main branch.
@@ -235,7 +236,7 @@ In the place of a chat with leads only.
 1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list. Built; tried on Linux with a real Chatdeck and running conversations, not yet on a real phone.
 2. **The controls of a conversation:** its permission prompts and questions, stop, what is queued, model and effort. Going down a level or switching the page off. Built; on Linux a real Claude Code asked for a permission, got it from the page and went on, and was stopped; its model and effort changed. Its replies came from a stand-in. Not yet on a real phone.
 3. **Files and photos:** up to 10 with a message. They leave the phone when it is sent. A photo in Apple's own format becomes a JPEG first, since agents can't read the other. Built; on Linux a real Claude Code got a photo and a text file and read both, and a file of 8 days old was deleted. Not yet on a real phone.
-4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard. Built, see above. Tried through the page on Linux with a real Chatdeck: a team was stopped and deleted, a task added, a shift started and stopped, and a night discarded, brought back and kept. Its agents were stand-ins. Starting a team or a member and Release were only tested with a stand-in for Herdr. Not yet on a real phone.
+4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard. Built, see above. Tried through the page on Linux with a real Chatdeck: a team was stopped and deleted, a task added, a new project made and opened, a real Claude Code's question whether to trust that folder answered, a shift started and stopped, and a night discarded, brought back and kept. Its agents were stand-ins. Starting a team or a member and Release were only tested with a stand-in for Herdr. Not yet on a real phone.
 
 No control is written twice: each goes through the same program or code as the button at the computer.
 
