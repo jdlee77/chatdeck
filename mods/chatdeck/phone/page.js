@@ -119,6 +119,10 @@ function may() {
 const full = () => allows(data.may, 'full')
 /** Where the shift is, and what can be done about it. */
 const shiftPart = () => (full() ? el('div', null, shift(data.shift), el('div.part', null, manage.shift())) : shift(data.shift))
+/** The same on the main page and among the controls of a team. */
+const shiftFold = () => fold('shift', 'Night Shift', glance(data, Date.now()).shift, shiftPart)
+/** What can be done from a team's drawer. */
+const controls = (id) => [...manage.team(id), el('div.folds', null, shiftFold())]
 function main() {
   const d = data, need = needs(d), at = glance(d, Date.now())
   return [...(full() ? manage.jobs() : []),
@@ -126,7 +130,7 @@ function main() {
     el('div.folds', null,
       fold('now', 'Now', at.now, () => (!d.now.at ? el('p.quiet', null, 'Not known yet.') : d.now.spaces.length ? el('div.card', null, d.now.spaces.flatMap((x) => [group(x), ...d.chats.filter((c) => c.space === x.name).map(chatRow)])) : el('p.quiet', null, 'Nothing is open.'))),
       (d.now.teams.length > 0 || full()) && fold('teams', 'Teams', at.teams, () => el('div.card', null, d.now.teams.map((x) => group(x, teamLink(x))), full() && manage.teams())),
-      fold('shift', 'Night Shift', at.shift, shiftPart), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)),
+      shiftFold(), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)),
       fold('may', 'What this page may do', LEVEL_NAMES[d.may], may))]
 }
 function briefing(id) {
@@ -187,11 +191,11 @@ function talking() {
 }
 /** A team in words: what it asks and what each works on. Its map is its place in the universe. */
 function team(id) {
-  const x = data.now.teams.find((t) => t.id === id); if (!x) return full() && data.now.resting.some((t) => t.id === id) ? manage.team(id) : [el('p.quiet', null, 'This team isn\'t at work any more.')]
+  const x = data.now.teams.find((t) => t.id === id); if (!x) return full() && data.now.resting.some((t) => t.id === id) ? controls(id) : [el('p.quiet', null, 'This team isn\'t at work any more.')]
   const asks = x.questions.length
   return [asks > 0 && el('p.stopped', { role: 'status' }, (x.counts.working ? 'Waiting for you' : 'Stopped: waiting for you') + ' on ' + many(asks, 'question') + '.' + (allows(data.may, 'answer') ? '' : ' Answer on the computer.')),
     asks > 0 && section('Questions for you', el('div.card', null, x.questions.map((q) => question(id, q)))), asks > 0 && el('h2', null, 'Team'),
-    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null, context(m))))), ...(full() ? manage.team(id) : [])]
+    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null, context(m))))), ...(full() ? controls(id) : [])]
 }
 // The PIN box: the only thing on the page until the PIN is right.
 const SAID = { wrong: (x) => 'That isn\'t the PIN. ' + (x.left === 1 ? 'One try' : x.left + ' tries') + ' left before it locks.', wait: (x) => 'Too many wrong PINs. Try again in ' + left(Math.max(60000, x.ms)) + '.', off: () => 'The page is switched off. Switch it on again at the computer.', lost: () => 'Can\'t reach the computer.' }

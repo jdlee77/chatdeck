@@ -83,7 +83,7 @@ Off until you choose **Full control** in the same place. Teams and Night Shifts 
 ## Full control: teams and Night Shift
 
 - **Teams:** start one in a project that is open in Chatdeck, pause, stop, resume and delete it, start a lead, add or stop a member, see the open tasks and add one. Teams with nobody at work are in the list too.
-- **Night Shift:** start one now or after the reset, stop it, start or cancel one that waits. Under a Morning Briefing: keep all, keep some, discard, bring back.
+- **Night Shift:** start one now or after the reset, stop it, start or cancel one that waits: on the main page and, the same part, at the bottom of a team's drawer. Under a Morning Briefing: keep all, keep some, discard, bring back.
 - **The same buttons:** `lib/teamdo.js` and `lib/nightkit.js` have what the buttons on the computer do, and `lib/phonemanage.js` calls them. `bin/phonemanage.mjs` first checks each request against what is on the page and says what needs a warning. No folder and no address gets to the page: a project is asked for by its id.
 - **With the slider:** stopping a team or a member, deleting a team, stopping a shift, keeping and discarding a night. Keeping has one because it changes the project's main branch.
 - **What takes long** goes on when the page is closed. After 8 seconds the page says that it is being worked on, and later how it went (`bin/phonehand.mjs`). One thing at a time for each team and night.

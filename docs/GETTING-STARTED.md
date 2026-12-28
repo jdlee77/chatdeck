@@ -429,7 +429,7 @@ This needs **Full control** as well.
 - **Start a team:** open **Teams**, then **New team**. Choose the project, give it a name and say what it should do. The project has to be open in Chatdeck.
 - **Change a team:** open it and pull up **Team controls**. Under **Tasks** you see what is open and can add one. Under **Change the team** you add a member, bring back members who ended, pause, stop one member, stop the team or delete it. To go on after a pause, write to the lead.
 - **A team that isn't at work** is under **Teams** too. Open it to resume it, start a lead or delete it.
-- **Start a shift:** open **Night Shift**, then **New Night Shift**. It asks what the window on the computer asks. The less common choices are under **More choices**. A shift that waits for your limit can be started now or cancelled.
+- **Start a shift:** open **Night Shift**, on the main page or at the bottom of a team's **Team controls**, then **New Night Shift**. It asks what the window on the computer asks. The less common choices are under **More choices**. A shift that waits for your limit can be started now or cancelled.
 - **Stop a shift:** the button is under the shift.
 - **Keep or discard a night:** the buttons are under its Morning Briefing: **Keep all**, **Keep some…** or **Discard…**. Keeping tests the night's work together with your project first, which can take minutes. You can close the page meanwhile.
 - **The slider** is there for stopping, deleting, keeping and discarding, because you can't simply take those back.
