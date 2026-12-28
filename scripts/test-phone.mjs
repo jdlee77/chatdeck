@@ -276,7 +276,7 @@ await t('the page stops when it is off, public, or Chatdeck is gone', () => {
 })
 await t('the page starts again when any file it loads has changed', () => {
   const at = new URL('../mods/chatdeck/bin/', import.meta.url), seen = new Set(), go = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(new URL(f, at), 'utf8').matchAll(/from '\.\/([\w.]+)'/g)) go(m[1]) }; go('phonerun.mjs')
-  assert.deepEqual([...seen].filter((f) => !FILES.includes(f)), []); for (const f of FILES) assert.ok(statSync(new URL(f, at)).isFile())
+  assert.deepEqual([...seen].filter((f) => !FILES.includes(f)), []); for (const [, f] of readFileSync(new URL('phone.mjs', at), 'utf8').matchAll(/\['(\.\.\/phone\/[\w.]+)', /g)) assert.ok(FILES.includes(f), f); for (const f of FILES) assert.ok(statSync(new URL(f, at)).isFile())
 })
 await t('only the owner\'s account gets in, before the PIN and with it', async () => {
   const lock = phoneLock(memoryStore()); lock.choose('481516'); let asked = 0; const srv = phoneServer({ source: { ...talks, data: () => { asked++; return sample('work').data() }, briefing: () => null }, lock, hosts: () => ['pc'], owner: 'me@example.invalid' }), port = await listen(srv, 0)
