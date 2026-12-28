@@ -7,6 +7,7 @@ import { openDev } from "./dev.js";
 import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, shortcutOf, onScreen, helperJob, convos, currentAddress, openConvo, openCoord, openDash, isDash, statusColor, statusWord, dot, ago, iconBtn, ICON, viewOf, railFolded, toggleRail, setRailFolded, BIN, DATA, watchStale, readJson, isCoord, CLAUDE, encodeCwd, transcriptPath, isPast, openPast, btn, bridge, hiddenNow, setHidden, wakeItem } from "./common.js";
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
+import { openSetup } from "./setup.js";
 
 const ROW = 44;
 // Terminals that appear this soon after the sidebar starts are Herdr bringing back what was open, not work someone started.
@@ -318,6 +319,7 @@ export class Rail extends View {
           .child(div().text_size(11).font_semibold().text_color(t.muted).child(s.name.slice(0, 3)))
           .child(h_flex().flex_wrap().justify_center().gap(3).max_w(30).children(all.filter((c) => c.space === s.id && vis.convo(c)).map((c) => dot(statusColor(t, c.status), 7)))))))
         .when(this.dev === true, (e) => e.child(div().flex_none().pt(8).child(iconBtn(t, "developer-strip", svg(ICON("terminal")).size(15).text_color(t.muted), "Developer", () => { if (this.dev === true) openDev(); }))))
+        .child(div().flex_none().pt(8).child(iconBtn(t, "commands-strip", svg(ICON("commands")).size(15).text_color(t.muted), "Commands", () => run("app.palette"))))
         .child(div().flex_none().py(8).child(iconBtn(t, "settings-strip", svg(ICON("settings")).size(15).text_color(t.muted), "Herdr settings", () => run("app.settings"))));
     }
 
@@ -347,8 +349,15 @@ export class Rail extends View {
           .child("Don't check for updates"))));
 
     // Herdr's own settings, always at the bottom of the sidebar.
+    // A row at the bottom: icon, name, and a word at the right when there is one.
+    const footRow = (id, icon, label, go, tip, word) => h_flex().id(id).h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+      .when(Boolean(tip), (e) => e.tooltip(tip)).on_click(go).child(svg(ICON(icon)).size(15).flex_none().text_color(t.muted))
+      .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(label)).when(Boolean(word), (e) => e.child(div().flex_none().text_size(11.5).text_color(t.dim).child(word)));
     const settingsRow = v_flex().flex_none().px(4).pb(6)
       .child(div().flex_none().h(1).mx(8).my(6).bg(t.border))
+      .when(Boolean(S("setupLeft", false)), (e) => e.child(h_flex().id("setup-row").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
+        .tooltip("Finish setting up Chatdeck").on_click(() => openSetup())
+        .child(div().w(15).flex_none().text_size(13).text_color(t.accent).child("→")).child(div().flex_1().truncate().text_size(13).text_color(t.foreground).child("Set up Chatdeck"))))
       // Check for updates now, rather than at the daily check. A newer release opens its note; otherwise it says so here.
       .child(h_flex().id("upd-check").h(32).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
         .on_click((_e, cx) => {
@@ -362,14 +371,9 @@ export class Rail extends View {
         })
         .child(div().flex_none().w(15).text_size(13).text_color(t.muted).child("↻"))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(this.updChecking ? "Checking…" : this.updCheckMsg || "Check for updates")))
-      .when(this.dev === true, (e) => e.child(h_flex().id("developer").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => { if (this.dev === true) openDev(); }) // developer mode only: hidden and refused when it is off
-        .child(svg(ICON("terminal")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Developer"))))
-      .child(h_flex().id("settings").h(36).pl(10).pr(8).gap(8).items_center().rounded(8).cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click(() => run("app.settings"))
-        .child(svg(ICON("settings")).size(15).flex_none().text_color(t.muted))
-        .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child("Settings")));
+      .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
+      .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
+      .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 
     // The Dashboard (placement 0.2, specs/dashboard.md): first row, same height and padding as Coordination. Its badge is what the
     // amber "Next" row was: the count of things that need you; clicking the badge goes to the next one, the rest of the row opens the page.

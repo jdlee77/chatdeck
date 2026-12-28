@@ -14,6 +14,11 @@
       "words": "clipboard"
     },
     {
+      "title": "Set up Chatdeck",
+      "command": "chatdeck.setup",
+      "words": "install keys status bar start"
+    },
+    {
       "title": "Chat view",
       "command": "chatdeck.view-chat",
       "words": "conversation"

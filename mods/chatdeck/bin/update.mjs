@@ -11,8 +11,8 @@ import { tmpdir, homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { withLock, writeWhole } from './safefile.mjs'
+import { REPO } from './systems.mjs'
 
-const REPO = 'tdl338/chatdeck'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 const STATE = join(HOME, 'chatdeck-data', 'update.json')
