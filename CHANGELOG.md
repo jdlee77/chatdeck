@@ -262,6 +262,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: turning updates off or skipping a version holds while a check is running.
 - Fixed: after an update, new worktrees and the next `team install-dev` no longer start from the commit installed before it.
 - Fixed: `install.ps1 -Update` puts every part back when one fails.
+- Fixed: an update on Windows no longer stops when another program is reading Chatdeck's folder. It waits a moment, then moves what is in the folder.
 - Fixed: switching one chat's model no longer changes the default when there was no settings file, leaves a default you changed meanwhile, and waits on when Herdr misses an answer.
 - Fixed: `--since` takes 90m, 12h, 7d, 2w or a date in the cost report and says so when it can't read it. A bare number is no longer taken as a date in 2001.
 - Fixed: searching the last day no longer shows older messages of a long conversation.

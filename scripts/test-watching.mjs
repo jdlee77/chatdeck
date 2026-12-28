@@ -86,6 +86,17 @@ await t('an update replaces the files and keeps the old ones; one that fails hal
   const ok = updateFiles(src, dirs); assert.equal(ok.ok, true, ok.error); for (const p of parts) assert.equal(get(p), 'new', p.name); assert.equal(readFileSync(join(ok.backup, 'chatdeck', 'f'), 'utf8'), 'old'); assert.ok(statSync(join(dirs.bin, 'team')).mode & 0o100)
   const { rmSync } = await import('node:fs'); rmSync(parts[1].from, { recursive: true }); put(parts[0].from, false, 'newer'); const lacks = updateFiles(src, dirs); assert.match(lacks.error, /lacks chatdeck-toast; nothing was changed/); assert.equal(get(parts[0]), 'new')
 })
+await t('a folder that Windows says is in use: tried again, then what is in it is moved, and put back when something fails', async () => {
+  const { updateFiles, partsOf, mover } = await import('../mods/chatdeck/bin/installfiles.mjs'), { renameSync } = await import('node:fs'), busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+  const world = () => { const root = mkdtempSync(join(tmpdir(), 'busy-')), src = join(root, 'src'), dirs = { app: join(root, 'app'), claude: join(root, 'claude'), bin: join(root, 'bin') }, parts = partsOf(src, dirs)
+    for (const [v, k] of [['new', 'from'], ['old', 'to']]) for (const p of parts) { const f = p.run ? p[k] : join(p[k], 'bin', 'f'); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, v); if (!p.run) writeFileSync(join(p[k], v), v) } return { src, dirs, at: parts[0].to } }
+  const has = (d, v) => { assert.deepEqual(readdirSync(d).sort(), ['bin', v]); assert.equal(readFileSync(join(d, 'bin', 'f'), 'utf8'), v) }
+  let w = world(), n = 0, r = updateFiles(w.src, w.dirs, { swap: mover({ rename: (a, b) => { if (a === w.at && ++n < 3) throw busy(); renameSync(a, b) } }) }); assert.equal(r.ok, true, r.error); assert.equal(n, 3); has(w.at, 'new'); has(join(r.backup, 'chatdeck'), 'old')
+  const held = (more = () => false) => mover({ patience: 0, rename: (a, b) => { if (a === w.at || b === w.at || more(a)) throw busy(); renameSync(a, b) } })
+  w = world(); r = updateFiles(w.src, w.dirs, { swap: held(), back: held() }); assert.equal(r.ok, true, r.error); has(w.at, 'new'); has(join(r.backup, 'chatdeck'), 'old')
+  w = world(); r = updateFiles(w.src, w.dirs, { swap: held((a) => a === join(w.at, 'old')), back: held() }); assert.equal(r.ok, false); assert.match(r.error, /put back as they were/); has(w.at, 'old')
+  w = world(); r = updateFiles(w.src, w.dirs, { swap: held((a) => a === join(w.dirs.bin, 'team')), back: held() }); assert.equal(r.ok, false); assert.match(r.error, /put back as they were/); has(w.at, 'old'); assert.ok(!readdirSync(join(w.dirs.app, 'mods')).some((f) => /\.new-/.test(f)))
+})
 await t('installfiles runs from a release folder as "Update now" starts it', () => {
   const home = mkdtempSync(join(tmpdir(), 'upd-home-')), r = spawnSync('node', [join(BIN, 'installfiles.mjs'), '--update', join(BIN, '..', '..', '..')], { encoding: 'utf8', env: { ...process.env, HOME: home, HERDR_APP_HOME: join(home, 'app') } })
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Chatdeck \d+\.\d+\.\d+ installed/); assert.ok(existsSync(join(home, 'app', 'mods', 'chatdeck', 'mod.json')) && existsSync(join(home, '.local', 'bin', 'team')))
