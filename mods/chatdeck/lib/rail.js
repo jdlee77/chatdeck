@@ -8,6 +8,7 @@ import { S, setS, setSelOf, patchS, teamLog, listTeams, openAsks, liveMembers, s
 import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
+import { openSkills } from "./skills.js";
 import { openNight, openNightView } from "./nightkit.js";
 
 const ROW = 44;
@@ -374,6 +375,7 @@ export class Rail extends View {
         .child(div().flex_none().w(15).text_size(13).text_color(t.muted).child("↻"))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(this.updChecking ? "Checking…" : this.updCheckMsg || "Check for updates")))
       .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
+      .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
       .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
       .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 
