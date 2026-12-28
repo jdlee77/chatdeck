@@ -244,6 +244,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: restoring a snapshot leaves changes inside a submodule alone, also with `submodule.recurse`.
 - Fixed: `team start <new> --task T1` on a task in somebody else's Doing starts from the new member's folder, and a task given back goes on from where its owner began.
 - Fixed: a request asked by a short helper closes when the whole team is stopped, because the helper does not come back.
+- Audit teams: a query that begins with create, alter, drop or exec counts as a change, also when it is a question in words; ask it in other words.
 
 ## 0.1.24 (2026-12-19)
 

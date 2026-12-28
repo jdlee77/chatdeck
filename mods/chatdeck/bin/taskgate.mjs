@@ -79,7 +79,7 @@ function writesSettings(line, start, env) {
   return simpleCommands(line).some((raw) => {
     F.enter(raw); let w = stripWrappers(raw); if (F.cd(w)) return false
     const piped = named && /(^|\/)xargs$/.test(w[0] || ''); let slot = null // where xargs -I puts the name
-    if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) { if (/^-I/.test(w[i])) slot = w[i].slice(2) || w[i + 1]; else if (/^(-[rt0]*i|--replace)/.test(w[i])) slot = w[i].replace(/^(-[rt0]*i|--replace=?)/, '') || '{}'; i += /^(-[0rtxp]*[nIPLadsE]|--(max-args|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1 } w = stripWrappers(w.slice(i)) } // it gets the names from the pipe
+    if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) { if (/^-[0rtxp]*I/.test(w[i])) slot = w[i].replace(/^-[0rtxp]*I/, '') || w[i + 1]; else if (/^(-[rt0]*i|--replace)/.test(w[i])) slot = w[i].replace(/^(-[rt0]*i|--replace=?)/, '') || '{}'; i += /^(-[0rtxp]*[nIPLadsE]|--(max-args|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1 } w = stripWrappers(w.slice(i)) } // it gets the names from the pipe
     if (raw.some((_x, i) => { const m = redirectAt(raw, i), to = m && (m[1] || raw[i + 1] || ''); return m && !/^(&(\d+|-)|\/dev\/null|\$null)$/i.test(to) && is(to) })) return true
     const prog = (w[0] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase(), args = plainWords(w).slice(1), files = args.filter((x) => !x.startsWith('-'))
     if (/^(rm|unlink|shred|tee|mv|truncate|set-content|add-content|clear-content|out-file|new-item|remove-item|move-item|rename-item)$/.test(prog)) return piped || files.some(is)
@@ -99,7 +99,7 @@ function writesSettings(line, start, env) {
       return piped || rest.some((x) => !x.startsWith('-') && (is(x) || (dir && wordsOf(x).some((y) => SETTINGS_FILE.test(F.dir(dir, y) || '')))))
     }
     // One that runs another command (busybox rm, su -c 'cp ...', flock, parallel): by the words in it.
-    if ((RUNNERS.test(prog) || (/^(python[\d.]*|node|bun|deno|ruby|perl|php)$/.test(prog) && args.some((x) => /^-[a-zA-Z]*[cepr]$|^--eval$/.test(x)) && /\b(?:system|exec\w*|spawn\w*|popen|call|run|check_\w+)\s*\(|`/i.test(args.join(' '))) || (/^[gmn]?awk$/.test(prog) && w.some((x) => /\bsystem\s*\(/.test(x)))) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
+    if ((RUNNERS.test(prog) || (/^(python[\d.]*|node|bun|deno|ruby|perl|php)$/.test(prog) && args.some((x) => /^-[a-zA-Z]*[cepr]$|^--eval$/.test(x)) && /(?:\b|_)(?:system|exec\w*|spawn\w*|popen|call|run|check_\w+|get(?:status)?output|passthru|unlink)\s*[("']|`/i.test(args.join(' '))) || (/^[gmn]?awk$/.test(prog) && w.some((x) => /\bsystem\s*\(/.test(x)))) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
     return /^[gmn]?awk$/.test(prog) && w.some((x) => />/.test(x) && SETTINGS_NAMED.test(x)) // awk writes by itself: print > "file"
   })
 }

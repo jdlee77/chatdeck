@@ -976,7 +976,7 @@ function teamTranscripts(id) {
 // A task handed over while in Doing begins again where its new owner works: nobody takes it a second time. Given back, it goes on from where that member began.
 function handedTo(was, who, dir) {
   const top = dir && gitTop(dir), back = was.former && was.former.owner === who ? was.former : null
-  const f = back && !boardOf(teamId).tasks.some((x) => x.id !== was.id && x.owner === who && [x.takenAt, x.doneAt].some((d) => d && d >= back.at)) ? back : null // it did something else meanwhile: that is not this task's work
+  const f = back && !boardOf(teamId).tasks.some((x) => x.id !== was.id && x.owner === who && [x.takenAt, ...(x.history || []).filter((h) => h.by === who).map((h) => h.t)].some((d) => d && d >= back.at)) ? back : null // it did something else meanwhile: that is not this task's work
   const began = was.takenAt || [...(was.history || [])].reverse().find((h) => /taken|given to|assigned to/.test(h.what || ''))?.t
   return { base: f ? f.base : top ? headOf(top) : undefined, takenAt: f ? f.takenAt : now(), former: { owner: was.owner, base: was.base, takenAt: began, at: now() } }
 }
@@ -2439,9 +2439,9 @@ async function main() {
           const behind = (x) => { const d = inAny(x); return d ? shas.filter((y) => y !== x && git(d, ['merge-base', '--is-ancestor', y, x]).code === 0).length : 0 }
           const l = shas.length > 1 && shas.length <= 20 ? shas.map((x) => [behind(x), x]).sort((p, q) => p[0] - q[0]).map((p) => p[1]) : shas; dLast = l[l.length - 1]; dOthers = l.slice(0, -1)
         } else if (words.length === 1 && inAny(words[0])) dLast = git(inAny(words[0]), ['rev-parse', '--short=9', words[0] + '^{commit}']).out // HEAD or a branch means something else tomorrow
-        // "abc1234..." is a shortened hash; only "a.." alone goes on to HEAD.
-        const range = /([\w./~^@{}-]*[\w~^}-])\.{2,3}([\w./~^@{}-]*[\w~^}-])/.exec(dCommit) || /^([\w./~^@{}-]*[\w~^}-])\.\.$/.exec(dCommit.trim()), at = range && dirs.find((d) => git(d, ['rev-parse', '--verify', '--quiet', (range[2] || 'HEAD') + '^{commit}']).code === 0)
-        if (at && inAny(range[1])) { const l = git(at, ['rev-list', '--reverse', '--no-merges', '-n', '60', range[1] + '..' + (range[2] || 'HEAD')]).out.split('\n').filter(Boolean); if (l.length) { dLast = l[l.length - 1]; dOthers = l.slice(0, -1) } }
+        // "abc1234..." is a shortened hash; "main.." or "main..." alone goes on to HEAD. What came in with a merge is somebody else's.
+        const range = /([\w./~^@{}-]*[\w~^}-])\.{2,3}([\w./~^@{}-]*[\w~^}-])/.exec(dCommit) || (/^[0-9a-f]{7,40}\.{3}/i.test(dCommit.trim()) ? null : /^([\w./~^@{}-]*[\w~^}-])\.{2,3}(?:\s*\([^)]*\))?$/.exec(dCommit.trim())), at = range && dirs.find((d) => git(d, ['rev-parse', '--verify', '--quiet', (range[2] || 'HEAD') + '^{commit}']).code === 0)
+        if (at && inAny(range[1])) { const l = git(at, ['rev-list', '--reverse', '--first-parent', '--no-merges', '-n', '60', range[1] + '..' + (range[2] || 'HEAD')]).out.split('\n').filter(Boolean); if (l.length) { dLast = l[l.length - 1]; dOthers = l.slice(0, -1) } }
       }
       const note = (argv.join(' ').trim() + (askedQ ? ' (question filed for the person as ' + askedQ + ')' : '')).trim()
       const done = doneRecord({ summary: note, commit: dLast, others: dOthers, files: dFiles, tests: dTests, unverified: dUnver, risks: dRisks })

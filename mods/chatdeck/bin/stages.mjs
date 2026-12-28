@@ -47,15 +47,15 @@ export function netStands(repo, task, ref) {
   const early = (task.progress || []).map((p) => p.commit).filter((c) => c && git(repo, ['cat-file', '-e', c + '^{commit}']).code === 0 && git(repo, ['merge-base', '--is-ancestor', c, cs[0]]).code === 0)
   const first = early.length ? early[0] : cs[0], last = cs[cs.length - 1]
   const from = git(repo, ['rev-parse', '--verify', '--quiet', first + '^']).code === 0 ? first + '^' : EMPTY_TREE
-  // Reported with several commits: what each of them added, never what somebody else committed in between.
+  // Reported with several commits: what each of them added, never what somebody else committed in between, and without what a later one of them took away again.
   const added = new Map()   // file -> added lines
+  const linesOf = (p, q) => { const d = git(repo, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', p, q]); return d.code === 0 ? addedLines(d.out).map(({ path, text }) => [path, text.trim()]).filter(([path, l]) => path && l.length >= 8) : null }
   for (const [p, q] of several.length > 1 ? several.map((c) => [git(repo, ['rev-parse', '--verify', '--quiet', c + '^']).code === 0 ? c + '^' : EMPTY_TREE, c]) : [[from, last]]) {
-    const d = git(repo, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', p, q])
-    if (d.code !== 0) return { stands: true, kept: 0, total: 0 }
-    for (const { path, text } of addedLines(d.out)) { const l = text.trim(); if (path && l.length >= 8) { if (added.has(path)) added.get(path).push(l); else added.set(path, [l]) } }
+    const plus = linesOf(p, q), minus = several.length > 1 && added.size ? linesOf(q, p) : []; if (!plus || !minus) return { stands: true, kept: 0, total: 0 }
+    const gone = new Map(); for (const [f, l] of minus) if (added.has(f)) { if (!gone.has(f)) gone.set(f, new Set()); gone.get(f).add(l) }
+    for (const [f, ls] of gone) added.set(f, added.get(f).filter((l) => !ls.has(l)))
+    for (const [f, l] of plus) { if (added.has(f)) added.get(f).push(l); else added.set(f, [l]) }
   }
-  // What a later commit of the same task replaced was never meant to stay.
-  if (several.length > 1) for (const [f, lines] of added) { const end = git(repo, ['show', last + ':' + f]), had = new Set(end.code === 0 ? end.out.split('\n').map((x) => x.trim()) : []); added.set(f, lines.filter((l) => had.has(l))) }
   let kept = 0, total = 0, moved = null
   // A file renamed since then: its lines are under its new name.
   const nameNow = (f) => { if (!moved) { moved = new Map(); const n = git(repo, ['diff', '--name-status', '-z', '-M', '--diff-filter=R', last, ref]).out.split('\0'); for (let i = 0; i + 2 < n.length; i += 3) moved.set(n[i + 1], n[i + 2]) } return moved.get(f) }
