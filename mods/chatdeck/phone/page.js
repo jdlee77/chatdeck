@@ -10,6 +10,8 @@ import { writer } from '/write.js'
 import { upload } from '/files.js'
 import { acting, WARN } from '/acts.js'
 import { below, tools } from '/controls.js'
+import { managing } from '/manage.js'
+import { pickRow } from '/form.js'
 import { slider } from '/slide.js'
 import { el } from '/el.js'
 import { RULES, LEVELS, LEVEL_NAMES, CHATS, allows } from '/phonerules.mjs'
@@ -59,20 +61,22 @@ const drawBlock = (b) => (b.items ? el(b.k, null, b.items.map((x) => el('li', nu
 let data = null, got = 0, lost = false, brief = null, talk = null, reply = null, steps = new Map(), locked = false, said = null, tapped = true, touched = Date.now(), leaving = false, idle = Infinity // idle: how long without a tap, as the computer says. reply: the question being answered. steps: those that are open in the conversation, by their id: what the computer said about each
 const lockButton = () => el('button.lock', { type: 'button', onclick: lockUp }, 'Lock')
 const open = () => { const r = route(); return r.kind === 'briefing' ? r.id : null }
-/** Where the page is, from its address: { kind: '' | 'team' | 'talk' | 'between' | 'answer' | 'shift' | 'briefing', id, who: [names] }. */
+/** Where the page is, from its address: { kind: '' | 'team' | 'talk' | 'between' | 'answer' | 'shift' | 'briefing' | 'new' (a form; id: what it makes), id, who: [names] }. */
 function route() {
   const [kind, id, ...who] = location.hash.slice(1).split('/').map((x) => { try { return decodeURIComponent(x) } catch { return '' } }), want = { team: 0, talk: 1, between: 2, answer: 1 }[kind]
   if (kind === 'shift') return { kind, who }
   if (/^briefing-[\w-]+$/.test(kind)) return { kind: 'briefing', id: kind.slice(9), who }
+  if (kind === 'new' && ((who.length === 0 && ['team', 'shift'].includes(id)) || (who.length === 1 && who[0] && ['member', 'task'].includes(id)))) return { kind, id, who }
   return want != null && id && who.length === want && who.every(Boolean) ? { kind, id, who } : { kind: '', who: [] }
 }
 const atMap = () => !locked && data && !open() // the universe with the drawer; the PIN and a briefing are pages without it
 const openShift = () => route().kind === 'shift'
-const openTeam = () => { const r = route(); return ['team', 'talk', 'between', 'answer'].includes(r.kind) && r.id !== CHATS ? r.id : null }
+const openForm = () => { const r = route(); return r.kind === 'new' ? { what: r.id, team: r.who[0] ?? null } : null }
+const openTeam = () => { const r = route(); return r.kind === 'new' ? r.who[0] ?? null : ['team', 'talk', 'between', 'answer'].includes(r.kind) && r.id !== CHATS ? r.id : null }
 /** The ordinary conversation that is open: { id, name, app, space, status }, or null. */
 const openChat = () => { const r = route(); return (r.kind === 'talk' && r.id === CHATS && data?.chats.find((x) => x.id === r.who[0])) || null }
 /** A conversation that is open: a member's, or what two wrote to each other. */
-const openTalk = () => { const r = route(); return r.who.length && r.kind !== 'answer' ? r : null }
+const openTalk = () => { const r = route(); return ['talk', 'between'].includes(r.kind) ? r : null }
 /** The question that is open to be answered: { id: the team, q }. */
 const openAnswer = () => { const r = route(); return r.kind === 'answer' ? { id: r.id, q: r.who[0] } : null }
 const goTo = (...x) => { location.hash = x.map(encodeURIComponent).join('/') }
@@ -90,7 +94,7 @@ function fold(id, title, line, inside) {
 const needRow = (x) => el(x.go ? 'button.row' : 'div.row', x.go ? { type: 'button', onclick: () => { if (x.go === 'open-nights') turn('nights', true); else location.hash = x.go } } : null, dot(DARK.blocked), el('div.grow', null, el('div', null, x.name), el('div.quiet', null, x.what)), x.go && el('span.go-on', null, '›'))
 /** Over the map: what you look at, how old it is and Lock. */
 function overMap() {
-  const d = data, age = Date.now() - (d.now.at ?? 0), t = openTeam(), talk = openTalk(), deep = talk || openAnswer(), name = openAnswer() ? 'Answer' : talk?.id === CHATS ? openChat()?.name ?? 'Conversation' : talk ? talk.who.join(' and ') : openShift() ? 'Night Shift' : t && (d.now.teams.find((x) => x.id === t)?.name ?? 'Team')
+  const d = data, age = Date.now() - (d.now.at ?? 0), t = openTeam(), talk = openTalk(), deep = talk || openAnswer() || openForm(), name = openForm() ? manage.title(openForm().what) : openAnswer() ? 'Answer' : talk?.id === CHATS ? openChat()?.name ?? 'Conversation' : talk ? talk.who.join(' and ') : openShift() ? 'Night Shift' : t && ([...d.now.teams, ...(d.now.resting ?? [])].find((x) => x.id === t)?.name ?? 'Team')
   return [deep && t ? backTo(name, teamLink(d.now.teams.find((x) => x.id === t) ?? { id: t, members: [1] }), 'Team') : name ? backTo(name) : el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && !name && el('p.quiet', null, 'Made-up data, to look at the page.'), stale(d, name ? 'This is' : 'Now and Teams are'),
     !name && d.now.at && !clusters(d).length && el('p.quiet.nobody', null, 'No team is at work right now.')]
@@ -98,9 +102,11 @@ function overMap() {
 /** What the handle of the drawer says. */
 function handle() {
   const t = data.now.teams.find((x) => x.id === openTeam()), talk = openTalk(), m = openChat() ?? (talk?.who.length === 1 && t?.members.find((x) => x.name === talk.who[0]))
+  if (openForm()) return [el('i'), el('span', null, t?.name ?? 'Fill in, then start')]
   if (openAnswer()) return [el('i'), el('span', null, t?.name ?? 'Team')]
   const st = ['blocked', 'working'].includes(state?.status) ? state.status : m?.status // what it does now, when the computer said that
   if (talk) return [el('i'), el('span', m ? { color: colour(st) } : null, m ? statusWord(st) : talk.who.length === 1 ? 'Not there any more' : 'Messages between them')]
+  if (openTeam() && !t) return [el('i'), el('span', null, 'Not at work')]
   const n = needs(data).length, want = t ? wants(t) : !openShift() && n ? many(n, 'thing') + (n === 1 ? ' needs you' : ' need you') : null
   return [el('i'), el('span', want ? { color: DARK.blocked } : null, want ?? (t || openShift() ? 'What each one works on' : 'Nothing needs you right now'))]
 }
@@ -110,20 +116,23 @@ function may() {
   const lower = LEVELS.slice(0, LEVELS.indexOf(data.may)).reverse(), name = (x) => (x.level === 'off' ? 'Switch the page off' : 'Only: ' + LEVEL_NAMES[x.level])
   return el('div.card.part', null, el('p.quiet', null, 'It may do: ' + LEVEL_NAMES[data.may] + '. You can allow less from here. More is only chosen on the computer.'), ...[...lower, 'off'].map((level) => turnDown.button('less-' + level, name({ level }), { level }, '.wide')), ...turnDown.about('less-', name))
 }
+const full = () => allows(data.may, 'full')
+/** Where the shift is, and what can be done about it. */
+const shiftPart = () => (full() ? el('div', null, shift(data.shift), el('div.part', null, manage.shift())) : shift(data.shift))
 function main() {
   const d = data, need = needs(d), at = glance(d, Date.now())
-  return [
+  return [...(full() ? manage.jobs() : []),
     (d.now.at || need.length > 0) && section('Needs you', need.length ? el('div.card', null, need.map(needRow)) : el('p.quiet', null, 'Nothing needs you right now.')),
     el('div.folds', null,
       fold('now', 'Now', at.now, () => (!d.now.at ? el('p.quiet', null, 'Not known yet.') : d.now.spaces.length ? el('div.card', null, d.now.spaces.flatMap((x) => [group(x), ...d.chats.filter((c) => c.space === x.name).map(chatRow)])) : el('p.quiet', null, 'Nothing is open.'))),
-      d.now.teams.length > 0 && fold('teams', 'Teams', at.teams, () => el('div.card', null, d.now.teams.map((x) => group(x, teamLink(x))))),
-      fold('shift', 'Night Shift', at.shift, () => shift(d.shift)), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)),
+      (d.now.teams.length > 0 || full()) && fold('teams', 'Teams', at.teams, () => el('div.card', null, d.now.teams.map((x) => group(x, teamLink(x))), full() && manage.teams())),
+      fold('shift', 'Night Shift', at.shift, shiftPart), fold('nights', 'Morning Briefings', at.nights, () => nights(d.nights)),
       fold('may', 'What this page may do', LEVEL_NAMES[d.may], may))]
 }
 function briefing(id) {
   const back = backTo()
   if (brief?.id !== id) return [back, el('p.quiet', null, 'Opening…')]
-  return [back, brief.text == null ? el('p.warn', null, 'This briefing can\'t be opened right now.') : el('article.brief', null, blocks(brief.text).map(drawBlock))]
+  return [back, brief.text == null ? el('p.warn', null, 'This briefing can\'t be opened right now.') : el('article.brief', null, blocks(brief.text).map(drawBlock)), el('section', { id: 'choice' })]
 }
 /** What a team asks, and how to answer it. */
 const asked = (q) => [el('div.quiet', null, [q.from, q.at && ago(Date.now() - q.at)].filter(Boolean).join(', ')), el('div', null, el('b', null, q.q)), q.why && el('div.quiet', null, q.why)]
@@ -144,7 +153,7 @@ function replying() {
     return [el('p.quiet', null, 'Your answer to: ' + q.q), el('blockquote', null, s.words.map((w) => el('div', null, w))), !q.undo && el('p.warn', null, 'The team says this can\'t be undone.'),
       ...(s.warn.length && !busy ? [...s.warn.map((w) => el('p.warn', { role: 'alert' }, WARN[w]({}))), slider('Slide to send', () => reply.send())] : [go]), button('change', 'Change it', () => reply.back(), { disabled: busy }), say]
   }
-  const row = (id, on, onclick, ...kids) => { const b = el('button.row.pick', { type: 'button', id, onclick }, el(q.many ? 'i.box' : 'i.box.round', null, on ? '✓' : ''), el('div.grow', null, ...kids)); b.setAttribute('role', q.many ? 'checkbox' : 'radio'); b.setAttribute('aria-checked', String(on)); return b }
+  const row = (id, on, ...x) => pickRow(id, on, q.many, ...x)
   const next = button('next', 'Next', () => reply.check(), { disabled: !s.fits }), own = s.own && el('textarea', { id: 'own', rows: 4, maxLength: RULES.answer, value: s.text, oninput: (e) => { next.disabled = !reply.type(e.target.value) } }); if (own) own.setAttribute('aria-label', 'Your answer')
   return [el('div', null, asked(q)), q.more && el('p.quiet', null, DETAILS), el('p.quiet.which', null, q.many ? 'Pick any, or none:' : 'Pick one:'),
     el('div.card', { role: q.many ? 'group' : 'radiogroup' }, q.options.map((o, i) => row('pick-' + (i + 1), s.picks.has(i + 1), () => reply.pick(i + 1), choice(o))), reply.mayType && row('write', s.own, () => { reply.write(); document.getElementById('own')?.focus() }, 'Write my own answer')), own, next, say]
@@ -178,11 +187,11 @@ function talking() {
 }
 /** A team in words: what it asks and what each works on. Its map is its place in the universe. */
 function team(id) {
-  const x = data.now.teams.find((t) => t.id === id); if (!x) return [el('p.quiet', null, 'This team isn\'t at work any more.')]
+  const x = data.now.teams.find((t) => t.id === id); if (!x) return full() && data.now.resting.some((t) => t.id === id) ? manage.team(id) : [el('p.quiet', null, 'This team isn\'t at work any more.')]
   const asks = x.questions.length
   return [asks > 0 && el('p.stopped', { role: 'status' }, (x.counts.working ? 'Waiting for you' : 'Stopped: waiting for you') + ' on ' + many(asks, 'question') + '.' + (allows(data.may, 'answer') ? '' : ' Answer on the computer.')),
     asks > 0 && section('Questions for you', el('div.card', null, x.questions.map((q) => question(id, q)))), asks > 0 && el('h2', null, 'Team'),
-    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null, context(m)))))]
+    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null, context(m))))), ...(full() ? manage.team(id) : [])]
 }
 // The PIN box: the only thing on the page until the PIN is right.
 const SAID = { wrong: (x) => 'That isn\'t the PIN. ' + (x.left === 1 ? 'One try' : x.left + ' tries') + ' left before it locks.', wait: (x) => 'Too many wrong PINs. Try again in ' + left(Math.max(60000, x.ms)) + '.', off: () => 'The page is switched off. Switch it on again at the computer.', lost: () => 'Can\'t reach the computer.' }
@@ -198,7 +207,7 @@ async function enter(box, go) {
   if (r.ok) { said = null; locked = false; leaving = false; tapped = true; touched = Date.now(); place = null; page.replaceChildren(el('p.quiet', null, 'Looking…')); await look(); moveOn() } else { said = r; place = null; draw(); document.getElementById('pin')?.focus() }
 }
 /** Nothing of what was shown stays on the page. */
-function shut(why) { data = null; brief = null; talk = null; state = null; reply = null; steps.clear(); acts.clear(); turnDown.clear(); write.clear(); locked = true; said = why || null; place = null; draw() }
+function shut(why) { data = null; brief = null; talk = null; state = null; reply = null; steps.clear(); acts.clear(); turnDown.clear(); manage.clear(); write.clear(); locked = true; said = why || null; place = null; draw() }
 function lockUp() { leaving = true; shut(); leave() }
 async function leave() { try { await send('/lock', {}); leaving = false } catch {} } // tried again until the computer has heard it
 
@@ -210,7 +219,7 @@ const panel = drawer(document.getElementById('drawer'), grip, { top: () => head.
 const figures = gauges(meters), center = document.getElementById('center')
 function measure() {
   const r = route(), low = document.getElementById('drawer').dataset.size === 'low'; meters.hidden = !data || !low || !['', 'team', 'shift'].includes(r.kind); meters.className = r.kind ? 'one' : ''
-  if (!meters.hidden) figures.show(data.use)
+  const tm = data?.now.teams.find((x) => x.id === openTeam()); if (!meters.hidden) figures.show(data.use, r.kind === '' ? { n: data.use.tokens, words: 'this week' } : { n: tm?.tokens ?? null, words: 'this session' })
   center.style.top = top.offsetHeight + 6 + 'px'
 }
 /** The box to write in, under a conversation with one agent. */
@@ -220,27 +229,32 @@ const write = writer(document.getElementById('write'), { hand: (...a) => must(up
 const acts = acting({ changed: () => { redrawTalk(); drawTools() }, done: (x) => { if (x.do === 'pick' && state) state = { ...state, prompt: null }; if (x.edit) write.put(x.edit); readState(); if (x.do !== 'queue') look() },
   send: async ({ edit, ...given }) => { const x = writeTo(); return x ? must(send('/do', { team: x.team, who: x.who, ...given }, 40000)) : { why: 'gone' } } })
 const turnDown = acting({ changed: () => draw(), done: (x) => (x.level === 'off' ? shut({ why: 'off' }) : look()), send: (x) => must(send('/less', x)) })
+/** Starting, stopping and the like of teams and shifts. */
+const manage = managing({ data: () => data, post: (x) => must(send('/manage', x, 40000)), get: (path) => get(path, 70000), at: () => ({ team: !locked && data && full() && route().kind === 'team' ? route().id : null, form: openForm()?.what }), changed: () => draw(), look: () => look(), goTo, fold })
+const drawChoice = () => { const box = document.getElementById('choice'); if (box && data && full()) box.replaceChildren(...manage.night(open(), brief).filter(Boolean)) }
 const talkKey = (team, who) => team + '/' + who
 /** Whose box it is now. */
 function writeTo() { const r = openTalk(); return r && r.who.length === 1 && allows(data.may, 'full') && talk?.items ? { key: talkKey(r.id, r.who[0]), team: r.id, who: r.who[0], name: openChat()?.app ?? r.who[0] } : null }
 center.onclick = () => sky.aim()
-let drawn = null, shown = '' // the conversation that is on the screen; how the answer on it stood
+let chosen = '', drawn = null, shown = '' // the conversation that is on the screen; how the answer on it stood
 function draw() {
   const r = route(), id = open(), tm = openTeam(), here = locked ? 'pin' : [r.kind, r.id, ...r.who].join('/'), moved = here !== place, has = Boolean(id) && brief?.id === id
-  if ((locked || id) && !moved && has === ready) return // what is typed, or the place in a briefing, would be lost
+  if (!moved && document.querySelector('.slide.held')) return // a slider is being pulled
+  if ((locked || id) && !moved && has === ready) return locked ? null : id && chosen !== (chosen = manage.stand() + JSON.stringify(data?.nights)) ? drawChoice() : null // what is typed, or the place in a briefing, would be lost
   place = here; ready = has; const at = document.activeElement?.id, map = Boolean(atMap()), before = document.body.classList.contains('map')
   document.body.classList.toggle('map', map)
   if (map) {
-    const said = openTalk(), answer = openAnswer(), stand = answer ? JSON.stringify([data.may, reply?.now(), [...(reply?.now().picks ?? [])]].map((y) => (y?.text != null ? { ...y, text: '', fits: 0, words: 0 } : y))) : '', low = page.scrollHeight - page.scrollTop - page.clientHeight < 60, fresh = said && (moved || !drawn)
+    const said = openTalk(), answer = openAnswer(), made = openForm(), stand = made ? data.may + manage.stand() + data.now.teams.some((x) => x.id === made.team) : answer ? JSON.stringify([data.may, reply?.now(), [...(reply?.now().picks ?? [])]].map((y) => (y?.text != null ? { ...y, text: '', fits: 0, words: 0 } : y))) : '', low = page.scrollHeight - page.scrollTop - page.clientHeight < 60, fresh = said && (moved || !drawn)
     head.replaceChildren(...overMap().filter(Boolean)); measure(); grip.replaceChildren(...handle())
-    if (answer ? moved || stand !== shown : !said || moved || talk !== drawn || data.may === 'status') page.replaceChildren(...(answer ? replying() : said ? talking() : tm ? team(tm) : openShift() ? [shift(data.shift)] : main()).filter(Boolean)) // else what is selected or being read stays
+    if (answer || made ? moved || stand !== shown : !said || moved || talk !== drawn || data.may === 'status') page.replaceChildren(...(made ? (full() ? manage.form(made) : [el('p.quiet', null, 'That is switched off on the computer.')]) : answer ? replying() : said ? talking() : tm ? team(tm) : openShift() ? [shiftPart()] : main()).filter(Boolean)) // else what is selected or being read stays
     drawn = said ? talk : null; shown = stand
-    if (moved && (said || answer)) { if (panel.size() !== 'high') panel.set('high') } else if (!before || (moved && here && panel.size() === 'high')) panel.set(before ? 'half' : undefined); else sky.room(top.offsetHeight, covered) // a team that is opened from the drawer is seen as well
-    sky.show(clusters(data), tm ? teamLink({ id: tm, members: [1] }) : openShift() ? 'shift' : null, answer || !tm ? [] : r.who)
+    if (moved && (said || answer || made)) { if (panel.size() !== 'high') panel.set('high') } else if (!before || (moved && here && panel.size() === 'high')) panel.set(before ? 'half' : undefined); else sky.room(top.offsetHeight, covered) // a team that is opened from the drawer is seen as well
+    sky.show(clusters(data), tm ? teamLink({ id: tm, members: [1] }) : openShift() ? 'shift' : null, answer || made || !tm ? [] : r.who)
     if (said && (fresh || low)) requestAnimationFrame(() => { page.scrollTop = page.scrollHeight }) // the newest, unless something older is being read
   } else {
     if (before) panel.off(locked); if (locked) { sky.clear(); figures.clear() } head.replaceChildren(); meters.hidden = true; grip.replaceChildren(); drawn = null
     page.replaceChildren(...(locked ? pinBox() : id ? briefing(id) : [el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…')]))
+    if (id) { chosen = manage.stand() + JSON.stringify(data?.nights); drawChoice() }
   }
   write.to(map ? writeTo() : null); drawTools()
   if (moved) { scrollTo(0, 0); if (!openTalk()) page.scrollTop = 0 } else if (at) document.getElementById(at)?.focus({ preventScroll: true }) // drawn again: whoever reads it by voice or keys stays there
@@ -250,7 +264,7 @@ const send = (path, x, wait) => ask(path, { method: 'POST', headers: { 'content-
 /** What was asked of the computer. null: the PIN is needed again, and the page is shut. */
 const must = async (x) => { const r = await x; if (!r && !locked) shut(); return r }
 /** Something from behind the PIN. null: the PIN is needed (again), and the page is shut. */
-async function get(path) { const t = tapped; tapped = false; let x; try { x = await ask(path + (t ? (path.includes('?') ? '&' : '?') + 'tapped' : '')) } catch (e) { tapped ||= t; throw e } if (!x && !locked) shut(); return locked ? null : x }
+async function get(path, wait) { const t = tapped; tapped = false; let x; try { x = await ask(path + (t ? (path.includes('?') ? '&' : '?') + 'tapped' : ''), undefined, wait) } catch (e) { tapped ||= t; throw e } if (!x && !locked) shut(); return locked ? null : x }
 /** The answer screen for the question in the address. What was sent isn't asked again. */
 const sentOff = new Set()
 function openReply() {
@@ -267,11 +281,11 @@ async function look() {
   if (locked) return
   if (Date.now() - touched >= idle) return shut() // also when the computer can't be reached to say so
   try { data = drop(await get('/data')) || data; idle = data?.idle ?? idle; got = Date.now(); lost = false } catch { lost = true }
-  if (locked) data = null; openReply(); draw()
+  if (locked) data = null; openReply(); draw(); if (!locked && data) manage.refresh()
 }
 async function showBriefing() {
   const id = open(); draw(); if (locked || !id || brief?.id === id) return
-  let b; try { const x = await get('/briefing/' + id); if (!x) return; b = { id, text: x.text } } catch { b = { id, text: null } }
+  let b; try { const x = await get('/briefing/' + id); if (!x) return; b = { id, text: x.text, tasks: x.tasks } } catch { b = { id, text: null } }
   if (open() === id && !locked) { brief = b; draw() }
 }
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (!locked && Date.now() - touched < idle) { tapped = true; touched = Date.now() } })
@@ -295,7 +309,7 @@ async function readState() {
   const next = s ? { ...s, key } : null; if (JSON.stringify(next) === JSON.stringify(state)) return; state = next; redrawTalk()
 }
 function drawTools() { const box = document.getElementById('tools'), x = document.body.classList.contains('map') && writeTo(), at = document.activeElement?.id, kids = x && state?.key === x.key ? tools(state, acts, tuning, () => { tuning = !tuning; drawTools() }) : []; box.hidden = !kids.length; box.replaceChildren(...kids); if (at && !document.getElementById(at)?.matches(':focus')) document.getElementById(at)?.focus({ preventScroll: true }) }
-const moveOn = () => { steps.clear(); acts.clear(); turnDown.clear(); state = null; tuning = false; if (talk && talk.key !== location.hash) talk = null; openReply(); showBriefing(); readTalk() }
+const moveOn = () => { steps.clear(); acts.clear(); turnDown.clear(); if (data && !locked) manage.moved(); state = null; tuning = false; if (talk && talk.key !== location.hash) talk = null; openReply(); showBriefing(); readTalk() }
 addEventListener('hashchange', moveOn)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) look().then(readTalk) })
 setInterval(() => { if (!document.hidden && openTalk()) { readTalk(); readState() } }, 4000)

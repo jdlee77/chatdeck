@@ -8,7 +8,7 @@ import { exec } from "herdr";
 import { S, setS, BIN, btn, mono, putText } from "./common.js";
 import { merge, fill, slashName, commandLine, resolveArgv, KINDS, GATES } from "../bin/commands.mjs";
 
-const io = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout: 310000 })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
+const io = async (args, timeout = 310000) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
 
 // Read the list once (when the chat opens, and after a change), never while drawing.
 export function loadCmds(v, cx) {
@@ -32,9 +32,14 @@ export function runCmd(v, c, cx) {
     if (!v.cmdModal) doRun(v, c, cx); else cx.notify();
   });
 }
+/** Runs a team command that was checked and confirmed: { ok, why }. As long as bin/commandsio.mjs gives it. */
+export async function runTeamCommand(id, team, cwd) {
+  const r = await io(["run", id, "--team", team || "chatdeck", "--cwd", cwd], 2010000);
+  return { ok: r.ok, why: r.ok ? null : (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200) };
+}
 function doRun(v, c, cx) {
   v.cmdModal = null; v.notice = { kind: "info", text: c.name + ": running…" }; cx.notify();
-  io(["run", c.id, "--team", v.p?.team || "chatdeck", "--cwd", cwdOf(v)]).then((r) => { v.notice = { kind: r.ok ? "info" : "fail", text: c.name + (r.ok ? ": done." : ": " + (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200)) }; cx.notify(); });
+  runTeamCommand(c.id, v.p?.team, cwdOf(v)).then((r) => { v.notice = { kind: r.ok ? "info" : "fail", text: c.name + ": " + (r.ok ? "done." : r.why) }; cx.notify(); });
 }
 
 // ---- lists above a message box: Commands (the button) and "/" (lib/slash.js)

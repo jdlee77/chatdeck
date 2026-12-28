@@ -6,6 +6,7 @@ import { S, BIN, DATA, readJson, sendOrQueue, sendingOf, statusOf, bridge, fruga
 import { setModel, setEffort } from "./tune.js";
 import { allows, levelOf, RULES } from "../bin/phonerules.mjs";
 import { samePrompt } from "../bin/phonewarn.mjs";
+import { manage, manages } from "./phonemanage.js";
 import { menuOpen } from "../bin/menu.mjs";
 
 const OK = { ok: true }, no = (why) => ({ ok: false, why });
@@ -31,6 +32,7 @@ const DO = {
 };
 async function take(x, level) {
   if (!allows(level, "full")) return no("off");
+  if (manages(x)) { try { return await manage(x); } catch { return no("unsure"); } }
   if (!Object.hasOwn(DO, x.do) || !statusOf(x.addr)) return no("gone");
   try { return await DO[x.do](x); } catch { return no("unsure"); }
 }
@@ -48,7 +50,7 @@ export async function doForPhone() {
       const x = await readJson(at + "do/" + n); if (!x) continue;
       try { await fs.unlink(at + "do/" + n); } catch { continue; } // the page's program took it back, or another window has it
       if (!(Date.now() - x.at < RULES.handOver)) continue; // nobody waits for it any more
-      await fs.writeFile(at + "do/done/" + n, JSON.stringify(await take(x, level)));
+      const done = take(x, level).then((r) => fs.writeFile(at + "do/done/" + n, JSON.stringify(r))); if (!manages(x)) await done; else done.catch(() => {}); // a team or a shift can take minutes: the conversations don't wait for it
     }
   } finally { busy = false; }
 }

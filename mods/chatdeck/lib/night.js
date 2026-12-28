@@ -7,10 +7,10 @@ import { DATA, S, setS, waiting, mono, readJson, fieldBox } from "./common.js";
 import { btn, tipped } from "./nighttips.js";
 import { lookPower } from "./awake.js";
 import { say, small, labelled, tick, tickBox, chip, frame } from "./parts.js";
-import { ask, oops, openNight, openNightView, commandsOf, chosen, drawSleep, drawRules, inTerminal, waitIn, go, profileMenu } from "./nightkit.js";
+import { ask, oops, openNight, openNightView, commandsOf, chosen, drawSleep, drawRules, startShift, KEEPING, go, profileMenu } from "./nightkit.js";
 import { copyBtn } from "./copy.js";
 import { profileLine, startAfter } from "../bin/profiles.mjs";
-import { left, clock, some, duration } from "../bin/looks.mjs";
+import { left, clock, some, duration, shown } from "../bin/looks.mjs";
 import { listInputs, openCards, openList, tickLists, drawCard, cardSub, drawList } from "./nightlists.js";
 import { drawPlan, noticeOf } from "./nightreset.js";
 import { openMany, drawMany, drawNext, drawRuns } from "./nightmany.js";
@@ -46,8 +46,6 @@ export async function pollNight(force = false) {
     if (!st?.running && !st?.queue && !watched() && ["done", "refused", "failed", "all"].includes(out?.state) && S("nightSeen", null) !== out.at) { setS("nightSeen", out.at); openNight(out.state === "all" ? { runs: out.items } : out.state === "done" ? { dir: out.dir } : out.list ? { list: out.list, why: out.why } : { form: true, why: out.why }); }
   } finally { asking = false; }
 }
-// The briefing without its title and without the commands the buttons stand for.
-export const shown = (text) => String(text ?? "").replace(/^# .*\n+/, "").replace(/## Review, keep or undo\n[\s\S]*?(?=\n## |$)/, "").replace(/\n{3,}/g, "\n\n").trim();
 export const dayPrompt = (n) => "Good morning. You are the Day Shift Lead. Read the Shift Handoff at " + n.handoff.replace(/\\/g, "/") + " in full, then tell me in a few plain sentences where the project stands, what needs my decision, and what you suggest we do first. I'm not a developer. Don't change anything yet. "
   + (n.state === "waiting" ? "The night's work is not in the main branch yet; I still have to choose whether to keep it." : n.state === "kept" ? "I kept the night's work: it is in the main branch." : n.state === "some" ? "I kept only these tasks, now in the main branch: " + (n.kept ?? []).join("; ") + "." : n.state === "undone" ? "I kept the night's work and then took it out again; it is not in the project now." : n.state === "aside" ? "I set the night's work aside; it is not in the main branch." : "");
 const same = (a, b) => String(a ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() === String(b ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -117,21 +115,15 @@ export class Night extends View {
   async planned(cx) { this.after = false; this.p.form = this.p.dir = null; this.mode = "plan"; await this.look(cx); }
   starting() { this.mode = "running"; this.stopping = false; this.st = { running: null, nights: [], outcome: { state: "starting", at: Date.now() } }; }
   start(cx) {
-    const commands = chosen(this.commands, this.more);
-    if (this.after) return this.act("Setting it up…", cx, async (cx) => {
-      const r = await ask("reset-plan", { folder: this.folder, notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(",") });
-      if (!r?.ok) { this.msg = oops(r); return; }
-      if (await waitIn(this, r, "reset-shift", "shift to wait in")) await this.planned(cx);
-    });
-    this.act("Starting…", cx, async (cx) => {
-      const r = await ask("request", { folder: this.folder, until: this.until.value(), notes: this.notes.value(), profile: this.profile, commands, offLimits: this.off.value().split(","), list: Boolean(this.useList) });
-      if (!r?.ok) { this.msg = oops(r); return; }
-      if (await inTerminal("night-shift", ["nightshift.mjs", "start", "--request", r.file], r.repo)) this.starting(); else this.msg = oops(null, "Herdr couldn't open a terminal for the shift.");
+    const after = this.after, o = { folder: this.folder, notes: this.notes.value(), profile: this.profile, commands: chosen(this.commands, this.more), offLimits: this.off.value().split(","), ...(after ? { after } : { until: this.until.value(), list: Boolean(this.useList) }) };
+    this.act(after ? "Setting it up…" : "Starting…", cx, async (cx) => {
+      const r = await startShift(o);
+      if (!r.ok) this.msg = oops(r); else if (after) await this.planned(cx); else this.starting();
     });
   }
   choose(word, o, cx) {
     this.act(word === "keep" ? "Testing it together with your project. This can take a few minutes…" : "Working…", cx, async (cx) => {
-      const dir = this.night.dir, r = await ask(word, { dir, ...o }, 45 * 60000);
+      const dir = this.night.dir, r = await ask(word, { dir, ...o }, KEEPING);
       this.msg = r?.ok ? null : oops(r, "That didn't work. Look at the briefing again before you retry.");
       this.night = (await ask("night", { dir })) ?? this.night;
       if (r?.ok) this.pick = null;

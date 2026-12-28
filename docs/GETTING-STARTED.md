@@ -420,7 +420,22 @@ This is off at first. On the computer, open **Phone page** and choose **Full con
 - **Stop** is above the box while the agent works. Next to it are its **model and effort**. You don't have to choose them: where Jev or Frugal picks, the page says so. Tap the line only if you want something else.
 - **Messages that wait** have **Send now**, **Edit** and **Remove**.
 - **Files and photos:** tap **+** next to the box. Up to 10 with one message, each up to 25 MB. They go to a folder of Chatdeck's own on the computer, not into your project, and are deleted after 7 days. If you want to keep one, ask the agent to copy it into the project. The agent sends what it reads to Anthropic, as with any file. A photo can hold the place where it was taken.
-- Starting or stopping teams and Night Shifts is still only on the computer.
+- **Install and Release** are in the `/` list too. They need the same permissions as on the computer. The page shows the exact command, and you pull the slider to run it.
+
+### Teams and Night Shift from the phone
+
+This needs **Full control** as well.
+
+- **Start a team:** open **Teams**, then **New team**. Choose the project, give it a name and say what it should do. The project has to be open in Chatdeck.
+- **Change a team:** open it and pull the drawer up. Under **Tasks** you see what is open and can add one. Under **Change the team** you add a member, bring back members who ended, pause, stop one member, stop the team or delete it. To go on after a pause, write to the lead.
+- **A team that isn't at work** is under **Teams** too. Open it to resume it, start a lead or delete it.
+- **Start a shift:** open **Night Shift**, then **New Night Shift**. It asks what the window on the computer asks. The less common choices are under **More choices**. A shift that waits for your limit can be started now or cancelled.
+- **Stop a shift:** the button is under the shift.
+- **Keep or discard a night:** the buttons are under its Morning Briefing: **Keep all**, **Keep some…** or **Discard…**. Keeping tests the night's work together with your project first, which can take minutes. You can close the page meanwhile.
+- **The slider** is there for stopping, deleting, keeping and discarding, because you can't simply take those back.
+- **The odometer in a team** counts the tokens the team used in this session, which began with its lead's conversation. Members who left count too, and so does the conversation that is read again at every step, so the number grows fast.
+
+**Still only on the computer:** permission rules, resuming by itself, linked teams, how a team is billed, approving a Reset List and changing profiles.
 
 **Want it to do less for now?** At the bottom of the main page, open **What this page may do**. You can go down a level or switch the page off. To allow more again, you need the computer.
 

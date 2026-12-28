@@ -16,7 +16,7 @@ import { askFor, lookList, approve, approvedList, readList } from './resetlist.m
 import { projectOf } from './project.mjs'
 import { look, mayAsk } from './resetcard.mjs'
 import { makePlan, changePlan, lookPlan, canWait, planned, lookQueue, cutQueue, missed, finish } from './resetplan.mjs'
-import { openShift, allShifts, toShow, SHOWN, reviewOf, keep, discard, bringBack, sweep } from './nightmorning.mjs'
+import { openShift, allShifts, toShow, SHOWN, reviewOf, finished, keep, discard, bringBack, sweep } from './nightmorning.mjs'
 import { isMain, answer } from './program.mjs'
 
 const about = ({ s, review }) => ({ dir: s.dir, project: basename(s.repo), repo: s.repo, name: s.night.name, start: s.start0, ...review, handoff: docOf(s, 'handoff') })
@@ -154,7 +154,7 @@ export function state(env = process.env) {
 }
 export function night(dir, env = process.env) {
   const s = openShift(dir, env), st = standing(events(s.dir)), f = docOf(s, 'briefing')
-  return { ...about({ s, review: reviewOf(s) }), text: existsSync(f) ? readFileSync(f, 'utf8') : 'There is no briefing for this night.', tasks: st.tasks.filter((t) => t.state === 'done').map((t) => ({ id: t.id, title: t.title, done: t.done })) }
+  return { ...about({ s, review: reviewOf(s) }), text: existsSync(f) ? readFileSync(f, 'utf8') : 'There is no briefing for this night.', tasks: finished(st) }
 }
 export async function desk(word, o = {}, env = process.env) {
   if (word === 'state') return state(env)

@@ -1,4 +1,4 @@
-// Members who ended and can come back into their own conversations (pure: no Herdr imports, so scripts/test-resumable.mjs runs it).
+// Members who ended and can come back into their own conversations (pure: no imports: lib/coord.js and the phone page use it).
 // The latest start per name; a member not running that is not a short helper. `stopped` marks one that "team stop" ended on purpose:
 // it is offered too, but a Herdr restart or "Resume team" does not bring it back by itself.
 export function resumableOf(log, liveNames) {

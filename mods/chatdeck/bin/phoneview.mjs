@@ -1,6 +1,6 @@
 // What the phone page may show (specs/phone-page.md), picked field by field. PURE. Nothing gets on the page by being in the data:
 // a new field in Chatdeck stays off it until it is named here.
-import { STATUSES } from './looks.mjs'
+import { STATUSES, shown } from './looks.mjs'
 import { parentOf } from './subtasks.mjs'
 import { parseRelay } from './wrapped.mjs'
 import { hide } from './hide.mjs'
@@ -29,15 +29,16 @@ const member = (m) => ({ name: text(m?.name) || 'No name', role: text(m?.role), 
 const tie = (x) => ({ a: text(x?.a), b: text(x?.b), n: num(x?.n) ?? 0, direct: num(x?.direct) ?? 0, via: num(x?.via) ?? 0, recent: num(x?.recent) ?? 0 })
 /** What a team asks the person: shown whole, so it can name code and files. Its Details stay on the computer. desk: it is only answered there; undo: the choice can be undone. */
 const question = (q) => ({ id: text(q?.id), from: text(q?.from), at: num(q?.at), q: text(q?.q) || 'A question', why: text(q?.why), many: q?.many === true, more: q?.more === true, desk: q?.desk !== false, undo: q?.undo === true, options: list(q?.options).map((o) => ({ name: text(o?.name) || '', note: text(o?.note), best: o?.best === true })) })
-const team = (x) => ({ ...group(x), id: text(x?.id), questions: list(x?.questions).map(question), members: list(x?.members).map(member), ties: list(x?.ties).map(tie) })
-/** Spaces and teams: a name and how many conversations are in each state. No titles of conversations and no folders. */
-export const pickNow = (n) => ({ at: num(n?.at), spaces: list(n?.spaces).map(group), teams: list(n?.teams).map(team) })
+const team = (x) => ({ ...group(x), id: text(x?.id), questions: list(x?.questions).map(question), members: list(x?.members).map(member), ties: list(x?.ties).map(tie), tokens: num(x?.tokens) })
+/** Spaces and teams: a name and how many conversations are in each state. No titles of conversations and no folders. With Full control (all) also the teams with nobody at work, and by what name a project is asked for. */
+export const pickNow = (n, all = false) => ({ at: num(n?.at), spaces: list(n?.spaces).map((x) => (all ? { ...group(x), id: text(x?.id) } : group(x))), teams: list(n?.teams).map(team), ...(all && { resting: list(n?.resting).map((x) => ({ id: text(x?.id), name: text(x?.name) || 'No name' })) }) })
 /** The account's two limits, each { p: percent, resets: ms } or null, and the tokens used since the weekly one began. */
 const limit = (m) => (num(m?.p) != null && num(m.resets) != null ? { p: m.p, resets: m.resets } : null)
 export const pickUse = (u) => ({ five: limit(u?.five), week: limit(u?.week), tokens: num(u?.tokens) })
 /** v: what bin/nightview.mjs says about a shift. */
 export function pickShift(v) {
   if (!v) return null
+  if (v.phase === 'planned') return { phase: 'planned', at: num(v.at), project: text(v.project) }
   if (!v.lead) return { phase: text(v.phase) } // not why it didn't start: that can name folders and commands
   return { phase: text(v.phase), end: num(v.end), broke: v.broke === true, done: num(v.done), working: num(v.working), parked: num(v.parked), meters: { five: meter(v.meters?.five), week: meter(v.meters?.week) },
     lead: { model: text(v.lead.model), busy: v.lead.busy === true, step: text(v.lead.step) },
@@ -45,7 +46,7 @@ export function pickShift(v) {
 }
 /** The list of briefings. One is asked for by its id, never by a path. */
 export const pickNights = (l) => list(l).map((n) => ({ id: text(n.id), project: text(n.project), name: text(n.name), done: num(n.done), parked: num(n.parked), state: text(n.state) }))
-export const pickBriefing = (n) => (n ? { id: text(n.id), text: text(n.text) || 'There is no briefing for this night.' } : null)
+export const pickBriefing = (n, all = false) => (n ? { id: text(n.id), text: (all ? shown(n.text) : text(n.text)) || 'There is no briefing for this night.', ...(all && { tasks: list(n.tasks).map((t) => ({ id: text(t.id), title: text(t.title), done: text(t.done) })) }) } : null)
 
 // ---- what agents say (only when the computer allows reading) ----
 // With Full control (all) it is what the chat on the computer shows, passwords and keys hidden the same way. Else: what was written, without blocks of code: those hold files, commands and their output. What looks like a password or a key is hidden, before and after the blocks are taken out.
@@ -78,6 +79,16 @@ export const pickChats = (l) => list(l).map((c) => ({ id: text(c.id), name: text
 export const pickState = (s) => s && { status: STATUSES.includes(s.status) ? s.status : 'idle', sending: s.sending ? whole(s.sending) : null, queue: list(s.queue).map((x) => ({ id: text(x.id), text: whole(x.text), same: whole(x.text) === x.text, failed: text(x.failed) })),
   prompt: s.prompt ? { id: text(s.prompt.id), question: whole(s.prompt.question), context: whole(s.prompt.context), raw: s.prompt.raw === true, options: list(s.prompt.options).map((o) => whole(o.label)) } : null,
   model: s.model ? { name: text(s.model.display_name) ?? text(s.model.id), key: MODELS.find(([x]) => String(s.model.id).toLowerCase().includes(x))?.[0] ?? null } : null, effort: LEVELS.includes(s.effort) ? s.effort : null, auto: s.auto === true, jev: s.picked === 'jev' }
+// ---- teams and shifts, with Full control (bin/phonemanage.mjs) ----
+/** What a team has to do and who can come back into their conversations. */
+export const pickWork = (w) => (w ? { tasks: list(w.tasks).map((t) => ({ id: text(t.id), title: text(t.title) || 'No title', status: text(t.status), owner: text(t.owner) })), done: num(w.done) ?? 0, back: list(w.back).map((x) => ({ name: text(x.name), stopped: x.stopped === true })) } : null)
+/** What the form for a shift needs to know about a project. No folders. */
+export const pickForm = (r) => (!r?.ok ? { ok: false, say: told(r?.say) } : { ok: true, name: text(r.name), bad: told(r.bad), dirty: r.dirty === true, until: text(r.until), off: text(r.off), list: r.list?.approved === true ? num(r.list.tasks) : null, resets: num(r.resets), profile: text(r.profile), after: text(r.after), sleep: text(r.sleep), rules: text(r.rules),
+  commands: list(r.commands).map((c) => ({ line: text(c.line), on: c.on === true, fresh: c.fresh === true })), profiles: list(r.profiles).map((p) => ({ id: text(p.id), name: text(p.name), line: text(p.line) })) })
+/** What was asked for and takes long, or lately did. */
+export const pickJobs = (l) => list(l).map((j) => ({ id: text(j.id), key: text(j.key), what: whole(j.what), state: text(j.state), why: text(j.why), say: told(j.say) }))
+/** Words of a program on the computer, for the person. */
+export const told = (x) => (text(x) ? whole(x).slice(0, 600) : null)
 /** An agent's commands and skills. text: one of Chatdeck's own, which puts this in the box. */
 export const pickCommands = (r) => (r?.ok ? { ok: true, rows: list(r.rows).map((c) => ({ name: text(c.name), what: text(c.what), hint: text(c.hint), also: list(c.also).filter(text), text: text(c.own?.text) })) } : { ok: false, why: text(r?.why) })
 /** The messages between two members, from the team's log. */

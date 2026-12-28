@@ -5,6 +5,8 @@ import { duration } from './looks.mjs'
 export const LIMITS = { workers: [1, 4], minutes: [10, 480], week: [1, 50], five: [10, 100], speakUp: [50, 90] }
 /** Those limits in words: "1 to 4". */
 export const span = (k) => (k === 'minutes' ? LIMITS.minutes[0] + ' minutes to ' + LIMITS.minutes[1] / 60 + ' hours' : LIMITS[k].join(' to '))
+/** Under every start form: what a team can never do. */
+export const ALWAYS_OFF = 'Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake.'
 /** The most tasks on a Reset List. */
 export const MAX_TASKS = 5
 /** After the 5-hour limit resets, a notice comes and a waiting shift starts this much later. */

@@ -78,7 +78,7 @@ await t('stop, the messages that wait, the model and the effort', async () => {
 })
 await t('the commands are asked once a minute for each folder, with Chatdeck\'s own texts', async () => {
   let n = 0, now = 0, ok = true; const own = () => [{ id: 'catchup', name: 'Catch me up', kind: 'prompt', text: 'Catch me up.' }, { id: 'release', name: 'Release', kind: 'team', argv: ['x'] }], c = phoneCommands(async () => { n++; return ok ? { ok, rows } : { ok, why: 'No.' } }, own, () => now)
-  assert.deepEqual((await c('/a')).rows.map((x) => x.name), ['/ship', '/tdd', '/cd-catchup']); await c('/a'); assert.equal(n, 1); await c('/b'); assert.equal(n, 2); now = 60001; ok = false; assert.deepEqual(await c('/a'), { ok: false, why: 'No.' }); ok = true; assert.equal((await c('/a')).ok, true); assert.equal((await c(null)).ok, false)
+  assert.deepEqual((await c('/a')).rows.map((x) => x.name), ['/ship', '/tdd', '/cd-catchup', '/cd-release']); await c('/a'); assert.equal(n, 1); await c('/b'); assert.equal(n, 2); now = 60001; ok = false; assert.deepEqual(await c('/a'), { ok: false, why: 'No.' }); ok = true; assert.equal((await c('/a')).ok, true); assert.equal((await c(null)).ok, false)
 })
 await t('each level has what the ones before it have', () => {
   assert.deepEqual(['status', 'read', 'answer', 'full'].map((l) => ['read', 'answer', 'full'].map((x) => allows(l, x))), [[false, false, false], [true, false, false], [true, true, false], [true, true, true]])

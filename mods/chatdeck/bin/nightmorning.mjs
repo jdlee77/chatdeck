@@ -39,6 +39,8 @@ export function shiftFolders(env = process.env) {
 export const allShifts = (env = process.env) => shiftFolders(env).flatMap((s) => { try { return [{ s, review: reviewOf(s) }] } catch { return [] } })
 /** What the nights of this project that wait for a review have done: [{ night, tasks: [title], files }]. */
 export const waitingWork = (repo, env = process.env) => shiftFolders(env).filter((s) => s.repo === repo).flatMap((s) => { try { if (reviewOf(s).state !== 'waiting') return []; const done = standing(events(s.dir)).tasks.filter((t) => t.state === 'done'); return [{ night: s.night.name, tasks: done.map((t) => t.title), files: [...new Set(done.flatMap((t) => changedIn(repo, t.commit)))] }] } catch { return [] } })
+/** The finished tasks of a night, to choose from. */
+export const finished = (st) => st.tasks.filter((t) => t.state === 'done').map((t) => ({ id: t.id, title: t.title, done: t.done }))
 /** The ones a list shows, and how many of them. */
 export const toShow = (x) => x.review.state !== 'running' && x.review.state !== 'gone', SHOWN = 12
 

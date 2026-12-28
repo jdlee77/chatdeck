@@ -89,7 +89,7 @@ await t('a start that is refused says why, for the window', async () => {
 })
 
 // ---- the window ----
-const ui = await stubUi(), { Night, summary, shown, dayPrompt } = await ui.load('night.js'), { left } = await ui.load('../bin/looks.mjs')
+const ui = await stubUi(), { Night, summary, dayPrompt } = await ui.load('night.js'), { left, shown } = await ui.load('../bin/looks.mjs')
 const inp = (v = '') => ({ v, value() { return this.v }, set_value(x) { this.v = x } }), cx = { notify() {}, sleep: async () => {}, spawn(f) { this.last = f(this); return this.last } }
 let sent
 const host = (answers = {}) => { sent = []; ui.host.set({ shared: { 'chatdeck.night': null }, setShared() {}, appHome: () => '/a', spaces: [{ id: 's1', name: 'Bill', folder: '/p', active: true }], openOverlay: () => 'o', closeOverlay() { sent.push(['closed']) }, run: async (...a) => { sent.push(['run', ...a]) }, hc: async (a) => { sent.push(['hc', a]); return { code: 0, stdout: '{}' } }, exec: async (_n, a) => { sent.push([a[1], a[2] ? JSON.parse(a[2]) : null]); return { stdout: JSON.stringify(answers[a[1]] ?? {}) } } }) }

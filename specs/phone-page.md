@@ -65,12 +65,12 @@ Off until you choose **Read and answer** in the same place.
 
 ## Full control: your agents
 
-Off until you choose **Full control** in the same place. Files, photos, and starting or stopping teams and shifts are still a plan, see below.
+Off until you choose **Full control** in the same place. Teams and Night Shifts have their own part below.
 
 - Open a team member, or an ordinary conversation under **Now**. The box to write in is under the conversation. What is typed for each agent is kept until the page is closed or locked.
 - **It goes the way a message typed in Chatdeck goes:** at once, or in the same queue when the agent is working. The page shows what is being sent, what waits and what failed. `bin/phonesend.mjs` checks a message and leaves it in a folder;
   Chatdeck takes it within a second and looks at the level once more. What it doesn't take within 15 seconds is taken back, so nothing is sent late.
-- **Skills with `/`:** the list of `bin/slash.mjs`, asked in the agent's own folder, with Chatdeck's own texts. Chatdeck's commands that run something (Install, Release, the summary card) aren't in it yet.
+- **Skills with `/`:** the list of `bin/slash.mjs`, asked in the agent's own folder, with Chatdeck's own texts. Install and Release go through the check of `bin/commandsio.mjs`, as on the computer: a missing permission is refused in the same words. Else the page shows the exact line with the slider, and it runs only if the line is still the same. The summary card isn't in the list: it is something of the window.
 - **Two warnings,** which the computer decides on, not the page. For an agent that isn't the lead: once for each agent. For a message that reads like it lets something out, in or away: each time, with a slider that has to be pulled to its end.
   The words are those of `bin/qshape.mjs`; for a skill, what its description says counts too. What an agent does by itself afterwards isn't covered.
 - **It shows what the chat on the computer shows:** code, steps with their command and output, and ordinary conversations. What looks like a password or a key is hidden there too.
@@ -80,13 +80,23 @@ Off until you choose **Full control** in the same place. Files, photos, and star
 - **A team's question that reads like a permission** can be answered, each time after its warning and the slider. The team gets it as a permission (`team answer --phone --permission`), a release too.
 - Everything that is done is in the list on the computer.
 
+## Full control: teams and Night Shift
+
+- **Teams:** start one in a project that is open in Chatdeck, pause, stop, resume and delete it, start a lead, add or stop a member, see the open tasks and add one. Teams with nobody at work are in the list too.
+- **Night Shift:** start one now or after the reset, stop it, start or cancel one that waits. Under a Morning Briefing: keep all, keep some, discard, bring back.
+- **The same buttons:** `lib/teamdo.js` and `lib/nightkit.js` have what the buttons on the computer do, and `lib/phonemanage.js` calls them. `bin/phonemanage.mjs` first checks each request against what is on the page and says what needs a warning. No folder and no address gets to the page: a project is asked for by its id.
+- **With the slider:** stopping a team or a member, deleting a team, stopping a shift, keeping and discarding a night. Keeping has one because it changes the project's main branch.
+- **What takes long** goes on when the page is closed. After 8 seconds the page says that it is being worked on, and later how it went (`bin/phonehand.mjs`). One thing at a time for each team and night.
+- **The odometer of a team** counts its members' conversations, helpers' included, from the start of its lead's conversation, and those of members who left since. It counts as Reports does (`bin/usage.mjs`).
+- **Only on the computer:** permission rules, resuming by itself, links between teams, billing, approving a Reset List, profiles, and "Start my day".
+
 ## Turning it down from the phone
 
 At the bottom of the drawer, **What this page may do** goes down a level or switches the page off, after a slider. It can't go up: that, the PIN and the Tailscale account stay at the computer.
 
 ## What it can't do
 
-It can't start or stop a team or a shift, and not keep or discard a night. The page's program has no code for that, so a mistake in the page can't cause it. What it can change is in `bin/phoneanswer.mjs` and `bin/phonesend.mjs`, and it can lower its own level. An agent can do more than the page, when Full control lets you ask it.
+It can't change permission rules, settings, the PIN or profiles, and it can't allow itself more. The page's program has no code for that, so a mistake in the page can't cause it. What it can change is in `bin/phoneanswer.mjs`, `bin/phonesend.mjs` and `bin/phonemanage.mjs`, and each looks at the level first. An agent can do more than the page, when Full control lets you ask it.
 
 ## Who can reach it
 
@@ -225,7 +235,7 @@ In the place of a chat with leads only.
 1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list. Built; tried on Linux with a real Chatdeck and running conversations, not yet on a real phone.
 2. **The controls of a conversation:** its permission prompts and questions, stop, what is queued, model and effort. Going down a level or switching the page off. Built; on Linux a real Claude Code asked for a permission, got it from the page and went on, and was stopped; its model and effort changed. Its replies came from a stand-in. Not yet on a real phone.
 3. **Files and photos:** up to 10 with a message. They leave the phone when it is sent. A photo in Apple's own format becomes a JPEG first, since agents can't read the other. Built; on Linux a real Claude Code got a photo and a text file and read both, and a file of 8 days old was deleted. Not yet on a real phone.
-4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard.
+4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard. Built, see above. Tried through the page on Linux with a real Chatdeck: a team was stopped and deleted, a task added, a shift started and stopped, and a night discarded, brought back and kept. Its agents were stand-ins. Starting a team or a member and Release were only tested with a stand-in for Herdr. Not yet on a real phone.
 
 No control is written twice: each goes through the same program or code as the button at the computer.
 

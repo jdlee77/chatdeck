@@ -4,6 +4,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, run, terminals, spaces, checking, exec } from "herdr";
 import { S, setS, BIN, DATA, openCoord, btn, ICON, openConvo, openPast, resumePast, archivePast, deletePast, transcriptPath, convos, bridge, readJson, hiddenNow, hideItem, showItem, wakeItem } from "./common.js";
+import { deleteTeam } from "./teamdo.js";
 import { norm as hiddenOf, liveHidden, pastHidden } from "./hiding.js";
 import { openCleanup } from "./cleanup.js";
 
@@ -145,7 +146,7 @@ export class RowMenu extends View {
       return box.child(div().px(8).pt(6).pb(4).text_size(12.5).line_height(1.4).text_color(t.foreground).child("Delete the team \"" + this.currentName() + "\"?" + (n ? " Its " + (n === 1 ? "running session stops" : n + " running sessions stop") + "." : "") + " Its log, board and questions move to chatdeck-data\\trash."))
         .child(h_flex().px(6).pb(6).pt(2).gap(6).justify_end()
           .child(btn(t, "tm-no", "Cancel", () => this.close()))
-          .child(btn(t, "tm-yes", "Delete", (_e, cx) => { this.busy = "Deleting…"; cx.notify(); cx.spawn(async () => { await exec("node", [BIN() + "/team.mjs", "delete", "--team", p.team, "--force"], { timeout: 60000 }).catch(() => {}); showItem({ kind: "team", id: p.team }); if (S("team", null) === p.team) setS("team", null); this.close(); }); }, "amber")));
+          .child(btn(t, "tm-yes", "Delete", (_e, cx) => { this.busy = "Deleting…"; cx.notify(); cx.spawn(async () => { await deleteTeam(p.team); this.close(); }); }, "amber")));
     }
     return box
       .child(this.item(t, "tm-open", "coord", "Open", () => { openCoord(p.team); this.close(); }))

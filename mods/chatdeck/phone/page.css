@@ -64,7 +64,7 @@ button:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outl
 .face canvas { width: 62px; height: 62px; }
 .face b { position: absolute; inset: 0; display: grid; place-items: center; }
 .count { display: flex; justify-content: center; align-items: center; gap: 9px; margin-top: 6px; }
-.count[hidden], .one .count { display: none; }
+.count[hidden] { display: none; }
 .count .quiet { font-size: 12px; line-height: 1.35; }
 .odo { display: inline-flex; align-items: center; font: 600 18px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-shadow: none; }
 .wheel { position: relative; width: 16px; height: 26px; margin: 0 .5px; overflow: hidden; border-radius: 3px; background: var(--surface); }
@@ -175,3 +175,17 @@ blockquote { margin: 10px 0; padding: 10px 14px; border-left: 3px solid var(--ac
 .tools + .quiet, #tools p + .quiet { margin-top: 8px; }
 .tools .stop { flex: none; margin-left: auto; min-height: 44px; padding: 0 18px; box-shadow: inset 0 0 0 1px var(--blocked); color: var(--blocked); }
 .tune { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; min-width: 0; text-align: left; font-size: 14px; color: var(--muted); }
+/* Forms, and what is done to teams and shifts. */
+.field { display: block; margin-top: 14px; }
+.field > span { display: block; margin-bottom: 6px; }
+.field > .quiet { margin: 6px 0 0; }
+.field input, .field select, .field textarea { display: block; width: 100%; min-height: 48px; margin: 0; padding: 10px 12px; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.field option { color: var(--foreground); background: var(--surface); }
+.choices-more { margin-top: 10px; padding: 0; }
+.task + .task { margin-top: 10px; }
+.job { margin: 0 0 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.busy { border-color: var(--accent); }
+.part > .card { margin-top: 8px; }
+#choice { margin-top: 20px; }
+#choice .card { margin-top: 10px; }
+#write pre { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }

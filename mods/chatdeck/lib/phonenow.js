@@ -29,11 +29,12 @@ function mapOf(tm, members, now) {
 const whatShows = ({ spaces, live, teams, members, hidden }) => visibility(hidden, { spaces, live, teams, members });
 /** The ordinary conversations the sidebar shows, with the name of their space. PURE. */
 export function chatsOf(o) { const vis = whatShows(o), space = new Map(o.spaces.map((s) => [s.id, s.name])), team = new Set(o.members.map((m) => m.address)); return o.live.filter((c) => !team.has(c.address) && vis.space(c.space) && vis.convo(c)).map((c) => ({ ...c, space: space.get(c.space) })); }
-/** { at, spaces: [{ name, counts }], teams: [{ id, name, counts, members, ties, questions }] }. Only teams with someone at work are there. teams: with their log, board and open questions. PURE. */
+/** { at, spaces: [{ name, id: when it is a project on this computer, counts }], teams: [{ id, name, counts, members, ties, questions }], resting: [{ id, name }] }. Teams with nobody at work are in resting, the newest first. teams: with their log, board and open questions. PURE. */
 export function countUp({ spaces, live, teams, members, hidden, now }) {
   const own = teams.filter((tm) => !tm.system && !tm.id.startsWith("selftest-")), vis = whatShows({ spaces, live, teams: own, members, hidden });
-  return { at: now, spaces: spaces.filter((s) => vis.space(s.id)).map((s) => ({ name: s.name, counts: tally(live.filter((c) => c.space === s.id && vis.convo(c))) })),
-    teams: own.map((tm) => [tm, waiting(tm, members.filter((m) => m.team === tm.id))]).filter(([tm, ms]) => ms.length && vis.team(tm)).map(([tm, ms]) => ({ id: tm.id, name: tm.name, counts: tally(ms), ...mapOf(tm, ms, now) })) };
+  return { at: now, spaces: spaces.filter((s) => vis.space(s.id)).map((s) => ({ name: s.name, id: s.folder && !s.machine ? s.id : null, counts: tally(live.filter((c) => c.space === s.id && vis.convo(c))) })),
+    teams: own.map((tm) => [tm, waiting(tm, members.filter((m) => m.team === tm.id))]).filter(([tm, ms]) => ms.length && vis.team(tm)).map(([tm, ms]) => ({ id: tm.id, name: tm.name, counts: tally(ms), ...mapOf(tm, ms, now) })),
+    resting: own.filter((tm) => !members.some((m) => m.team === tm.id) && vis.team(tm)).sort((a, b) => String(b.started).localeCompare(String(a.started))).slice(0, 20).map((tm) => ({ id: tm.id, name: tm.name })) };
 }
 /** While reading is allowed at the computer: where the conversations are of the members that are on the page. With Full control also how to reach them, and the ordinary
  *  conversations the sidebar shows (chats). Else that list isn't there. The page itself gets no file, folder or address. */
@@ -57,7 +58,7 @@ export async function tellPhone(now = false) {
     tm.questions = await openQuestions(tm.id); tm.asks = tm.questions.length;
     tm.log = await teamLog(tm.id); tm.board = await readJson(DATA() + "/teams/" + tm.id + "/board.json");
   }
-  const all = { spaces: spaces().map((s) => ({ id: s.id, name: s.name })), live: convos(), teams, members, hidden: away, now: Date.now() }, seen = countUp(all);
+  const all = { spaces: spaces().map((s) => ({ id: s.id, name: s.name, folder: s.folder, machine: s.machine })), live: convos(), teams, members, hidden: away, now: Date.now() }, seen = countUp(all);
   await fs.writeFile(at + "now.json", JSON.stringify(seen)); await tellTalks(at, seen, members, chatsOf(all));
   const run = await readJson(at + "run.json"); if (run?.pid && Date.now() - run.beat < 20000) return;
   if (!now && Date.now() - tried < 60000) return;

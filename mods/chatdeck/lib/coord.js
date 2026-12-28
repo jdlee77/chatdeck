@@ -3,7 +3,8 @@
 // click a member for its chat on the right. The log on the far right folds away.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { resumableOf } from "./resumable.js";
+import { resumableOf } from "../bin/resumable.mjs";
+import { team, newTeam, startMember, addTask, resumeTeam, startLead, pauseTeam, stopTeam, deleteTeam } from "./teamdo.js";
 import { asShaped } from "../bin/qshape.mjs";
 import { closingOf } from "./keeps.js";
 import { openCopy } from "./copy.js";
@@ -12,9 +13,9 @@ import { artifactsFold, readTeamArtifacts } from "./artifacts.js";
 import { waitingRows } from "./waiting.js";
 import { SlashList } from "./slash.js";
 import { isCommand } from "../bin/slash.mjs";
-import { theme, terminals, spaces, exec, readTextFile, checking, hc, run, settings, pickFolder } from "herdr";
+import { theme, terminals, spaces, exec, readTextFile, checking, run, settings, pickFolder } from "herdr";
 import { deadlineLeft, unlockText } from "./deadline.js";
-import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, send, mono, hhmm, railFolded, span, openConvo, ago, liveMembers, folderOf, sendOrQueue, useCx } from "./common.js";
+import { S, setS, selOf, setSelOf, patchS, teamLog, listTeams, isCoord, onScreen, helperJob, currentConvo, BIN, DATA, watchStale, statusColor, statusWord, dot, btn, iconBtn, ICON, mono, hhmm, railFolded, span, openConvo, ago, liveMembers, folderOf, sendOrQueue, useCx } from "./common.js";
 
 // Narrower than this (logical px) and Coordination shows one thing at a time: the team, a member's chat, or the log.
 const NARROW = 720;
@@ -261,21 +262,14 @@ export class Coord extends View {
 
   addMember(cx) {
     const id = this.teamId();
-    const name = this.mNameIn.value().trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-    const role = this.mRoleIn.value().trim() || "implementer", task = this.mTaskIn.value().trim();
     if (!id || this.adding === "starting") return;
-    if (!name || !task) { this.adding = "Give it a name and what it's responsible for."; cx.notify(); return; }
     this.adding = "starting"; cx.notify();
-    const args = [BIN() + "/team.mjs", "start", name, task, "--role", role, "--team", id];
-    if (this.addModel) args.push("--model", this.addModel);
-    if (this.addEffort) args.push("--effort", this.addEffort);
     cx.spawn(async (cx) => {
-      const r = await exec("node", args, { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) {
+      const r = await startMember(id, { name: this.mNameIn.value(), role: this.mRoleIn.value().trim(), task: this.mTaskIn.value().trim(), model: this.addModel, effort: this.addEffort });
+      if (r.ok) {
         this.adding = false; this.mNameIn.set_value(""); this.mRoleIn.set_value(""); this.mTaskIn.set_value(""); this.addModel = null; this.addEffort = null;
-        let a = null; try { a = JSON.parse(r.stdout).address; } catch {}
-        this.load(cx); if (a) this.select(a, cx);
-      } else this.adding = "Couldn't start it: " + String(r.stderr || r.stdout || "").trim().replace(/^team: /, "").slice(0, 200);
+        this.load(cx); if (r.out?.address) this.select(r.out.address, cx);
+      } else this.adding = r.why;
       cx.notify();
     });
   }
@@ -283,7 +277,8 @@ export class Coord extends View {
   addTask(cx) {
     const title = this.taskIn.value().trim(); if (!title) return;
     this.taskIn.set_value("");
-    this.teamCmd(["task", "add", title, ...(this.taskFor ? ["--for", this.taskFor] : [])], cx, (r) => { this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200); });
+    const id = this.teamId(); if (!id) return;
+    cx.spawn(async (cx) => { this.boardErr = (await addTask(id, title, this.taskFor)).why ?? null; this.load(cx); cx.notify(); });
   }
   boardView(t, ms) {
     const COLS = [["todo", "To do", t.dim], ["doing", "Doing", t.working], ["review", "Review", PURPLE], ["blocked", "Blocked", t.blocked], ["done", "Done", t.done]];
@@ -375,7 +370,7 @@ export class Coord extends View {
   teamCmd(args, cx, after) {
     const id = this.teamId(); if (!id) return;
     cx.spawn(async (cx) => {
-      const r = await exec("node", [BIN() + "/team.mjs", ...args, "--team", id], { timeout: 120000 }).catch((e) => ({ code: 1, stderr: String(e) }));
+      const r = await team([...args, "--team", id], { timeout: 120000 });
       if (after) after(r, cx);
       this.load(cx); cx.notify();
     });
@@ -399,7 +394,7 @@ export class Coord extends View {
     return div().id("cm-" + m.address).absolute().left(0).top(top).w(150).p(4).rounded(8).border(1).border_color(t.border).bg(t.popover ?? t.surface).shadow_lg()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(div().id("cm-go-" + m.address).px(8).h(26).flex().items_center().rounded(6).cursor_pointer().hover((h) => h.bg(t.hover)).text_size(12).text_color(t.foreground).child(label)
-        .on_click((_e, cx) => { cx.stop_propagation(); this.cardMenu = null; this.teamCmd(["convert", m.name, toMember ? "--member" : "--helper"], cx, (r) => { this.boardErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim().slice(0, 200); }); }));
+        .on_click((_e, cx) => { cx.stop_propagation(); this.cardMenu = null; this.teamCmd(["convert", m.name, toMember ? "--member" : "--helper"], cx, (r) => { this.boardErr = r.why; }); }));
   }
   // Billing project: the label ActivityWatch bills this team's focused time to; empty clears it (time then goes to the team's own name).
   saveBilling(cx) {
@@ -411,7 +406,7 @@ export class Coord extends View {
   answerQ(qid, text, cx) {
     if (!text) return;
     if (this.answering === qid) { this.answering = null; this.answerIn.set_value(""); }
-    this.teamCmd(["answer", qid, text], cx, (r) => { this.panelErr = r.code === 0 ? null : String(r.stderr || "").replace(/^team: /, "").trim(); });
+    this.teamCmd(["answer", qid, text], cx, (r) => { this.panelErr = r.why; });
   }
   loadPerms(cx) {
     this.perms = { loading: true }; cx.notify();
@@ -422,19 +417,17 @@ export class Coord extends View {
     const id = this.teamId(); if (!id) return;
     this.links = { loading: true }; cx.notify();
     cx.spawn(async (cx) => {
-      const run = (args) => exec("node", [BIN() + "/team.mjs", ...args], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      const [l, all] = [await run(["links", id]), await run(["teams"])];
-      try { this.links = { linked: JSON.parse(l.stdout).linked || [], teams: JSON.parse(all.stdout).map((x) => ({ id: x.id, name: x.name })) }; }
-      catch { this.links = { error: String(l.stderr || all.stderr || "could not read the links").replace(/^team: /, "").trim().slice(0, 200), linked: [], teams: [] }; }
+      const [l, all] = [await team(["links", id]), await team(["teams"])];
+      this.links = l.out && all.out ? { linked: l.out.linked || [], teams: all.out.map((x) => ({ id: x.id, name: x.name })) } : { error: l.why || all.why || "could not read the links", linked: [], teams: [] };
       cx.notify();
     });
   }
   changeLink(verb, other, cx) {
     const id = this.teamId(); if (!id) return;
     cx.spawn(async (cx) => {
-      const r = await exec("node", [BIN() + "/team.mjs", verb, id, other], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      if (r.code === 0) this.loadLinks(cx);
-      else { this.links = { ...(this.links || {}), loading: false, error: String(r.stderr || "").replace(/^team: (refused: )?/, "").trim().split("\n")[0] }; cx.notify(); }
+      const r = await team([verb, id, other]);
+      if (r.ok) this.loadLinks(cx);
+      else { this.links = { ...(this.links || {}), loading: false, error: r.why.split("\n")[0] }; cx.notify(); }
     });
   }
   changePerms(add, remove, cx) {
@@ -513,12 +506,12 @@ export class Coord extends View {
         // T221: Permissions moved here from the header; the panel it opens is unchanged.
         .child(btn(t, "pm", "Permissions", (_e, cx) => { this.panel = "perms"; this.loadPerms(cx); }))
         .child(btn(t, "ng", "New goal", (_e, cx) => { this.panel = null; if (lead) this.select(lead.address, cx, true); }))
-        .child(btn(t, "ps", "Pause team", (_e, cx) => { this.panel = null; if (lead) send(lead.address, "Pause the team: ask every worker to stop after its current step and wait."); cx.notify(); }))
-        .child(div().id("stop-h").tooltip("Ends every session. Resume team brings them back where they left off.").child(btn(t, "sp", "Stop team", (_e, cx) => { this.panel = null; for (const m of ms) hc(["kill", m.address]); cx.notify(); }, "amber")))
+        .child(btn(t, "ps", "Pause team", (_e, cx) => { this.panel = null; pauseTeam(this.teamId()); cx.notify(); }))
+        .child(div().id("stop-h").tooltip("Ends every session. Resume team brings them back where they left off.").child(btn(t, "sp", "Stop team", (_e, cx) => { this.panel = null; stopTeam(this.teamId()); cx.notify(); }, "amber")))
         // Deleting asks once more in place: it stops every session and moves the team's files to chatdeck-data/trash/teams.
         .child(this.confirmDel
           ? h_flex().gap(6).items_center().child(div().text_size(12).text_color(t.blocked).child("Delete this team" + (ms.length ? " and stop its " + ms.length + " sessions" : "") + "?"))
-            .child(btn(t, "dt-yes", "Delete", (_e, cx) => { const id = this.teamId(); this.confirmDel = false; this.panel = null; cx.spawn(async (cx) => { await exec("node", [BIN() + "/team.mjs", "delete", "--team", id, "--force"], { timeout: 60000 }).catch(() => {}); setS("team", null); this.load(cx); cx.notify(); }); }, "amber"))
+            .child(btn(t, "dt-yes", "Delete", (_e, cx) => { const id = this.teamId(); this.confirmDel = false; this.panel = null; cx.spawn(async (cx) => { await deleteTeam(id); this.load(cx); cx.notify(); }); }, "amber"))
             .child(btn(t, "dt-no", "Cancel", (_e, cx) => { this.confirmDel = false; cx.notify(); }))
           : btn(t, "dt", "Delete team…", (_e, cx) => { this.confirmDel = true; cx.notify(); }))
         // ActivityWatch: the project this team's focused time is billed to (a free label; empty: the team's own name).
@@ -632,7 +625,7 @@ export class Coord extends View {
     return box;
   }
   // Members who ended (Herdr restarted, or Stop team) and can come back into their own conversations; short helpers stay ended.
-  // Ones that ended on their own come first; ones stopped with "team stop" are listed too, marked stopped (see lib/resumable.js).
+  // Ones that ended on their own come first; ones stopped with "team stop" are listed too, marked stopped (see bin/resumable.mjs).
   // Only for the team the log was read for: right after a team switch the log is still the other team's (T82).
   resumable(ms) { return this.dataTeam !== this.teamId() ? [] : resumableOf(this.log, ms.map((m) => m.name)).sort((a, b) => a.stopped - b.stopped).map((x) => x.name); }
   stoppedNames(ms) { return this.dataTeam !== this.teamId() ? new Set() : new Set(resumableOf(this.log, ms.map((m) => m.name)).filter((x) => x.stopped).map((x) => x.name)); }
@@ -693,10 +686,8 @@ export class Coord extends View {
     if (!id || this.resuming) return;
     this.resuming = true; this.resumeMsg = null; cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("node", [BIN() + "/team.mjs", "resume", ...names, "--team", id], { timeout: 300000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      this.resuming = false;
-      if (r.code !== 0) this.resumeMsg = "Couldn't resume: " + String(r.stderr || r.stdout || "").trim().replace(/^team: /, "").slice(0, 200);
-      else { try { const j = JSON.parse(r.stdout); if (j.skipped?.length) this.resumeMsg = "Not resumed: " + j.skipped.map((s) => s.name + " (" + s.why + ")").join(", "); } catch {} }
+      const r = await resumeTeam(id, names);
+      this.resuming = false; this.resumeMsg = r.why ?? r.note;
       this.load(cx); cx.notify();
     });
   }
@@ -704,16 +695,15 @@ export class Coord extends View {
   keep(cx, name) {
     const id = this.teamId(); if (!id) return;
     this.closing = (this.closing || []).filter((c) => c.name !== name); cx.notify();
-    cx.spawn(async (cx) => { await exec("node", [BIN() + "/team.mjs", "keep", name, "kept from Coordination", "--team", id], { timeout: 60000 }).catch(() => {}); this.load(cx); });
+    cx.spawn(async (cx) => { await team(["keep", name, "kept from Coordination", "--team", id]); this.load(cx); });
   }
   relead(cx) {
     const id = this.teamId();
     if (!id || this.releading) return;
     this.releading = true; this.releadErr = null; cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("node", [BIN() + "/team.mjs", "relead", "--team", id], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e) }));
-      this.releading = false;
-      if (r.code !== 0) this.releadErr = "Couldn't start the lead: " + String(r.stderr || r.stdout || "").trim().replace(/^team: /, "").slice(0, 200);
+      const r = await startLead(id);
+      this.releading = false; this.releadErr = r.why;
       this.load(cx); cx.notify();
     });
   }
@@ -726,22 +716,18 @@ export class Coord extends View {
     if (lead) { useCx(cx); this.msgIn.set_value(""); sendOrQueue(lead.address, text); this.select(lead.address, cx, true); return; }
     const id = this.teamId();
     this.msgIn.set_value("");
-    cx.spawn(async (cx) => { await exec("node", [BIN() + "/team.mjs", "send", "lead", text, "--team", id]).catch(() => {}); this.load(cx); });
+    cx.spawn(async (cx) => { await team(["send", "lead", text, "--team", id]); this.load(cx); });
   }
 
   createTeam(cx) {
     const name = this.nameIn.value().trim(), goal = this.goalIn.value().trim();
     // No default folder: a team started in the wrong place is hard to notice, so the folder is always chosen.
-    if (!this.pickedFolder) { this.creating = "Choose the folder the team works in first."; cx.notify(); return; }
-    if (!name || !goal) { this.creating = "Give the team a name and a goal."; cx.notify(); return; }
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "team";
     this.creating = "starting";
     cx.notify();
     cx.spawn(async (cx) => {
-      const folder = this.pickedFolder;
-      const r = await exec("node", [BIN() + "/team.mjs", "new", id, "--name", name, "--goal", goal, ...(folder ? ["--cwd", folder] : [])], { timeout: 60000, cwd: folder || undefined }).catch((e) => ({ code: 1, stderr: String(e) }));
-      this.creating = r.code === 0 ? false : "Couldn't start the team: " + (r.stderr || "").trim();
-      if (r.code === 0) { setS("team", id); this.nameIn.set_value(""); this.goalIn.set_value(""); this.pickedFolder = null; }
+      const r = await newTeam({ folder: this.pickedFolder, name, goal });
+      this.creating = r.ok ? false : r.why;
+      if (r.ok) { setS("team", r.id); this.nameIn.set_value(""); this.goalIn.set_value(""); this.pickedFolder = null; }
       this.load(cx);
     });
   }

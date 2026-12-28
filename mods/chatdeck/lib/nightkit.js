@@ -6,7 +6,7 @@ import { closeOverlay, openOverlay } from "herdr";
 import { S, BIN, askWord, runNode } from "./common.js";
 import { btn } from "./nighttips.js";
 import { openAwake, sleepWarning } from "./awake.js";
-import { profileLine } from "../bin/profiles.mjs";
+import { profileLine, ALWAYS_OFF } from "../bin/profiles.mjs";
 
 export const ask = askWord("nightdesk.mjs", 60000);
 /** The message under the page when something was refused or didn't work. */
@@ -29,6 +29,14 @@ export async function waitIn(v, r, name, what) {
   if (await inTerminal(name, ["resetshift.mjs", "wait", r.plan.id], r.repo)) return true;
   await ask("reset-cancel", { id: r.plan.id }); v.msg = oops(null, "Herdr couldn't open a terminal for the " + what + "."); return false;
 }
+/** Starts a shift from what a start form has: { folder, until, notes, profile, commands, offLimits, list }. after: it waits for the reset, with the approved list. { ok, why } */
+export async function startShift({ after, ...o }) {
+  const r = await ask(after ? "reset-plan" : "request", o), no = (text) => ({ ok: false, why: text }), v = {}; if (!r?.ok) return no(oops(r).text);
+  if (after) return (await waitIn(v, r, "reset-shift", "shift to wait in")) ? { ok: true } : no(v.msg.text);
+  return (await inTerminal("night-shift", ["nightshift.mjs", "start", "--request", r.file], r.repo)) ? { ok: true } : no("Herdr couldn't open a terminal for the shift.");
+}
+/** Keeping tests the night's work together with the project first, so it can take long. */
+export const KEEPING = 45 * 60000;
 /** What a button does that opens another page. */
 export const go = (f) => (_e, cx) => { cx.spawn(async (cx) => { await f(cx); }); };
 /** The profiles under an opened choice; id: the one chosen now. */
@@ -37,10 +45,10 @@ export const profileMenu = (t, name, all, id, pick) => v_flex().rounded(7).borde
 
 // Whether this computer stays awake for a shift: at the top of a start form when it wouldn't, else in the lines under it.
 const awakeBtn = (t) => h_flex().child(btn(t, "ni-awake", "Keep the computer awake…", () => openAwake()));
-const sleeps = () => sleepWarning(S("power", null)?.power);
+export const sleeps = () => sleepWarning(S("power", null)?.power);
 export function drawSleep(t, body, text) { if (sleeps()) body.child(text(sleeps(), t.blocked)).child(awakeBtn(t)); }
 /** Under every start form: what a team can never do. */
 export function drawRules(t, body, text) {
-  body.child(text("Always off: sending anything to GitHub, installing packages, deploying, and touching passwords. Leave the computer on, plugged in and awake."));
+  body.child(text(ALWAYS_OFF));
   if (!sleeps()) body.child(awakeBtn(t));
 }
