@@ -146,9 +146,9 @@ Each phase is shown working before the next starts.
    needs you glows red. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`. Built; seen with made-up teams, not yet on a real phone.
 3. **Read what agents say.** Built, see above. Tried with a real conversation on Linux.
 4. **Answer a team's questions,** with a confirmation. Built, see above. Tried with a real team's question on Linux up to the answer being recorded; that the lead gets it was only tested with a stand-in for Herdr. Not yet on a real phone.
-5. **Chat with a team's lead.** Asked for on 2026-12-27; to be agreed first.
+5. **Full control.** A plan, not built: see below. It comes in phases of its own.
 
-The choices:
+The choices, which keep holding for the three levels that are built:
 
 1. **What the phone may do** is one setting in the Phone page window, changed only at the computer: **Status only** (as today, and what it stays on), **Read**, or **Read and answer**. Setup doesn't ask.
 2. **In a conversation:** what you and the agents wrote, and plain step lines such as "Edited a file". No file contents, commands or their output. What looks like a password or key is hidden; that catches the
@@ -166,6 +166,38 @@ in with the PIN; a guest is refused, also when it claims to be the owner; sharin
 within a minute after Chatdeck freezes or crashes. On Windows, a real phone
 opens it over HTTPS. When Herdr is closed there, the
 page stops and `tailscale serve status` says nothing is shared. A crash and a forced end were only tried on Linux.
+
+## Full control: a plan, nothing of it is built
+
+Asked for on 2026-12-28, in the place of a chat with leads only.
+
+**Decided:**
+
+1. A fourth level, **Full control**, under **What the phone may do** in the Phone page window. Off until it is chosen. Status only, Read, and Read and answer stay as they are.
+2. You can write to **any agent**. For one that isn't a lead, the page warns first: its lead doesn't know what you said, so the two can work against each other.
+3. **Skills with `/`:** the same list as in that agent's chat on the computer, from the same code.
+4. **Push, merge, release, install, delete and approving a permission are possible,** each after a warning that says what will happen and a slider to confirm.
+5. **Text, files and photos,** reading the replies, and the controls you have at the computer.
+
+**Still to be agreed,** with what is proposed:
+
+1. **What it shows.** Everything the chat on the computer shows, for ordinary conversations too: code, commands and their output. What looks like a password or key stays hidden; that catches the common kinds, not every one.
+2. **What needs the slider.** Buttons that can't be taken back or let something out: allowing a permission, a release, stopping or deleting a team, discarding a night. And a message that reads like it asks for such a thing. A button is known for
+   certain; a message goes by its words, so one can slip through, and what an agent does by itself afterwards isn't covered. The agents' own permission rules keep working as they do at the computer.
+3. **What stays at the computer.** Choosing Full control, changing the PIN, and whose Tailscale account it is. From the phone you can only go down a level or switch the page off. Otherwise someone who has the phone could give themselves more.
+4. **The PIN** once more before the first thing you do each time the page is opened, as with answers. After that the slider is enough. Everything done from the phone is in the list on the computer.
+5. **Files and photos:** up to 25 MB each. They go to a folder of Chatdeck's own on the computer, not into the project, and the agent is told where. They are deleted after 7 days.
+
+**The risk:** agents can run commands, so whoever has the unlocked phone and the PIN can do what your account on that computer can.
+
+**The phases,** each shown working before the next starts:
+
+1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list.
+2. **The controls of a conversation:** its permission prompts and questions, stop, what is queued, model and effort.
+3. **Files and photos.**
+4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard.
+
+No control is written twice: each goes through the same program or code as the button at the computer.
 
 ## Not in this version
 
