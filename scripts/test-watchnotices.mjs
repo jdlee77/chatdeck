@@ -151,6 +151,10 @@ await t('a task that still waits for another is not called unlocked; it is once 
   const x = world(); const t2 = x.task({ id: 'T2', status: 'todo', not_before: ago(30), after: 'T9' }), t9 = x.task({ id: 'T9', owner: 'x', status: 'doing' }); x.board(t2, t9); x.idle({ lead: 1, dev: 30 }); x.look(); assert.equal(x.sends('dev', /T2/), 0)
   x.board(t2, { ...t9, status: 'done' }); x.idle({ lead: 1, dev: 30 }); x.look(); assert.equal(x.sends('dev', /T2 .*is unlocked, start it/), 1); assert.equal(x.sends('dev', /./), 1, 'no stall reminder in the same look')
 })
+await t('a member that was stopped and resumed is reminded of its task again, and then the lead', () => {
+  const x = world(); x.board(x.task()); x.idle({ lead: 1, dev: 15 }); const s = x.S(); Object.assign(s.members.dev, { address: 't999', stall: { key: 'T1 doing', memberAt: Date.now() - 60 * MIN, leadAt: Date.now() - 40 * MIN } }); x.J('watch-state.json', s)
+  x.look(); assert.equal(x.sends('dev', /You have T1/), 0, 'just back'); x.idle({ dev: 15 }); x.look(); assert.equal(x.sends('dev', /You have T1/), 1); x.look(); assert.equal(x.sends('dev', /You have T1/), 1)
+})
 await t('a member is found stuck at a startup prompt when it was started through env', () => {
   const x = world(); const s = x.w.state(), d = s.terminals.find((y) => y.address === x.at.dev); d.argv = ['env', '-u', 'ANTHROPIC_API_KEY', 'claude', '--name', 'dev']; delete d.status; x.w.writeState(s); x.look(); assert.ok(x.S().members.dev.noStatusSince)
   { const st = x.S(); st.members.dev.noStatusSince = Date.now() - 4 * MIN; x.J('watch-state.json', st) } x.look(); assert.equal(x.sends('lead', /dev has not got past starting up/), 1)

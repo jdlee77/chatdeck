@@ -382,7 +382,7 @@ function tick() {
   for (const m of ms) {
     const p = S.members[m.name] || (S.members[m.name] = {})
     // T170: a resumed or restarted member is a new terminal (new address, or an entry from before addresses were kept: no address but a clock): it keeps nothing of the old idle clock, or it is closed at once.
-    if (p.address !== m.address && (p.address || p.since)) { p.since = t; p.restSince = null; p.state = m.state === 'working' ? null : m.state; if (S.closing) { delete (S.closing.pending || {})[m.name]; delete (S.closing.listed || {})[m.name] } }
+    if (p.address !== m.address && (p.address || p.since)) { p.since = t; p.restSince = null; p.state = m.state === 'working' ? null : m.state; for (const k of ['stall', 'cp', 'turnStart', 'turnOwed', 'toldAt']) delete p[k] /* it is reminded afresh */; if (S.closing) { delete (S.closing.pending || {})[m.name]; delete (S.closing.listed || {})[m.name] } }
     p.address = m.address
     if (m.state === 'working' && p.state !== 'working') {
       p.turnStart = t; p.turnNudged = false; p.turnOwed = false
@@ -466,12 +466,12 @@ function tick() {
     sweepQuestions(id, t)
     for (const q of untoldDefaults(id)) {
       const who = askerOf(q), m = who === 'lead' ? null : ms.find((x) => x.name === who)
-      if (m) {
-        if (tell('qdefault:' + q.id, who, m.address, '<team-message from="watchdog">Your question ' + q.id + ' ("' + String(q.q).slice(0, 160) + '") passed its deadline unanswered. It is reversible, so go ahead with the default: "' + q.default + '". Say in your next report that it was the default, and how to undo it.</team-message>', q.id + ' defaulted: ' + who + ' told')) {
-          updateQuestion(id, q.id, { told: true })
-          addFyi(id, { from: 'watchdog', to: 'lead', text: q.id + ' (asked by ' + who + ': "' + String(q.q).slice(0, 120) + '") passed its deadline and took its default "' + q.default + '"; ' + who + ' was told to go ahead. Say so in your next reply to the person.' })
-        }
-      } else if (lead && tell('qdefault:' + q.id, 'lead', lead.address, '<team-message from="watchdog">Question ' + q.id + (who === 'lead' ? '' : ', asked by ' + who + ' (not running),') + ' ("' + String(q.q).slice(0, 160) + '") passed its deadline unanswered. It is reversible, so go ahead with the default: "' + q.default + '". Say so in your next reply to the person (the choice, that it was the default, how to undo it). Do not use team report: you are the lead, it would only message yourself.</team-message>', q.id + ' defaulted: lead told')) updateQuestion(id, q.id, { told: true })
+      if (!m) {
+        if (lead && tell('qdefault:' + q.id, 'lead', lead.address, '<team-message from="watchdog">Question ' + q.id + (who === 'lead' ? '' : ', asked by ' + who + ' (not running),') + ' ("' + String(q.q).slice(0, 160) + '") passed its deadline unanswered. It is reversible, so go ahead with the default: "' + q.default + '". Say so in your next reply to the person (the choice, that it was the default, how to undo it). Do not use team report: you are the lead, it would only message yourself.</team-message>', q.id + ' defaulted: lead told')) updateQuestion(id, q.id, { told: true })
+      } else if (tell('qdefault:' + q.id, who, m.address, '<team-message from="watchdog">Your question ' + q.id + ' ("' + String(q.q).slice(0, 160) + '") passed its deadline unanswered. It is reversible, so go ahead with the default: "' + q.default + '". Say in your next report that it was the default, and how to undo it.</team-message>', q.id + ' defaulted: ' + who + ' told')) {
+        updateQuestion(id, q.id, { told: true })
+        addFyi(id, { from: 'watchdog', to: 'lead', text: q.id + ' (asked by ' + who + ': "' + String(q.q).slice(0, 120) + '") passed its deadline and took its default "' + q.default + '"; ' + who + ' was told to go ahead. Say so in your next reply to the person.' })
+      }
     }
   } catch (e) { try { appendLog(id, { kind: 'watch', from: 'watchdog', to: 'team', text: 'question defaults failed: ' + String(e.message).slice(0, 120) }) } catch {} }
   // T105: the person's answers (queued by team answer) go to the lead in ONE message once no new answer came for answer_debounce seconds. This runs here, not in Coordination, so it works with that window closed.
