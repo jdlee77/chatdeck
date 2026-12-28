@@ -5,6 +5,7 @@
 // The fake hc keeps its terminals in <home>/herdr-state.json: `run` makes a new terminal (labels and cwd from the flags, the
 // program's argv kept in `argv`), `kill` removes it (so `get` then answers nothing, the case that matters for resume), `ls`/`get`
 // answer from the state, a command named in FAKE_HC_FAIL (send,run) fails as Herdr does for a terminal waiting on a prompt, with FAKE_HC_ENDS what `run` starts ends at once, everything else is logged and answered {}. Every call is appended to <home>/hc-calls.log.
+import './lib-nowindows.mjs' // first: on Windows nothing after this runs
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, realpathSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'

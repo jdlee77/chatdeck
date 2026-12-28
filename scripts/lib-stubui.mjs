@@ -19,7 +19,8 @@ const make = () => {
     if (k === 'child') return (...a) => { rec.calls.push(['child']); rec.children.push(...a); return p }
     if (k === 'children') return (arr) => { rec.calls.push(['children']); rec.children.push(...arr); return p }
     if (k === 'when') return (cond, fn) => { rec.calls.push(['when', cond]); return cond ? fn(p) : p }
-    return (...a) => { rec.calls.push([k, ...a]); return p }
+    // Herdr refuses a view whose colour or id isn't a text, so a test must too.
+    return (...a) => { if (['id', 'bg', 'text_color', 'border_color'].includes(k) && a[0] !== undefined && typeof a[0] !== 'string') throw new Error(k + ': expected a string, got ' + typeof a[0] + ' (' + String(a[0]) + ')'); rec.calls.push([k, ...a]); return p }
   } })
   return p
 }
@@ -38,8 +39,12 @@ export async function stubUi() {
   const stubFor = (pkg) => [...names[pkg]].map((n) => {
     if (pkg === 'herdr') return n === 'theme' ? THEME : HERDR_FN(n)
     if (n === 'View') return 'export class View {}'
-    if (['InputState', 'TextareaState', 'PathBuilder'].includes(n)) return 'export class ' + n + ' {}'
-    if (n === 'Input' || n === 'Textarea') return 'export const ' + n + ' = { new: () => make() };'
+    if (['InputState', 'TextareaState'].includes(n)) return 'export class ' + n + ' { static new(o) { let v = ""; return { value: () => v, set_value(x) { v = x }, placeholder: o?.placeholder } } }'
+    if (n === 'PathBuilder') return 'const pb = () => new Proxy({}, { get: (_t, k) => (k === "build" ? () => "path" : () => pb()) }); export const PathBuilder = { stroke: pb, fill: pb }'
+    if (n === 'ScrollHandle') return 'export class ScrollHandle { static new() { return { scroll_to_item() {} } } }'
+    if (n === 'SliderState') return 'export class SliderState { static new(o) { return { value: () => o.value, on() {} } } }'
+    if (n === 'Input' || n === 'Textarea' || /^Slider/.test(n)) return 'export const ' + n + ' = { new: () => make() };'
+    if (n === 'TextView') return 'export const TextView = { markdown: () => make(), html: () => make() };'
     return 'export const ' + n + ' = () => make();'
   }).join('\n')
   const STUBS = { 'gpui-kit': BUILDER + stubFor('gpui-kit'), 'gpui-base': BUILDER + stubFor('gpui-base'), herdr: BUILDER + stubFor('herdr') }

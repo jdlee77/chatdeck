@@ -2,6 +2,7 @@
 // reads HERDR_APP_HOME). A test never acts on the real team folder through an inherited environment: CHATDECK_*, HC_* and HERDR_ variables
 // from the member's session are dropped, HERDR_APP_HOME points at a fresh temp folder unless the caller already set a non-real one
 // (install-dev's scratch home), and ActivityWatch stays on test mode (aw.mjs refuses the real port 5600).
+import './lib-nowindows.mjs' // first: on Windows nothing after this runs
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,3 +14,5 @@ for (const k of Object.keys(process.env)) if (/^(CHATDECK|HC|HERDR)_/.test(k)) d
 process.env.HERDR_APP_HOME = keep || join(realpathSync(mkdtempSync(join(tmpdir(), 'testenv-'))), '.config', 'herdr-app')
 process.env.CHATDECK_AW_TEST = '1'
 export const TEST_APP_HOME = process.env.HERDR_APP_HOME
+/** The time of day some hours from now, as the forms take it ("7:05"): a fixed one would be too soon at some time of day. */
+export const clockIn = (hours) => { const d = new Date(Date.now() + hours * 3600000); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') }
