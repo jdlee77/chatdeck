@@ -100,6 +100,12 @@ await t('a token in a header or an address is taken out of a recorded command, a
   for (const c of ['curl -H "Authorization: Bearer hunter22" https://x', 'curl -H "authorization: Basic hunter22" https://x', 'git clone https://me:hunter22@host/x', "curl -H 'X-Api-Key: hunter22' u", 'curl -d \'{"token":"hunter22"}\' u']) assert.ok(!E.redact(c).includes('hunter22'), E.redact(c))
   for (const c of ['npm run test:token unit', 'node scripts/test-token.mjs basic tests', 'curl http://localhost:3000/@scope/x', 'git log --author me']) assert.equal(E.redact(c), c)
 })
+// The memory guard runs on macOS only, so its masking is taken out of the file and run alone.
+if (spawnSync('python3', ['--version']).status === 0) await t('the memory guard masks a token after Bearer, a login in an address and anything shaped like a key', () => {
+  const py = `import re,sys\nsrc=open(sys.argv[1]).read()\nfor n in re.findall(r'(?m)^(?:\\w+_RE) = re\\.compile\\(.*$',src): exec(n)\nexec(re.search(r'(?s)def mask.*?\\n\\n\\n',src).group(0))\nfor c in sys.argv[2:]: print(mask(c))`
+  const mask = (...c) => { const r = spawnSync('python3', ['-c', py, join(dirname(new URL(import.meta.url).pathname), '../mods/chatdeck/bin/memguard.py'), ...c], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout }
+  assert.ok(!mask('curl -H "Authorization: Bearer hunter22" https://x', 'git clone https://me:hunter22@host/x', 'x --token hunter22', 'x sk-hunter22hunter22hunter22').includes('hunter22')); assert.equal(mask('node a.mjs --port 3000 http://localhost:3000/@s/x').trim(), 'node a.mjs --port 3000 http://localhost:3000/@s/x')
+})
 await t('what counts as a test, and as a sensitive file', () => {
   for (const f of ['tests/foo.js', 'test/foo.js', 'src/foo_test.go', 'scripts/test-a.mjs', 'a.test.ts', 'x/a.spec.js', 'FooTest.java', 'test_x.py', 'test.mjs', 'src/__tests__/a.js', 'spec/a_spec.rb']) assert.ok(E.TEST_FILE.test(f), f)
   for (const f of ['src/testimonials.tsx', 'latest.js', 'contest.py', 'src/attestation.ts', 'inspect.js']) assert.ok(!E.TEST_FILE.test(f), f)
