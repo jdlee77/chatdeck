@@ -391,7 +391,7 @@ Below it, tap **Now**, **Teams**, **Night Shift** or **Morning Briefings** to op
 
 ### See a team at work
 
-Tap a team on the map, or under **Teams**, to fly to it: the lead in the middle, the workers and helpers around it. The colour says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. In the drawer you can read what each one works on. **All** returns to every team.
+Tap a team on the map, or under **Teams**, to fly to it: the lead in the middle, the workers and helpers around it. The colour says how each is doing: yellow is working, red needs you, blue is done, grey is idle. The number on a line is how many messages went between the two. In the drawer, **Team details**, you can read what each one works on. With Full control it is called **Team controls**, and has the buttons for the team too. When the team waits for you, it says so in red instead. **All** returns to every team.
 
 **Read what they say:** tap a member on the map or in the list for its conversation, or a line for the messages between those two. This is off at first. On the computer, open **Phone page** and choose **Read** under **What the phone may do**. Code, commands and their output are left out, and what looks like a password or key is hidden. That catches the common kinds, not every one, so don't rely on it for a secret. It doesn't work for the workers of a Night Shift.
 
@@ -427,7 +427,7 @@ This is off at first. On the computer, open **Phone page** and choose **Full con
 This needs **Full control** as well.
 
 - **Start a team:** open **Teams**, then **New team**. Choose the project, give it a name and say what it should do. The project has to be open in Chatdeck.
-- **Change a team:** open it and pull the drawer up. Under **Tasks** you see what is open and can add one. Under **Change the team** you add a member, bring back members who ended, pause, stop one member, stop the team or delete it. To go on after a pause, write to the lead.
+- **Change a team:** open it and pull up **Team controls**. Under **Tasks** you see what is open and can add one. Under **Change the team** you add a member, bring back members who ended, pause, stop one member, stop the team or delete it. To go on after a pause, write to the lead.
 - **A team that isn't at work** is under **Teams** too. Open it to resume it, start a lead or delete it.
 - **Start a shift:** open **Night Shift**, then **New Night Shift**. It asks what the window on the computer asks. The less common choices are under **More choices**. A shift that waits for your limit can be started now or cancelled.
 - **Stop a shift:** the button is under the shift.

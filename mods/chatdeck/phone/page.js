@@ -106,9 +106,9 @@ function handle() {
   if (openAnswer()) return [el('i'), el('span', null, t?.name ?? 'Team')]
   const st = ['blocked', 'working'].includes(state?.status) ? state.status : m?.status // what it does now, when the computer said that
   if (talk) return [el('i'), el('span', m ? { color: colour(st) } : null, m ? statusWord(st) : talk.who.length === 1 ? 'Not there any more' : 'Messages between them')]
-  if (openTeam() && !t) return [el('i'), el('span', null, 'Not at work')]
+  if (openTeam() && !t) return [el('i'), el('span', null, full() && data.now.resting.some((x) => x.id === openTeam()) ? 'Team controls' : 'Not at work')]
   const n = needs(data).length, want = t ? wants(t) : !openShift() && n ? many(n, 'thing') + (n === 1 ? ' needs you' : ' need you') : null
-  return [el('i'), el('span', want ? { color: DARK.blocked } : null, want ?? (t || openShift() ? 'What each one works on' : 'Nothing needs you right now'))]
+  return [el('i'), el('span', want ? { color: DARK.blocked } : null, want ?? (t || openShift() ? (t ? 'Team ' : 'Night Shift ') + (full() ? 'controls' : 'details') : 'Nothing needs you right now'))]
 }
 const chatRow = (c) => el('button.row.chat', { type: 'button', onclick: () => goTo('talk', CHATS, c.id) }, dot(colour(c.status)), el('div.grow', null, c.name), el('span.quiet', null, statusWord(c.status)), el('span.go-on', null, '›'))
 /** What it may do can be turned down here, never up. */
