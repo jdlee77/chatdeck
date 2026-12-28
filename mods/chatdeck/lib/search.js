@@ -2,7 +2,8 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
 import { theme, props, closeOverlay, exec, spaces, agents, terminals, run, checking } from "herdr";
-import { BIN, bridge, openConvo, ICON, mono, when } from "./common.js";
+import { BIN, bridge, openConvo, ICON, mono, when, S, hiddenNow, wakeItem } from "./common.js";
+import { norm as hiddenOf, pastHidden } from "./hiding.js";
 
 // Text as Markdown source that renders as itself, so the match can be highlighted inside it.
 const esc = (s) => s.replace(/[\\`*_{}\[\]()#+\-.!|<>~]/g, "\\$&");
@@ -59,11 +60,21 @@ export class Search extends View {
       const b = await bridge(a);
       if (b?.session_id === h.session) { openConvo(a); return; }
     }
-    const norm = (s) => (s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    // The space whose folder holds it, the innermost one (not one whose folder only begins with the same letters).
-    const sp = spaces().filter((s) => s.folder && (norm(h.cwd) + "/").startsWith(norm(s.folder) + "/")).sort((a, b) => norm(b.folder).length - norm(a.folder).length)[0];
+    const sp = this.spaceOf(h);
+    wakeItem({ session: h.session, space: sp?.id });
     if (sp) run("tab.new", { space: sp.id, folder: h.cwd || undefined, name: h.title || "Resumed", argv: ["claude", "--resume", h.session] });
     else run("space.new", { folder: h.cwd, name: h.title || undefined, argv: ["claude", "--resume", h.session] });
+  }
+  // The space an ended conversation is resumed in: the one whose folder it ran in.
+  // The space whose folder holds it, the innermost one (not one whose folder only begins with the same letters).
+  spaceOf(h) {
+    const norm = (s) => (s || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return spaces().filter((s) => s.folder && (norm(h.cwd) + "/").startsWith(norm(s.folder) + "/")).sort((a, b) => norm(b.folder).length - norm(a.folder).length)[0];
+  }
+  // Left out of the sidebar, itself or with its space (the space it was listed in, else its folder's).
+  isHidden(h) {
+    const hid = hiddenNow();
+    return pastHidden(hid, h.session) || Boolean(hiddenOf(hid).spaces[S("sessSpace", {})[h.session]?.space ?? this.spaceOf(h)?.id]);
   }
   // Up and Down move through the results (the typing stays in the box); Enter opens the marked one.
   move(d, cx) {
@@ -101,6 +112,7 @@ export class Search extends View {
           .child(h_flex().gap(8).items_center().text_size(12)
             .child(div().flex_shrink_1().min_w(0).font_semibold().text_color(t.foreground).truncate().child(h.title || "Untitled conversation"))
             .child(div().flex_shrink_1().min_w(0).text_color(t.dim).truncate().child((h.cwd || "").replace(/\\/g, "/").split("/").slice(-1)[0]))
+            .when(this.isHidden(h), (e) => e.child(div().flex_none().text_color(t.dim).child("hidden")))
             .child(div().flex_1())
             .child(div().flex_none().font_family(mono).text_size(11).text_color(t.dim).child(h.ts ? when(h.ts) : "")))
           .child(div().w_full().min_w(0).overflow_hidden().text_size(13).line_height(1.45).text_color(t.muted).child(this.hitText(t, h, i)))))

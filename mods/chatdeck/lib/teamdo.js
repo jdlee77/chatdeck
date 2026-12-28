@@ -1,7 +1,7 @@
 // What the buttons for a team do: those in Coordination (lib/coord.js), in the sidebar's menu (lib/rowmenu.js), and the same ones on the phone page
 // (lib/phonemanage.js). bin/team.mjs does the work. Each gives { ok, why: in words for the person, out: what it answered }.
 import { exec, terminals } from "herdr";
-import { S, setS, BIN, send, liveMembers, listTeams } from "./common.js";
+import { S, setS, BIN, send, liveMembers, listTeams, showItem } from "./common.js";
 import { TEAM_STOP } from "../bin/resumable.mjs";
 
 /** Runs `team <args>`: also with what it wrote, as { code, stdout, stderr }. */
@@ -61,5 +61,5 @@ export const stopMember = (id, name) => team(["stop", name, "--team", id]);
 /** Stops its sessions; its files go to chatdeck-data/trash/teams. */
 export async function deleteTeam(id) {
   const r = said("The team was not deleted", await team(["delete", "--team", id, "--force"])); if (!r.ok) return r;
-  if (S("team", null) === id) setS("team", null); return r;
+  showItem({ kind: "team", id }); if (S("team", null) === id) setS("team", null); return r;
 }
