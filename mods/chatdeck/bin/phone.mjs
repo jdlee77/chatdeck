@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The phone page's small web server (specs/phone-page.md). Nothing here starts, stops, keeps or changes anything itself. What it can be told: a PIN and "lock",
 // for bin/phonelock.mjs; to allow less from now on, or to switch off; and, only when the computer allows that, the answer to a team's question, for
-// bin/phoneanswer.mjs, and what is to be done to an agent, for bin/phonesend.mjs.
+// bin/phoneanswer.mjs, what is to be done to an agent, for bin/phonesend.mjs, and a file to go with a message, for bin/phonefiles.mjs.
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -14,24 +14,32 @@ import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
-const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/ring.js': ['../phone/ring.js', JS], '/gauges.js': ['../phone/gauges.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/el.js': ['../phone/el.js', JS], '/write.js': ['../phone/write.js', JS], '/slide.js': ['../phone/slide.js', JS], '/acts.js': ['../phone/acts.js', JS], '/controls.js': ['../phone/controls.js', JS], '/models.mjs': ['./models.mjs', JS], '/phonerules.mjs': ['./phonerules.mjs', JS], '/slash.mjs': ['./slash.mjs', JS], '/commands.mjs': ['./commands.mjs', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
+const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/ring.js': ['../phone/ring.js', JS], '/gauges.js': ['../phone/gauges.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/el.js': ['../phone/el.js', JS], '/write.js': ['../phone/write.js', JS], '/files.js': ['../phone/files.js', JS], '/slide.js': ['../phone/slide.js', JS], '/acts.js': ['../phone/acts.js', JS], '/controls.js': ['../phone/controls.js', JS], '/models.mjs': ['./models.mjs', JS], '/phonerules.mjs': ['./phonerules.mjs', JS], '/slash.mjs': ['./slash.mjs', JS], '/commands.mjs': ['./commands.mjs', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
 // Nothing from elsewhere, nothing kept by the browser, not inside another page.
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')
 const keyOf = (req) => (new RegExp('(?:^|; )' + COOKIE + '=([0-9a-f]{64})(?:;|$)').exec(req.headers.cookie || '') || [])[1] || ''
 const plain = (x) => { try { return decodeURIComponent(x) } catch { return '' } }
+/** Whether it is of this type and was sent by the page itself, not by another website. */
+const ours = (req, type) => String(req.headers['content-type'] || '').split(';')[0] === type && !(req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
 /** The small JSON a page sends, of at most `most` characters, or null: too long, not JSON, or sent from another website. */
 async function sent(req, most = 200) {
-  if (!/^application\/json\b/.test(req.headers['content-type'] || '') || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) return null
+  if (!ours(req, 'application/json')) return null
   req.setEncoding('utf8'); let b = ''; for await (const c of req) { b += c; if (b.length > most) return null }
   try { const x = JSON.parse(b); return x && typeof x === 'object' ? x : null } catch { return null }
 }
 
+/** The bytes of a file, or null: too big, or sent from another website. */
+async function bytes(req) {
+  if (!ours(req, 'application/octet-stream') || Number(req.headers['content-length']) > RULES.file) return null
+  const l = []; let n = 0; for await (const c of req) { l.push(c); n += c.length; if (n > RULES.file) return null } return Buffer.concat(l)
+}
+
 /** source: { data(): { made, now, use, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have), chats(), agent(team, who) } (bin/phonedata.mjs), answer(team, question, given) (bin/phoneanswer.mjs),
- * act(team, who, given), state(team, who) and commands(folder) (bin/phonesend.mjs), and less(level, off): writes down a lower level, or 'off' and calls off(). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
+ * act(team, who, given), state(team, who) and commands(folder) (bin/phonesend.mjs), file(name, bytes) (bin/phonefiles.mjs), and less(level, off): writes down a lower level, or 'off' and calls off(). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
  * owner: the Tailscale account that is let in. Tailscale says who asks, and takes away what a visitor claims about that. Without one, only this computer can come (sample). */
 export function phoneServer({ source, lock, hosts, owner = null }) {
-  return http.createServer(async (req, res) => {
+  return http.createServer({ requestTimeout: RULES.upload }, async (req, res) => {
     const send = (code, type, body, more) => { res.writeHead(code, { ...SAFE, ...more, 'content-type': type, 'content-length': Buffer.byteLength(body) }); res.end(body) }
     const json = (x, more) => send(200, 'application/json; charset=utf-8', JSON.stringify(x), more), no = (code, why) => send(code, 'text/plain; charset=utf-8', why)
     try {
@@ -43,9 +51,10 @@ export function phoneServer({ source, lock, hosts, owner = null }) {
         if (path === '/lock') { lock.leave(key); return json({ ok: true }, { 'set-cookie': cookie('', 0, owner) }) }
         const { key: made, ...answer } = lock.enter(x.pin); return json(answer, made && { 'set-cookie': cookie(made, RULES.longest / 1000, owner) })
       }
-      if (req.method === 'POST' && ['/answer', '/do', '/less'].includes(path)) {
+      if (req.method === 'POST' && ['/answer', '/do', '/less', '/file'].includes(path)) {
         if (!lock.inside(key, true)) return no(401, 'The PIN first.')
-        const may = source.may(); if (path !== '/less' && !allows(may, path === '/do' ? 'full' : 'answer')) return no(403, 'That is off.')
+        const may = source.may(); if (path !== '/less' && !allows(may, path === '/answer' ? 'answer' : 'full')) return no(403, 'That is off.')
+        if (path === '/file') { const b = await bytes(req); if (!b) return no(400, 'Not like that.'); const { ok, id } = source.file(said.get('name'), b); return json({ ok, id }) }
         const x = await sent(req, 8 * RULES.message); if (!x) return no(400, 'Not like that.')
         const less = async () => (x.level !== 'off' && !(LEVELS.includes(x.level) && x.level !== may && allows(may, x.level)) ? { ok: false, why: 'unfit' } : unsaid(['less'], x) ?? source.less(x.level, () => lock.power(false))) // never more: that is chosen at the computer
         const { ok, why, warn } = await (path === '/less' ? less() : path === '/do' ? source.act(String(x.team), String(x.who), x) : source.answer(String(x.team), String(x.q), x)); return json({ ok, why, warn })

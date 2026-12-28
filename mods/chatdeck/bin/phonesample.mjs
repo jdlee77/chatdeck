@@ -3,6 +3,8 @@
 import { briefing } from './nightdocs.mjs'
 import { CHATS } from './phonerules.mjs'
 import { phoneActs } from './phonesend.mjs'
+import { safeName } from './phonefiles.mjs'
+import { PHONE_FILES } from './attach.mjs'
 import { phoneAnswer } from './phoneanswer.mjs'
 const H = 3600e3, c = (blocked, working, done, idle) => ({ blocked, working, done, idle })
 const task = (id, title, state, more = {}) => ({ id, title, state, report: { unsure: '' }, tries: [], ...more })
@@ -59,7 +61,8 @@ export function sample(kind = 'work', now = Date.now()) {
     queue: (s, { op, id }) => { const i = s.queue.findIndex((y) => y.id === id); if (op === 'all') s.queue = []; else if (op === 'up') s.queue.splice(i - 1, 0, ...s.queue.splice(i, 1)); else s.queue.splice(i, 1) } }
   const run = async (x) => { const [id, who] = x.addr.split('/'), s = standing(x.addr, agent(id, who).status); DO[x.do](s, x); return structuredClone(s) }, log = (_, f) => f(), offers = async () => ({ ok: true, rows: commands })
   let level = { over: 'status', many: 'read', quiet: 'answer' }[kind] ?? 'full'
-  const source = { data: () => data, may: () => level, chats: () => chats, agent, commands: offers, less: async (to, off) => { if (to === 'off') return off(); level = to; return { ok: true } },
+  const files = new Map() // only their names, and nothing on the disk
+  const source = { data: () => data, file: (name) => { const id = String(files.size); files.set(id, { name: safeName(name), path: '/never/shown/' + PHONE_FILES.join('/') + '/0123456789ab/' + safeName(name) }); return { ok: true, id } }, kept: (id) => files.get(id) ?? null, may: () => level, chats: () => chats, agent, commands: offers, less: async (to, off) => { if (to === 'off') return off(); level = to; return { ok: true } },
     talk(id, who, have) { const c = id === CHATS && chats.find((x) => x.id === who), f = c ? { l: [{ name: c.app, role: 'lead' }], x: { members: [] } } : find(id, who); return f && { talk: have === 1 ? { same: true } : { size: 1, earlier: true, items: items(f.l[0]) }, who: f.l[0], names: f.x.members.map((m) => m.name) } },
     between(id, a, b, have) { const f = find(id, a, b); return f && (have === 1 ? { same: true } : { size: 1, earlier: false, items: [{ from: a, t: at(12), text: 'Which amount do you want to show, with or without the tip?' }, { from: b, t: at(11), text: 'With the tip. The page never adds anything itself.' }, { from: a, t: at(8), text: 'Good, then I send one number. Use `total`.' }] }) },
     asked: (id, qid) => { const x = data.now.teams.find((y) => y.id === id), q = x?.questions?.find((y) => y.id === qid); return q ? { team: x.name, q: { ...q, style: q.many ? 'checklist' : 'card', options: q.options.map((o) => o.name) } } : null },

@@ -10,7 +10,7 @@ import { openSkills } from "./skills.js";
 import { pollNight } from "./night.js";
 import { openNight, openNightView } from "./nightkit.js";
 import { tellPhone } from "./phonenow.js";
-import { doForPhone } from "./phonedo.js";
+import { doForPhone, sweepPhoneFiles } from "./phonedo.js";
 import { openPhone } from "./phone.js";
 import { pollReset } from "./nightlists.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
@@ -34,6 +34,7 @@ function watch(view, cx) {
   cx.timer.every(5000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollNight(); } catch {} }); });
   cx.timer.every(5000, (cx) => { cx.spawn(async () => { try { await pollReset(); } catch {} }); }); // also while the window is minimized: that is when a message helps
   cx.timer.every(10000, (cx) => { cx.spawn(async () => { try { await tellPhone(); } catch {} }); }); // the phone page; nothing happens while it is off
+  const tidy = (cx) => cx.spawn(async () => { try { await sweepPhoneFiles(); } catch {} }); tidy(cx); cx.timer.every(6 * 3600e3, tidy);
   // The micro tools (lib/tools.js): read their status files every couple of seconds and publish what changed.
   cx.spawn(async () => { try { await pollTools(); } catch {} });
   cx.timer.every(2000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollTools(); } catch {} }); });

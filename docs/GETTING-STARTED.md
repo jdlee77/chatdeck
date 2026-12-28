@@ -419,7 +419,8 @@ This is off at first. On the computer, open **Phone page** and choose **Full con
 - **It asks for something?** What the agent asks is at the bottom of its conversation, with the same choices as on the computer. To allow something, you pull the slider. A question of a team that sounds like a permission works the same way.
 - **Stop** is above the box while the agent works. Next to it are its **model and effort**. You don't have to choose them: where Jev or Frugal picks, the page says so. Tap the line only if you want something else.
 - **Messages that wait** have **Send now**, **Edit** and **Remove**.
-- Files, photos, and starting or stopping teams and Night Shifts are still only on the computer.
+- **Files and photos:** tap **+** next to the box. Up to 10 with one message, each up to 25 MB. They go to a folder of Chatdeck's own on the computer, not into your project, and are deleted after 7 days. If you want to keep one, ask the agent to copy it into the project. The agent sends what it reads to Anthropic, as with any file. A photo can hold the place where it was taken.
+- Starting or stopping teams and Night Shifts is still only on the computer.
 
 **Want it to do less for now?** At the bottom of the main page, open **What this page may do**. You can go down a level or switch the page off. To allow more again, you need the computer.
 

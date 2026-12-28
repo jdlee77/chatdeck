@@ -149,7 +149,7 @@ In a virtual machine, keep the computer that runs it awake as well. On a laptop,
 
 A page for your own phone with the status of your spaces and teams, the Night Shift and the last 12 Morning Briefings. It is off until you choose a PIN under **Phone page** in the sidebar, and it needs [Tailscale](https://tailscale.com/download) on both devices. [How to switch it on](docs/GETTING-STARTED.md#look-in-from-your-phone).
 
-- **At first it only shows.** On the computer you choose what else it may do: read what team members say, answer a team's questions, or **Full control**: write to any agent, stop it, give the permissions it asks for, and change its model. With Full control, whoever has your unlocked phone and the PIN can do what you can do on that computer.
+- **At first it only shows.** On the computer you choose what else it may do: read what team members say, answer a team's questions, or **Full control**: write to any agent, send it files and photos, stop it, give the permissions it asks for, and change its model. With Full control, whoever has your unlocked phone and the PIN can do what you can do on that computer.
 - **Who gets in:** the server listens on this computer only. Tailscale Serve passes it on to your own network, and only the account that set it up is let in, with the PIN. Chatdeck never uses Funnel, which would make it public.
 - **Teams:** tap one for its map: who is in it, how each is doing, the title of each one's task and how many messages went between them.
 - **What it leaves out**, unless you allow more: messages, code, paths and conversation titles. The exceptions are the briefings and what a team asks you: they are shown as written.

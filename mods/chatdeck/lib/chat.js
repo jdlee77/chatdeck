@@ -9,6 +9,7 @@ import { artifactsFold, readArtifacts, readTeamArtifacts } from "./artifacts.js"
 import { splitBlocks, fenced, copyBtn, copyWith, fullText, fullBlock, fullStep, stepLabel } from "./copy.js";
 import { merge as mergeCmds } from "../bin/commands.mjs";
 import { ownRows } from "../bin/slash.mjs";
+import { withFiles } from "../bin/attach.mjs";
 import { useCx, putText, sendMessage, sendOrQueue, statusOf, folderOf, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
 import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, readDialog, queueOp, answerDialog, resolvedElsewhere, setView, openConvo,
   statusColor, statusWord, btn, iconBtn, ICON, effortName, mono, hhmm, isClaudeTerm, nameOf, digestFloats, dot, onScreen } from "./common.js";
@@ -296,9 +297,8 @@ export class Chat extends View {
   submit(cx) {
     useCx(cx);
     const text = this.input.value().trim();
-    const files = this.chips.map((c) => (/\s/.test(c) ? '"' + c + '"' : c));
-    if (!text && !files.length) return;
-    const msg = [text, ...files.map((f) => "@" + f)].filter(Boolean).join(" ");
+    if (!text && !this.chips.length) return;
+    const msg = withFiles(text, this.chips);
     this.input.set_value("");
     this.chips = [];
     this.saveDraft();

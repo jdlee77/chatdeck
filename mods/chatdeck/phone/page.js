@@ -7,6 +7,7 @@ import { drawer } from '/drawer.js'
 import { gauges } from '/gauges.js'
 import { answering } from '/answer.js'
 import { writer } from '/write.js'
+import { upload } from '/files.js'
 import { acting, WARN } from '/acts.js'
 import { below, tools } from '/controls.js'
 import { slider } from '/slide.js'
@@ -213,7 +214,7 @@ function measure() {
   center.style.top = top.offsetHeight + 6 + 'px'
 }
 /** The box to write in, under a conversation with one agent. */
-const write = writer(document.getElementById('write'), { commands: (x) => get('/' + ['commands', x.team, x.who].map(encodeURIComponent).join('/')), sent: () => readState(), lead: (x) => { const l = data.now.teams.find((t) => t.id === x.team)?.members.find((m) => m.role === 'lead'); if (!l) return null; goTo('talk', x.team, l.name); return talkKey(x.team, l.name) },
+const write = writer(document.getElementById('write'), { hand: (...a) => must(upload(...a)), commands: (x) => get('/' + ['commands', x.team, x.who].map(encodeURIComponent).join('/')), sent: () => readState(), lead: (x) => { const l = data.now.teams.find((t) => t.id === x.team)?.members.find((m) => m.role === 'lead'); if (!l) return null; goTo('talk', x.team, l.name); return talkKey(x.team, l.name) },
   send: (x, given) => must(send('/do', { do: 'send', team: x.team, who: x.who, ...given }, 40000)) })
 /** What is done to the agent whose conversation is open, and to what the page may do. */
 const acts = acting({ changed: () => { redrawTalk(); drawTools() }, done: (x) => { if (x.do === 'pick' && state) state = { ...state, prompt: null }; if (x.edit) write.put(x.edit); readState(); if (x.do !== 'queue') look() },

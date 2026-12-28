@@ -10,6 +10,7 @@ import { MODELS, LEVELS, effortName } from './models.mjs'
 import { RULES, typedText } from './phonerules.mjs'
 import { warningsFor, promptWarnings, promptKey, unsaid } from './phonewarn.mjs'
 import { isCommand, ownRows } from './slash.mjs'
+import { withFiles, namesOnly } from './attach.mjs'
 import { list } from './slashio.mjs'
 import { listAll } from './commandsio.mjs'
 import { readJson, writeJson } from './store.mjs'
@@ -36,21 +37,22 @@ const handOver = (env) => async (x, wait = RULES.handOver) => {
   }
 }
 const QUEUE = { now: 'Send now', all: 'Send all now', up: 'Move up', remove: 'Remove' }
-/** source: bin/phonedata.mjs. run(x, wait): gives it to Chatdeck. log: bin/phonelog.mjs.
- *  act(team, who, { do, seen: [the warnings that were said], … }): { ok: true } or { ok: false, why: 'gone' | 'unfit' | 'changed' | 'warn' (warn: which) | 'asks' | 'off' | 'closed' | 'unsure' }.
+/** source: bin/phonedata.mjs, with kept(id) of bin/phonefiles.mjs. run(x, wait): gives it to Chatdeck. log: bin/phonelog.mjs.
+ *  act(team, who, { do, seen: [the warnings that were said], … }): { ok: true } or { ok: false, why: 'gone' | 'unfit' | 'lost' | 'changed' | 'warn' (warn: which) | 'asks' | 'off' | 'closed' | 'unsure' }.
  *  state(team, who): how it stands now, as lib/phonedo.js tells it, its prompt with an id; or null. */
 export function phoneActs(source, commands, env = process.env, run = handOver(env), log = (x, f) => logged(env, x, f)) {
   const last = new Map(), no = (why) => ({ ok: false, why }) // address: what state() gave last
   /** What each asks of Chatdeck, how the list on the computer tells it, and what has to be said first. */
   const plan = {
     async send(x, given) {
-      const text = typedText(given.text, RULES.message); if (!text) return no('unfit')
-      const r = isCommand(text) ? await commands(x.folder) : null; return { go: { text }, said: text, warn: warningsFor(x, text, r?.rows) }
+      const ids = given.files ?? [], alone = given.text === '' && ids.length > 0, text = typedText(given.text, RULES.message); if ((!text && !alone) || !Array.isArray(ids) || ids.length > RULES.files) return no('unfit')
+      const files = ids.map(source.kept); if (files.includes(null)) return no('lost')
+      const r = isCommand(text) ? await commands(x.folder) : null, go = withFiles(text, files.map((f) => f.path)); return { go: { text: go }, said: namesOnly(go), warn: warningsFor(x, text, r?.rows) }
     },
     stop: () => ({ go: {}, said: 'Stop' }),
     queue(x, { op, id }) {
       if (!Object.hasOwn(QUEUE, op)) return no('unfit')
-      const q = last.get(x.addr)?.queue ?? [], it = op === 'all' ? q[0] : q.find((y) => y.id === id); return it ? { go: { op, id }, said: QUEUE[op] + (op === 'all' ? '' : ': ' + it.text) } : no('changed')
+      const q = last.get(x.addr)?.queue ?? [], it = op === 'all' ? q[0] : q.find((y) => y.id === id); return it ? { go: { op, id }, said: QUEUE[op] + (op === 'all' ? '' : ': ' + namesOnly(it.text)) } : no('changed')
     },
     pick(x, { prompt, n }) {
       const d = last.get(x.addr)?.prompt; if (!d || d.id !== prompt) return no('changed')

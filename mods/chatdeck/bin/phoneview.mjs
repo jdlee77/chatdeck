@@ -4,6 +4,7 @@ import { STATUSES } from './looks.mjs'
 import { parentOf } from './subtasks.mjs'
 import { parseRelay } from './wrapped.mjs'
 import { hide } from './hide.mjs'
+import { namesOnly } from './attach.mjs'
 import { MODELS, LEVELS } from './models.mjs'
 const text = (x) => (typeof x === 'string' ? x : null), num = (x) => (Number.isFinite(x) ? x : null), list = (x) => (Array.isArray(x) ? x : [])
 const counts = (c) => Object.fromEntries(STATUSES.map((s) => [s, num(c?.[s]) ?? 0]))
@@ -50,7 +51,7 @@ export const pickBriefing = (n) => (n ? { id: text(n.id), text: text(n.text) || 
 // With Full control (all) it is what the chat on the computer shows, passwords and keys hidden the same way. Else: what was written, without blocks of code: those hold files, commands and their output. What looks like a password or a key is hidden, before and after the blocks are taken out.
 const FENCE = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))|$)/gm, NOTE = /<(system-reminder|local-command-[\w-]+)>[\s\S]*?(?:<\/\1>|$)/g
 const NO_CODE = '*(code, not shown here)*'
-const whole = (x) => hide(hide(text(x) ?? '').replace(NOTE, '')).trim(), words = (x) => hide(whole(x).replace(FENCE, NO_CODE)).trim()
+const whole = (x) => hide(hide(namesOnly(text(x) ?? '')).replace(NOTE, '')).trim(), words = (x) => hide(whole(x).replace(FENCE, NO_CODE)).trim()
 /** A step, by its kind in bin/transcript.mjs. Never what it was about, except with Full control. */
 const STEP = { read: 'Read or looked something up', edit: 'Edited a file', run: 'Ran a command', agent: 'Started a helper', plan: 'Updated its plan', ask: 'Asked a question', tool: 'Used a tool' }
 const nameIn = (from, names) => { const l = String(from || '').toLowerCase().split(/\s+/); return names.find((n) => l.includes(n.toLowerCase())) ?? (l.includes('you') ? 'You' : 'Chatdeck') }

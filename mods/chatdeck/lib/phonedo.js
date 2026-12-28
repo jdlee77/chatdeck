@@ -1,8 +1,8 @@
 // Does what the phone page asks for (specs/phone-page.md, Full control). Its program (bin/phonesend.mjs) checks it and puts it in the folder
 // phone/do; here it goes the way the same button or box in Chatdeck does it.
-import { terminals } from "herdr";
+import { terminals, exec } from "herdr";
 import * as fs from "fs/promises";
-import { S, DATA, readJson, sendOrQueue, sendingOf, statusOf, bridge, frugal, screen, parseDialog, readDialog, resolvedElsewhere, answerDialog, keysTo, interrupt, queueOp } from "./common.js";
+import { S, BIN, DATA, readJson, sendOrQueue, sendingOf, statusOf, bridge, frugal, screen, parseDialog, readDialog, resolvedElsewhere, answerDialog, keysTo, interrupt, queueOp } from "./common.js";
 import { setModel, setEffort } from "./tune.js";
 import { allows, levelOf, RULES } from "../bin/phonerules.mjs";
 import { samePrompt } from "../bin/phonewarn.mjs";
@@ -34,6 +34,8 @@ async function take(x, level) {
   if (!Object.hasOwn(DO, x.do) || !statusOf(x.addr)) return no("gone");
   try { return await DO[x.do](x); } catch { return no("unsure"); }
 }
+/** Files from the phone that are too old go, also while the page is off. */
+export const sweepPhoneFiles = () => exec("node", [BIN() + "/phonefiles.mjs", "sweep"]);
 let busy = false;
 /** Every second, while the page is on and may do everything. */
 export async function doForPhone() {

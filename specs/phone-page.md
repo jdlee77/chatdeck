@@ -224,7 +224,7 @@ In the place of a chat with leads only.
 
 1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list. Built; tried on Linux with a real Chatdeck and running conversations, not yet on a real phone.
 2. **The controls of a conversation:** its permission prompts and questions, stop, what is queued, model and effort. Going down a level or switching the page off. Built; on Linux a real Claude Code asked for a permission, got it from the page and went on, and was stopped; its model and effort changed. Its replies came from a stand-in. Not yet on a real phone.
-3. **Files and photos.**
+3. **Files and photos:** up to 10 with a message. They leave the phone when it is sent. A photo in Apple's own format becomes a JPEG first, since agents can't read the other. Built; on Linux a real Claude Code got a photo and a text file and read both, and a file of 8 days old was deleted. Not yet on a real phone.
 4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard.
 
 No control is written twice: each goes through the same program or code as the button at the computer.

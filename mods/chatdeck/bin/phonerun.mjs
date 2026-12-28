@@ -8,6 +8,7 @@ import { phoneLock, fileStore } from './phonelock.mjs'
 import { phoneData, lockFile, shareFile, runFile, nowFile } from './phonedata.mjs'
 import { phoneAnswer } from './phoneanswer.mjs'
 import { phoneActs, phoneCommands } from './phonesend.mjs'
+import { phoneFiles } from './phonefiles.mjs'
 import { share, tailscaleNow, movedTo, sharedNow, portUse, addressOf, hostsOf } from './phoneshare.mjs'
 import { logged } from './phonelog.mjs'
 import { LEVEL_NAMES } from './phonerules.mjs'
@@ -17,7 +18,7 @@ import { readJson, writeJson } from './store.mjs'
 import { codeStamp } from './codestamp.mjs'
 
 // All it loads or shows: when one changes, it stops, and Chatdeck starts it again on the new code.
-export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonerules.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'phoneanswer.mjs', 'phonesend.mjs', 'phonewarn.mjs', 'phonelog.mjs', 'phonedesk.mjs', 'qr.mjs', 'approvals.mjs', 'models.mjs', 'slash.mjs', 'slashio.mjs', 'commands.mjs', 'commandsio.mjs', 'quiet.json', 'qshape.mjs', 'codestamp.mjs', 'nightstate.mjs', 'store.mjs', 'program.mjs', 'limits.mjs', 'usage.mjs', 'context.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', 'teammap.mjs', 'subtasks.mjs', 'wrapped.mjs', 'hide.mjs', 'transcript.mjs', 'unhandled.mjs', 'known.mjs', '../phone/universe.js', '../phone/space.js', '../phone/ring.js', '../phone/gauges.js', '../phone/drawer.js', '../phone/home.js', '../phone/answer.js', '../phone/el.js', '../phone/write.js', '../phone/slide.js', '../phone/acts.js', '../phone/controls.js', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
+export const FILES = ['phonerun.mjs', 'phone.mjs', 'phoneview.mjs', 'phonelock.mjs', 'phonerules.mjs', 'phonedata.mjs', 'phoneshare.mjs', 'phonesample.mjs', 'phoneanswer.mjs', 'phonesend.mjs', 'phonefiles.mjs', 'attach.mjs', 'phonewarn.mjs', 'phonelog.mjs', 'phonedesk.mjs', 'qr.mjs', 'approvals.mjs', 'models.mjs', 'slash.mjs', 'slashio.mjs', 'commands.mjs', 'commandsio.mjs', 'quiet.json', 'qshape.mjs', 'codestamp.mjs', 'nightstate.mjs', 'store.mjs', 'program.mjs', 'limits.mjs', 'usage.mjs', 'context.mjs', 'nightview.mjs', 'nightmorning.mjs', 'nightdocs.mjs', 'nightguard.mjs', 'nightrepo.mjs', 'gaterules.mjs', 'looks.mjs', 'teammap.mjs', 'subtasks.mjs', 'wrapped.mjs', 'hide.mjs', 'transcript.mjs', 'unhandled.mjs', 'known.mjs', '../phone/universe.js', '../phone/space.js', '../phone/ring.js', '../phone/gauges.js', '../phone/drawer.js', '../phone/home.js', '../phone/answer.js', '../phone/el.js', '../phone/write.js', '../phone/slide.js', '../phone/acts.js', '../phone/controls.js', '../phone/index.html', '../phone/page.css', '../phone/page.js', '../phone/brief.js']
 /** Allows less from now on, or switches the page off: from the page itself. More is only chosen in the window. */
 export const less = (env) => (level, off) => logged(env, { to: 'the page itself', said: level === 'off' ? 'Switched off' : 'Now: ' + LEVEL_NAMES[level] }, () => (level === 'off' ? off() : desk('may', level, env)))
 const BEAT = 5000, GONE = 45000
@@ -30,7 +31,7 @@ export async function run(env = process.env) {
   const look = () => { const s = sharedNow(env); return s && portUse(s, place.port) }, first = look()
   if (!first || first.busy || first.public) return note({ why: !first ? 'silent' : first.public ? 'public' : 'busy' })
   for (const x of ['waiting.json', 'do']) rmSync(join(dirname(runFile(env)), x), { recursive: true, force: true }) // what an earlier one left
-  const names = hostsOf(place.name, place.port), data = phoneData(env), commands = phoneCommands(), server = phoneServer({ source: { ...data, answer: phoneAnswer(data, env), commands, ...phoneActs(data, commands, env), less: less(env) }, lock, hosts: () => names, owner: place.owner }), from = await listen(server, 0)
+  const names = hostsOf(place.name, place.port), data = { ...phoneData(env), ...phoneFiles(env) }, commands = phoneCommands(), server = phoneServer({ source: { ...data, answer: phoneAnswer(data, env), commands, ...phoneActs(data, commands, env), less: less(env) }, lock, hosts: () => names, owner: place.owner }), from = await listen(server, 0)
   let over = false, up = false; const stop = (why, said) => { if (over) return; over = true; shared.stop(); note({ why, said }); process.exit(0) }
   const shared = share({ from, port: place.port, env, ended: (said) => stop('ended', said) })
   for (const x of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(x, () => stop('stopped'))

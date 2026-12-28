@@ -2,12 +2,14 @@
 // What the phone page does to an agent (Full control): checked by its program (bin/phonesend.mjs), done by Chatdeck (lib/phonedo.js) the way the same thing goes there.
 import './lib-testenv.mjs' // first, before any Chatdeck module reads the environment
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, existsSync, realpathSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, existsSync, realpathSync, rmSync, utimesSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { stubUi } from './lib-stubui.mjs'
 import { phoneData, nowFile, talkFile, mayFile, doFolder } from '../mods/chatdeck/bin/phonedata.mjs'
 import { phoneActs, phoneCommands } from '../mods/chatdeck/bin/phonesend.mjs'
+import { phoneFiles, safeName, sweep } from '../mods/chatdeck/bin/phonefiles.mjs'
+import { withFiles, namesOnly } from '../mods/chatdeck/bin/attach.mjs'
 import { warningsFor, promptWarnings } from '../mods/chatdeck/bin/phonewarn.mjs'
 import { menuOpen } from '../mods/chatdeck/bin/menu.mjs'
 import { parseDialog } from '../mods/chatdeck/bin/dialog.mjs'
@@ -19,7 +21,7 @@ const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'phonesend-'))), env = { ...process.env, HERDR_APP_HOME: root }, put = (f, x) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, JSON.stringify(x)) }
 put(nowFile(env), { at: 1, teams: [{ id: 't1', name: 'Shop', members: [{ name: 'lead', role: 'lead' }, { name: 'api', role: 'worker' }] }] })
 put(talkFile(env), { t1: { lead: { path: null, addr: '@1', folder: '/a' }, api: { path: null, addr: '@2', folder: '/b' }, over: { addr: '@9' } }, '~': { 3: { path: null, addr: '@3', folder: '/c', name: 'Which licence?', app: 'Claude Code', status: 'idle' }, 4: { addr: '@4', folder: null, name: 'Gone' } } })
-let screen = '', fast = false, two = 'working'; const sentTo = [], data = phoneData(env), ui = await stubUi(), shared = { 'chatdeck.phoneOn': true, 'chatdeck.sending': {}, 'chatdeck.queue': {} }, term = (address, status) => ({ address, status, state: 'live', labels: {} })
+let screen = '', fast = false, two = 'working'; const sentTo = [], files = phoneFiles(env), data = { ...phoneData(env), ...files }, ui = await stubUi(), shared = { 'chatdeck.phoneOn': true, 'chatdeck.sending': {}, 'chatdeck.queue': {} }, term = (address, status) => ({ address, status, state: 'live', labels: {} })
 const herdr = async (a) => { sentTo.push(a); return a[0] === 'send' && !fast ? new Promise(() => {}) : { code: 0, stdout: a[0] === 'read' ? screen : fast ? '{"ok":true}' : '', stderr: '' } }
 ui.host.set({ home: () => root, appHome: () => root, shared, setShared: (k, v) => { shared[k] = v }, readTextFile: async (p) => readFileSync(p, 'utf8'), terminals: () => [term('@1', 'idle'), term('@2', two), term('@3', 'idle')], agents: () => [], panes: () => [], spaces: () => [], exec: (_, a) => herdr(a), hc: (a) => herdr(a) }) // Herdr never says that a message arrived, so it stays "Sending…"
 const { doForPhone } = await ui.load('phonedo.js'), level = (x) => put(mayFile(env), { level: x }), rows = [{ name: '/ship', what: 'Merge the work and publish it' }, { name: '/tdd', what: 'Build test-first' }]
@@ -80,6 +82,15 @@ await t('the commands are asked once a minute for each folder, with Chatdeck\'s 
 })
 await t('each level has what the ones before it have', () => {
   assert.deepEqual(['status', 'read', 'answer', 'full'].map((l) => ['read', 'answer', 'full'].map((x) => allows(l, x))), [[false, false, false], [true, false, false], [true, true, false], [true, true, true]])
+})
+await t('files go along with their place, are told by their name, and are gone after a week', async () => {
+  level('full'); shared['chatdeck.sending'] = {}; fast = false; const a = files.file('../../Was für ein Bild?.PNG', Buffer.from('png')), b = files.file('notes.txt', Buffer.from('hi')), A = files.kept(a.id), B = files.kept(b.id), at = join(root, 'chatdeck-data', 'phone', 'files'); assert.equal(A.path, join(at, a.id, 'Was-für-ein-Bild-.PNG')); assert.equal(readFileSync(A.path, 'utf8'), 'png')
+  assert.deepEqual(await ticks(send('~', '3', { text: 'Look', files: [a.id, b.id] })), { ok: true }); assert.equal(shared['chatdeck.sending']['@3'].text, 'Look @' + A.path + ' @' + B.path); assert.equal(sentLately(env)[0].said, 'Look [file: Was-für-ein-Bild-.PNG] [file: notes.txt]'); assert.equal(namesOnly((await stand('~', '3')).sending), sentLately(env)[0].said)
+  shared['chatdeck.sending'] = {}; assert.deepEqual(await ticks(send('~', '3', { text: '', files: [b.id] })), { ok: true }, 'a file alone'); shared['chatdeck.sending'] = {}
+  for (const x of ['x', '../' + b.id, '0'.repeat(12), null, {}]) assert.equal((await send('~', '3', { text: 'Hi', files: [x] })).why, 'lost', String(x)); for (const x of [{ files: [] }, { files: 'abc' }, { files: Array(RULES.files + 1).fill(b.id) }, { text: 'x'.repeat(RULES.message + 1), files: [b.id] }]) assert.equal((await send('~', '3', { text: '', ...x })).why, 'unfit'); assert.deepEqual((await send('t1', 'api', { text: 'Push it', files: [b.id] })).warn, ['worker', 'power'])
+  for (const [x, y] of [['', 'file'], ['..', 'file'], ['.env', 'env'], ['con.txt', 'file-con.txt'], ['a/b\\c"@d.md', 'a-b-c-d.md'], ['x'.repeat(300) + '.jpeg', 'x'.repeat(60) + '.jpeg'], [undefined, 'file']]) assert.equal(safeName(x), y)
+  assert.equal(withFiles('', ['/a b/c.txt', '/d']), '@"/a b/c.txt" @/d'); assert.equal(namesOnly('To me@x.org @"C:\\Users\\A B\\chatdeck-data\\phone\\files\\' + b.id + '\\n.txt" @src/a.js'), 'To me@x.org [file: n.txt] @src/a.js')
+  const old = new Date(Date.now() - RULES.keep - 1000); utimesSync(join(at, a.id), old, old); mkdirSync(join(at, 'mine')); utimesSync(join(at, 'mine'), old, old); sweep(env); assert.deepEqual(readdirSync(at).sort(), [b.id, 'mine'].sort()); sweep({ ...env, HERDR_APP_HOME: join(root, 'none') })
 })
 rmSync(root, { recursive: true })
 console.log('phonesend: ' + passed + ' tests passed')

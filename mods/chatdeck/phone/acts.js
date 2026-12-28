@@ -8,6 +8,7 @@ export const WARN = { worker: (x) => x.name + ' isn\'t the lead. The lead doesn\
   allow: () => 'This is a permission. The agent does it right away, and some things can\'t be taken back.', always: () => 'This is a permission, and not only for now: the agent won\'t ask again for this kind of thing.',
   blind: () => 'Chatdeck couldn\'t read this prompt, so it can\'t tell what Enter chooses. It may be a permission.', less: () => 'You can\'t turn this up again from the phone, only on the computer.' }
 export const WENT = { gone: 'This conversation isn\'t there any more.', unfit: 'That is too long to send.', off: 'That is switched off on the computer.', closed: 'Nothing was done: Chatdeck on the computer didn\'t take it. Try again.', unsure: 'It isn\'t certain that this arrived. Look at the conversation before you do it again.',
+  lost: 'Nothing was sent: a file isn\'t on the computer any more. Send it once more.', file: 'Nothing was sent: a file didn\'t get to the computer. Try again.',
   changed: 'Nothing was done: this changed meanwhile. Look at it again.', asks: 'Nothing was done: the agent waits for an answer. Answer that first.' }
 /** send(given): asks the computer; null: the page is shut. changed(): show it again. done(given): it went well. One thing at a time. */
 export function acting({ send, changed, done }) {
