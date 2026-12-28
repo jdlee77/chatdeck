@@ -26,7 +26,7 @@ export const refBase = (team, task) => 'refs/chatdeck/wip/' + slug(team) + '/' +
 export const isDirty = (cwd) => { const r = git(cwd, ['status', '--porcelain', '--untracked-files=normal']); return r.out.length > 0 || (r.code !== 0 && git(cwd, ['rev-parse', '--git-dir']).code === 0) }
 
 /** Snapshot the working tree of `cwd`. Returns { skipped: why } when there is nothing to save, else { n, ref, sha, files }. leftOut: new files it doesn't hold; took: new files it does; missed: changed files git would not take (it holds their old text). */
-export function snapshot(cwd, { team, task, why = 'snapshot', member = '' }) {
+export function snapshot(cwd, { team, task, why = 'snapshot', member = '', spare = null }) { // spare: the number of one that is not dropped to make room
   if (!cwd || !existsSync(cwd)) return { skipped: 'no folder' }
   const head = git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   if (head.code !== 0) return { skipped: 'no commit yet' }
@@ -41,7 +41,7 @@ export function snapshot(cwd, { team, task, why = 'snapshot', member = '' }) {
     const missed = []
     if (git(cwd, ['add', '-u'], { env }).code !== 0) for (const f of nul(git(cwd, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD']).out)) if (git(cwd, ['--literal-pathspecs', 'add', '-u', '--', f], { env }).code !== 0) missed.push(f)
     // New files: the untracked ones, and those in the real index that HEAD doesn't have (git add was run on them).
-    const fresh = new Set([...nul(git(cwd, ['ls-files', '-o', '--exclude-standard', '-z']).out), ...nul(git(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=A', '-z', 'HEAD']).out)])
+    const fresh = new Set([...nul(git(cwd, ['ls-files', '-o', '--exclude-standard', '-z']).out), ...nul(git(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=A', '-z', 'HEAD']).out), ...nul(git(cwd, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '--diff-filter=A', '-z', 'HEAD']).out)]) // the last: git add -N
     let take = []; const left = []
     for (const f of fresh) { let st = null; try { st = lstatSync(join(cwd, f)) } catch { continue } (st.isDirectory() || st.size > MAX_FILE ? left : take).push(f) } // a folder here is a repository of its own
     const add = (list) => { const p = join(tmp, 'paths'); writeFileSync(p, list.join('\0')); return git(cwd, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=' + p, '--pathspec-file-nul'], { env }).code === 0 }
@@ -58,7 +58,7 @@ export function snapshot(cwd, { team, task, why = 'snapshot', member = '' }) {
     const c = git(cwd, ['commit-tree', tree.out, '-p', sha0, '-m', msg]); if (c.code !== 0) return { skipped: 'commit-tree failed: ' + c.err, failed: true }
     const ref = refBase(team, task) + n
     if (git(cwd, ['update-ref', ref, c.out]).code !== 0) return { skipped: 'update-ref failed', failed: true }
-    for (const old of list(cwd, { team, task }).slice(0, -KEEP)) git(cwd, ['update-ref', '-d', old.ref])
+    for (const old of list(cwd, { team, task }).slice(0, -KEEP)) if (old.n !== spare) git(cwd, ['update-ref', '-d', old.ref])
     return { n, ref, sha: c.out, files: files(cwd, c.out), leftOut: left, took: take, ...also }
   } finally { try { rmSync(tmp, { recursive: true, force: true }) } catch {} }
 }
@@ -87,7 +87,7 @@ export function restore(cwd, { team, task, n, force = false, member = '' }) {
   let before = null
   if (isDirty(cwd)) {
     if (!force) return { ok: false, error: 'the working tree in ' + cwd + ' has uncommitted changes; restoring would mix them in. Commit or snapshot them first, or use --force (it snapshots them first).' }
-    before = snapshot(cwd, { team, task, why: 'before restoring #' + snap.n, member })
+    before = snapshot(cwd, { team, task, why: 'before restoring #' + snap.n, member, spare: snap.n })
     if (before.skipped && !/^same as snapshot|^nothing but the index/.test(before.skipped)) return { ok: false, error: 'could not save the current changes first (' + before.skipped + '), so nothing was touched' }
     if (before.missed) return { ok: false, error: 'git would not take the changes in ' + before.missed.join(', ') + ' into a snapshot, and restoring would lose them, so nothing was touched. Commit or copy them first' }
   }

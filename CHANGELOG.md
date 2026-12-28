@@ -200,6 +200,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a bad line in the release denylist turned the commit check off without a word. The lead is told.
 - Fixed: the watchdog and helper kept running old code after some updates.
 - Changed: wake records and the approvals log are trimmed after 180 days.
+- Fixed: restoring the oldest snapshot of a task with `--force` no longer drops that snapshot, and files marked with `git add -N` are saved in snapshots.
 
 ## 0.1.24 (2026-12-19)
 
