@@ -38,7 +38,7 @@ const sentAt = Date.now()
 // gave up, or the terminal went away): only the model key, and only if it holds what this switch wrote. A default the person set meanwhile stays.
 function restoreDefault() {
   const after = readSettings()
-  if (!before || !after || after.model === before.model || !String(after.model || '').includes(alias)) return
+  if (!before || !after || after.model === before.model || (after.model && !String(after.model).includes(alias))) return
   if (hadModel) after.model = before.model
   else delete after.model
   writeWhole(SETTINGS, JSON.stringify(after, null, 2) + '\n') // keeps its permissions, and a link to it stays a link

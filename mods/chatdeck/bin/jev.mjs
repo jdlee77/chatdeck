@@ -108,7 +108,8 @@ export const LARGE_CONTEXT_KB = 4096, LARGE_CONTEXT_TURNS = 80, LARGE_CONTEXT_TO
 export const largeContext = (c) => Boolean(c) && ((c.tokens != null ? c.tokens >= LARGE_CONTEXT_TOKENS : c.kb >= LARGE_CONTEXT_KB) || (c.turns != null && c.turns >= LARGE_CONTEXT_TURNS))
 /** How many of these files (repo-relative paths) the task text names, by path or by file name. */
 export function taskOverlap(files, text) {
-  const t = String(text || '').replace(/\\/g, '/')
+  // "@lib/log.js" is how a file is mentioned to Claude Code; a.js/b.js and a.js+b.js are two files.
+  const t = String(text || '').replace(/\\/g, '/').replace(/(^|[\s(,"'`])@(?=[\w./])/g, '$1').replace(/(^|\s)\.{3}\//g, '$1').replace(/(\.[a-z]{1,4})[/+](?=[\w-]+\.[a-z]{1,4}\b)/gi, '$1 ')
   return files.filter((f) => { // the name as a word of its own (not log.mjs in changelog.mjs), and a path written before it must be this file's
     const name = f.split('/').pop().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
     for (const m of t.matchAll(new RegExp('(?<![\\p{L}\\p{N}_./@~+-])((?:[\\p{L}\\p{N}_.@~+-]*/)*)' + name + '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}_])', 'gu'))) { const said = m[0].replace(/^(?:\.{0,2}\/)+/, ''); if (said === f || f.endsWith('/' + said) || said.endsWith('/' + f)) return true }

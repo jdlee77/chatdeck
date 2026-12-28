@@ -25,6 +25,7 @@ function readDb() {
 /** "chat.js:5-9", "chat.js#Chat.render" or "chat.js" -> { file, from, to, symbol } */
 export function parseTarget(spec, isFile = () => false) {
   if (isFile(spec)) return { file: spec } // a "#" can be part of the name
+  for (let i = spec.indexOf('#'); i > 0; i = spec.indexOf('#', i + 1)) if (isFile(spec.slice(0, i)) && spec.length > i + 1) return { file: spec.slice(0, i), symbol: spec.slice(i + 1) } // a heading may hold a slash
   const lines = /^(.*?):(\d+)(?:-(\d+))?$/.exec(spec), m = lines && isFile(lines[1]) ? null : /^(.*?)#([^\\/]+)$/.exec(spec) // no symbol has a slash: in src/C#/Foo.cs the # is the folder's
   if (m) return { file: m[1], symbol: m[2] }
   if (!lines) return { file: spec }

@@ -233,6 +233,11 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: self-heal removes a fix's folder only when the fix's own repository says that its branch is gone.
 - Fixed: more ways to change Claude Code's settings are seen (`cp x settings.json > /dev/null`, `git rm`, `xargs -n 1 rm`), and more ways to switch the branch of a shared folder.
 - Fixed: `team task done --commit` takes a range or several commits; a reassigned task starts from where its new owner is; `team rules list --all` lists all rules.
+- Fixed: a command behind a `$( )`, such as `env $(cat .env | xargs) git push`, is judged like any other, and a command whose options come out of a `$( )` is no longer auto-approved.
+- Fixed: `team release` stops when its pull request was merged by hand before later commits, instead of marking those as released.
+- Fixed: audit teams: GraphQL whose text can't be read, SQL that writes through `run_query`, and `gsutil rsync -u` are refused; status tools, `tee /dev/stderr` and SQL with a comment are not.
+- Fixed: the lead may run a script with a `--test` option of its own, and one test file with loader options.
+- Fixed: marking tasks installed or released no longer takes many seconds after a large file was added, and `team check` is fast again in large repositories.
 
 ## 0.1.24 (2026-12-19)
 

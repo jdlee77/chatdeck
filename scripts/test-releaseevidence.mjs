@@ -74,6 +74,8 @@ await t('a PR closed since the earlier run is opened anew; one merged by hand go
   const d = relRepo('closed'); assert.match(go(d, '0.1.21', stop).r.stopped, /did not pass/)
   const b = go(d, '0.1.21', { '^gh pr view 12 .*state': { out: '{"state":"CLOSED"}' }, '^gh pr create': { out: 'https://github.com/o/r/pull/13' } }); assert.equal(b.r.ok, true, Rl.releaseText('0.1.21', b.r)); assert.equal(b.r.pr, '13'); assert.ok(b.calls.some((c) => c.startsWith('gh pr merge 13')))
   const m = relRepo('byhand'); go(m, '0.1.21', stop); const c = go(m, '0.1.21', { '^gh pr view 12 .*state': { out: JSON.stringify({ state: 'MERGED', headRefOid: sh(m, 'rev-parse', 'HEAD') }) } })
+  const l = relRepo('byhand2'); go(l, '0.1.21', stop); const was = sh(l, 'rev-parse', 'HEAD'); commit(l, 'late.txt', 'late\n'); const e = go(l, '0.1.21', { '^gh pr view 12 .*state': { out: JSON.stringify({ state: 'MERGED', headRefOid: was }) } })
+  assert.equal(e.r.ok, false, 'merged by hand before the last commit: that one is not released'); assert.match(e.r.stopped, /already merged at/); assert.ok(!e.r.steps.some((x) => x.step === 'release'))
   assert.equal(c.r.ok, true, Rl.releaseText('0.1.21', c.r)); assert.ok(!c.calls.some((x) => x.startsWith('gh pr merge'))); assert.ok(c.calls.some((x) => x.startsWith('gh release create')))
 })
 

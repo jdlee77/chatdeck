@@ -17,7 +17,7 @@ export const BIG_LINES = 400, BIG_FILES = 15, TAIL_LINES = 12, TAIL_CHARS = 1200
 // (An author or a tokenizer is neither.)
 export const SENSITIVE = /(^|\/)(\.env[^/]*|[^/]*(secret|credential|password|token(?!i[sz])|auth(?!or(?!i[sz]))|permission|policy|security)[^/]*|[^/]*(migration|schema)[^/]*|gaterules\.mjs|taskgate\.mjs|chatdeck-hook|heal\.mjs|known\.mjs|package-lock\.json|mod\.json)(\/|\.|$)/i
 // A test folder, a name that starts with "test" as a word (not testimonials), foo.test.js, foo_test.go, FooTest.java.
-export const TEST_FILE = /(^|\/)(([Tt]ests?|__tests__)\/.*|[Tt]ests?([-_.A-Z\d][^/]*)?|[^/]*[._-]([Tt]est|[Ss]pec)s?\.\w+|[^/]*[a-z\d](Test|Spec)s?\.\w+)$/
+export const TEST_FILE = /(^|\/)(([Tt]ests?|__tests__)\/.*|[Tt]ests?([-_.A-Z\d][^/]*)?|[^/]*[._-]([Tt]est|[Ss]pec)s?\.(?!(?:md|txt|rst|adoc)$)\w+|[^/]*[a-z\d](Test|Spec)s?\.\w+)$/
 const DOC_FILE = /\.(md|txt)$/i
 
 const git = (cwd, args, opts = {}) => { const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts }); return { code: r.status, out: (r.stdout || '').trim(), raw: r.stdout || '', err: (r.stderr || '').trim() } }
@@ -37,7 +37,8 @@ export function redact(line) {
   return String(line)
     .replace(/(\b[\w-]*(?:authorization|token|secret|password|api[-_]?key)(?::\s+["']?|["']\s*:\s*["']))(?:(?:bearer|basic|token)\s+)?[^\s"']+/gi, '$1…') // a header or a JSON field: "Authorization: Bearer x"
     .replace(/\b(bearer)\s+[^\s"']+/gi, '$1 …')
-    .replace(/(:\/\/)[^\s/@"']*:[^\s/@"']+@/g, '$1…@') // https://user:password@host
+    .replace(/(:\/\/)[^\s/@"']*:(?!\d+\/)[^\s@"']+@/g, '$1…@').replace(/(:\/\/)[^\s/@:"']{8,}@/g, '$1…@') // https://user:password@host, https://token@host
+    .replace(/([?&](?:[\w-]*(?:token|secret|password|key|sig(?:nature)?))=)[^\s&"'#]+/gi, '$1…')
     .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S*)/g, (m, sp, k) => sp + k + '=…')
     .replace(/(--?[\w-]*(?:token|secret|password|passwd|key|auth(?!or(?!i[sz])))[\w-]*)[= ]+(\S+)/gi, (m, k) => k + ' …')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/g, '…')
@@ -69,7 +70,7 @@ export function treeFingerprint(cwd) {
   if (plain.length) {
     // With core.autocrlf (or "text=auto" in .gitattributes) git leaves a file whose line ends are in the repository as CRLF alone; hash-object alone doesn't know that, and the same file had another print once it was committed.
     const auto = /^(true|input|yes|on|1)$/i.test(git(top, ['config', 'core.autocrlf']).out), asIs = new Set()
-    if (changed.length) for (const l of z(git(top, ['ls-files', '--eol', '-z']))) { const [info, p] = l.split('\t'); if (/^i\/(crlf|mixed)\s/.test(info) && (/attr\/text=auto\b/.test(info) || (auto && /attr\/\s*$/.test(info)))) asIs.add(p) }
+    for (let i = 0; i < changed.length; i += 200) for (const l of z(git(top, ['--literal-pathspecs', 'ls-files', '--eol', '-z', '--', ...changed.slice(i, i + 200)]))) { const [info, p] = l.split('\t'); if (/^i\/(crlf|mixed)\s/.test(info) && (/attr\/text=auto\b/.test(info) || (auto && /attr\/\s*$/.test(info)))) asIs.add(p) }
     for (const [list, conf] of [[plain.filter((x) => !asIs.has(x[0])), []], [plain.filter((x) => asIs.has(x[0])), ['--no-filters']]]) {
       if (!list.length) continue
       const h = git(top, ['hash-object', ...conf, '--stdin-paths'], { input: list.map((x) => x[0]).join('\n') + '\n' }), shas = h.out.split('\n')

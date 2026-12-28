@@ -164,7 +164,8 @@ export function release(repo, version, opts = {}) {
   const headSha = git('rev-parse', 'HEAD').out
   // Merged in an earlier run: what is released is that commit. One made since is in no PR and on no main, so it can't go out under this version.
   const mergedHead = J && J.done('merge') ? J.data.mergedHead || J.data.checkedSha : null
-  if (mergedHead && mergedHead !== headSha) return res(false, 'PR #' + J.data.pr + ' was already merged at ' + mergedHead.slice(0, 9) + ', and this branch has moved to ' + String(headSha).slice(0, 9) + ' since. Those later commits are not in it. Finish v' + version + ' with gh release create v' + version + ' --target ' + (J.data.mergeCommit || '<the commit PR #' + J.data.pr + ' was merged as>') + ', and release the later commits as the next version', { pr: String(J.data.pr) })
+  const later = (at) => res(false, 'PR #' + J.data.pr + ' was already merged at ' + at.slice(0, 9) + ', and this branch has moved to ' + String(headSha).slice(0, 9) + ' since. Those later commits are not in it. Finish v' + version + ' with gh release create v' + version + ' --target ' + (J.data.mergeCommit || '<the commit PR #' + J.data.pr + ' was merged as>') + ', and release the later commits as the next version', { pr: String(J.data.pr) })
+  if (mergedHead && mergedHead !== headSha) return later(mergedHead)
   if (J && J.done('push') && J.data.pushedSha === headSha) skip('push', 'pushed ' + String(headSha).slice(0, 9))
   else {
     const push = git('push', '-u', 'origin', br)
@@ -176,7 +177,7 @@ export function release(repo, version, opts = {}) {
   if (J && J.done('pr') && J.data.pr) {
     num = String(J.data.pr)
     // It may have been closed, or merged by hand, since the earlier run.
-    if (!J.done('merge')) { const v = gh('pr', 'view', num, '--json', 'state,headRefOid'); let st = null; try { st = v.code === 0 ? JSON.parse(v.out) : null } catch {} if (st && st.state === 'CLOSED') num = null; else if (st && st.state === 'MERGED' && st.headRefOid === headSha) mergedByHand = true }
+    if (!J.done('merge')) { const v = gh('pr', 'view', num, '--json', 'state,headRefOid'); let st = null; try { st = v.code === 0 ? JSON.parse(v.out) : null } catch {} if (st && st.state === 'CLOSED') num = null; else if (st && st.state === 'MERGED' && st.headRefOid === headSha) mergedByHand = true; else if (st && st.state === 'MERGED') return later(String(st.headRefOid || 'an earlier commit')) }
     if (num) skip('pr', 'PR #' + num)
   }
   if (!num) {

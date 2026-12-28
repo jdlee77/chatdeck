@@ -46,7 +46,7 @@ export function netStands(repo, task, ref) {
   const d = git(repo, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', from, last])
   if (d.code !== 0) return { stands: true, kept: 0, total: 0 }
   const added = new Map()   // file -> added lines
-  for (const { path, text } of addedLines(d.out)) { const l = text.trim(); if (path && l.length >= 8) added.set(path, [...(added.get(path) || []), l]) }
+  for (const { path, text } of addedLines(d.out)) { const l = text.trim(); if (path && l.length >= 8) { if (added.has(path)) added.get(path).push(l); else added.set(path, [l]) } }
   let kept = 0, total = 0, moved = null
   // A file renamed since then: its lines are under its new name.
   const nameNow = (f) => { if (!moved) { moved = new Map(); const n = git(repo, ['diff', '--name-status', '-z', '-M', '--diff-filter=R', last, ref]).out.split('\0'); for (let i = 0; i + 2 < n.length; i += 3) moved.set(n[i + 1], n[i + 2]) } return moved.get(f) }

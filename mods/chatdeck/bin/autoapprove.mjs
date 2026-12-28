@@ -44,7 +44,11 @@ const GIT_RO = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files'
 const sedWrites = (a) => /(?:^|[;{}\n])\s*(?:(?:\d+|\$|\/(?:\\.|[^/])*\/)(?:,(?:[+~]?\d+|\$|\/(?:\\.|[^/])*\/))?\s*!?\s*)?[wWe](?:\s|$)/.test(a) || /(?:^|[;{}\n\s\d$/!])s([^\w\s\\])(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[gpiImM\d]*[ew]/.test(a)
 export function readOnlyCmd(c) {
   const { w, name, args = [] } = c
+  // Which program runs is only known once a $( ) or variable in its place is; $(cat .env) before the command counts as that too.
+  if (c.raw.slice(0, c.raw.length - w.length).some((x) => /^(\$\(|`)/.test(x)) || /[$`]/.test(w[0] || '')) return false
   if (!w.length) return true
+  // What a $( ) prints may be an option, and these have some that write or run. What git prints of commits and files is none.
+  if (/^(sed|sort|find|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(name) && args.some((a) => /^(\$\(|`)/.test(a) && !/^\$\(\s*git (merge-base|rev-parse|rev-list|describe|ls-files)\b[^;&|`]*\)/.test(a))) return false
   for (let i = 0; i < c.raw.length; i++) { // a redirect into a file writes it (2>&1, >&2 and /dev/null do not)
     const m = redirectAt(c.raw, i); if (!m) continue
     const t = m[1] || c.raw[i + 1] || ''

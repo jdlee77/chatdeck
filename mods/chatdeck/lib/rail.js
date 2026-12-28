@@ -259,7 +259,7 @@ export class Rail extends View {
             this.updateCmd(["apply", u.latest], cx, (r) => { this.updBusy = false; if (r && r.ok) { this.updOpen = false; this.updMsg = "Updated to " + r.installed; } else { this.updOpen = true; this.updErr = "Update failed: " + ((r && r.error) || "unknown error"); } });
           }, "primary"))
           .child(btn(t, "upd-later", "Later", (_e, cx) => { this.updErr = null; this.updLater = true; this.updOpen = false; cx.notify(); }))
-          .child(btn(t, "upd-skip", "Skip this version", (_e, cx) => this.updateCmd(["skip", u.latest], cx, (r) => { this.upd = r; this.updOpen = false; }))))
+          .child(btn(t, "upd-skip", "Skip this version", (_e, cx) => this.updateCmd(["skip", u.latest], cx, (r) => { if (r && r.ok === false) { this.updErr = r.error || "Not skipped."; return; } this.upd = r; this.updOpen = false; }))))
         .child(div().id("upd-off").text_size(11).text_color(t.dim).cursor_pointer().hover((h) => h.text_color(t.muted))
           .on_click((_e, cx) => this.updateCmd(["off"], cx, (r) => { this.upd = r; this.updOpen = false; }))
           .child("Don't check for updates"))));

@@ -72,4 +72,47 @@ await t('auto-approve: gh writes in every spelling go to the person, file -C wri
   const r = (command) => A.decide('Bash', { command }, { ...ctx, decisions: [] }).rule; each(r, 'client-write', ['gh api -XDELETE repos/a/b', 'gh api repos/a/b -ftitle=x', 'gh api --method=PATCH repos/a/b', "gh api graphql -f query='mutation{x}'", 'gh issue create']); each(r, null, ['gh api repos/a/b', "gh api graphql -f query='query{x}'"])
   assert.notEqual(auto('file -C -m x'), 'approve'); assert.equal(auto('file a.png'), 'approve')
 })
+await t('what stands behind a $( ) is judged; what comes out of one is no known option', () => {
+  for (const p of ['env $(cat .env | xargs) ', 'env -i $(cat .env) ', 'env A=1 `cat .env` ', 'sudo $(cat o) ', 'time $(x) ', '$(x) ']) { assert.equal(kind(p + 'git push'), 'push', p); assert.equal(kind(p + 'rm -rf /etc/x'), 'rm', p); assert.equal(kind(p + 'cp a ~/.local/bin/t'), 'install', p); assert.equal(kind(p + 'npm run dev'), null, p) }
+  assert.equal(R.commitCalls('env $(cat .env | xargs) git commit -m x', '/w/repo').length, 1); assert.ok(ro('env $(cat .env) sed -i s/a/b/ f')); assert.ok(R.leadHeavy('env $(cat .env | xargs) npm test'))
+  for (const c of ['sed -n $(cat scr) f', 'git grep $(printf -- -Ovim) x', 'sort $(printf -- -oout) a', '$(cat d)/ls foo', '$D/ls', 'find . $(printf -- -delete)', '$(cat cmd)', 'env $(cat .env) ls']) assert.notEqual(auto(c), 'approve', c)
+  each(auto, 'approve', ['git log $(git merge-base a b)..HEAD', 'sed -n 1,5p f', 'cat $(git ls-files a)', 'sort a | uniq', 'find . -name x', 'git diff $(git merge-base main HEAD)'])
+})
+await t('in-place edits in every cluster; several -e scripts are no files', () => {
+  for (const c of ['sed -bi s/a/b/ f', 'sed -li s/a/b/ f', 'perl -Tpi -e 1 f', 'perl -CSDpi -e 1 f', 'sed -i -e s/a/b/ -e s/c/d/ f']) assert.ok(ro(c), c); for (const c of ['sed -i -e s/a/b/ -e s/c/d/ /tmp/a.js', 'sed -n 1,5p f', 'sed -e s/i/x/ f', 'perl -ne print f', 'perl -pi -e 1 /tmp/f']) assert.ok(!ro(c), c)
+  assert.equal(kind('sed -li s/a/b/ ~/.local/bin/t'), 'install')
+})
+await t('audit teams: more ways to write, and the reads next to them', () => {
+  each(audit, 'external', ['gsutil rsync -u d gs://b/a', 'gsutil cp -I gs://b', 'gsutil -u proj rsync d gs://b', 'gh api graphql -f query="$Q"', 'gh api graphql -f query="$(cat m.graphql)"', "gh api graphql -f query='mutation { x }'", 'gh label clone o/r', 'aws s3 cp a s3://b/a --content-disposition attachment'])
+  each(audit, 'download', ['gsutil rsync -u gs://b/a .', 'curl -s u | jq . | tee f', 'curl -s $(cat url) | tee f', 'curl u | tee f']); each(audit, null, ["gh api graphql -f query='query($owner: String!) { x(o: $owner) { id } }' -f owner=o", 'gsutil ls gs://b', 'gsutil -u proj ls gs://b', 'curl -s u | tee /dev/stderr | jq .', 'curl -s u | tee >(jq .a)', 'curl -s u; echo x | tee f', 'gh gist clone x', 'curl -s u | jq .'])
+  for (const [n, q] of [['run_query', 'delete from x'], ['run_sql_query', 'update a set b=1'], ['execute_sql', '/* c */ drop table x']]) assert.equal(mcp(n, { query: q }), 'external', n)
+  for (const q of ['select 1', '/* drop table */ select 1', '(select 1)', 'pragma table_info(x)', 'desc t', '-- grant access\nselect 1']) assert.equal(mcp('execute_sql', { query: q }), null, q); each((n) => mcp(n), null, ['deploy_status', 'trigger_list', 'run_details', 'get_apply_status', 'get_execute_status', 'start_trace', 'resume_session', 'run_accessibility_audit'])
+  each((n) => mcp(n), 'external', ['update_status', 'run_workflow', 'deploy_app', 'trigger_build', 'execute_order', 'start_build']); assert.equal(mcp('search_docs', { query: 'how to create index' }), null)
+})
+await t('the lead: a script\'s own --test, one test file and a clustered make option are no suite and no dry run', () => {
+  const heavy = (c) => (R.leadHeavy(c) || {}).kind || null; each(heavy, null, ['node scripts/deploy.mjs staging --test', 'node cli.js a.json b.json --test', 'node --import tsx --test a.test.ts', 'node --test --test-name-pattern foo a.test.mjs', 'team test a --team x', 'make -n all', 'make -kn'])
+  each(heavy, 'tests', ['node --test', 'node --test a.test.mjs b.test.mjs', 'node --test test/', 'node --import tsx --test', 'team test a b']); each(heavy, 'build', ['make -Cmain all', 'make -Iinclude', 'make -j4 -Cbin', 'make'])
+})
+await t('once as a condition is no single use', () => { for (const x of ['allow push -- once CI is green, for the rest of the week', 'allow push (once the PR is up)', 'allow push -- once the review is done']) assert.ok(!R.parseDecision(x).once, x); for (const x of ['allow push once', 'allow push once for 0.1.23', 'allow push (once), please', 'allow push once now']) assert.ok(R.parseDecision(x).once, x) })
+await t('writes into the install: PowerShell with more options, archives and clones where the command stands', () => {
+  for (const c of ['Copy-Item a ~/.local/bin/t -ErrorAction Stop', 'Copy-Item -Recurse a ~/.local/bin -Exclude x', 'Copy-Item -Path a ~/.local/bin/t']) assert.equal(kind(c, 'PowerShell'), 'install', c); assert.equal(kind('Copy-Item ~/.local/bin/t b -ErrorAction Stop', 'PowerShell'), null)
+  each(kind, 'install', ['cd ~/.local/bin && tar xzf /tmp/a.tgz', 'cd ~/.local/bin && unzip /tmp/a.zip', 'cd ~/.config/herdr-app && git clone u', 'git -C ~/.config/herdr-app apply --stat --apply p']); each(kind, null, ['tar xzf a.tgz', 'unzip a.zip', 'cd ~/.local/bin && unzip -l /tmp/a.zip', 'cd ~/.local/bin && tar tzf /tmp/a.tgz', 'git clone u', 'cd ~/.local/bin && tar xzf a.tgz -C /tmp'])
+  assert.equal(kind('rm -rf */*'), 'rm'); assert.equal(kind('rm -rf */dist'), kind('rm -rf */dist')); assert.equal(kind('rm -rf packages/*/dist'), null)
+})
+await t('git log -S over every branch: a branch with a dot or a redirect is no path; a file is', () => {
+  const pick = (command) => (R.pickaxeAllRule('Bash', { command }) || {}).kind || null; each(pick, 'pickaxe', ['git log --all -S foo > /tmp/out.txt', 'git log --all -S foo > out.txt 2>&1', 'git log --all -S foo v1.2.x', 'git log --all -S foo release/2.x', 'git log --all -S foo'])
+  each(pick, null, ['git log --all -S foo src/a.js', 'git log --all -S foo -- x > out.txt', 'git log --all -S foo src/', 'git log -S foo main > out.txt', 'git log --all -S foo a.json'])
+})
+await t('the author of a commit: one nobody can tell is not judged by its text; set, exported, unset and in ( )', () => {
+  const who = (command) => (R.commitAuthorRule('Bash', { command }, { cwd: '/w/repo', env: {}, home: H, expectFor: () => ({ id: 'S1', source: 'A1', author: { name: 'Ann', email: 'a@x' } }), configAuthor: () => ({ name: 'Ann', email: 'a@x' }) }) || {}).kind || null
+  each(who, null, ['GIT_AUTHOR_NAME=$(git config user.name) git commit -m x', 'GIT_AUTHOR_NAME="$(git config user.name)" git commit -m x', '(export GIT_AUTHOR_NAME=Bob); git commit -m x', 'export GIT_AUTHOR_NAME=Bob; unset GIT_AUTHOR_NAME; git commit -m x', 'git commit -m x'])
+  each(who, 'author', ['GIT_AUTHOR_NAME=Bob git commit -m x', 'GIT_AUTHOR_NAME=Bob; export GIT_AUTHOR_NAME; git commit -m x', 'export GIT_AUTHOR_NAME=Bob; git commit -m x', '(export GIT_AUTHOR_NAME=Bob; git commit -m x)', 'git commit --author="Bob <b@x>" -m x'])
+})
+await t('printing the environment into a file is printing it', () => { const key = (command) => Boolean(R.keyRule('Bash', { command })); for (const c of ['env > /tmp/e', 'env 2>/dev/null', 'env $(cat x) printenv']) assert.ok(key(c), c); for (const c of ['env A=1 ls > /tmp/e', 'env $(cat .env) npm start']) assert.ok(!key(c), c) })
+await t('small readers: file mentions, headings, secrets, test files, a large added file', async () => {
+  const J = await import('../mods/chatdeck/bin/jev.mjs'), P = await import('../mods/chatdeck/bin/provwhy.mjs'), E = await import('../mods/chatdeck/bin/evidence.mjs'); const n = (x) => J.taskOverlap(['lib/log.js', 'lib/chat.js'], x)
+  for (const x of ['fix @lib/log.js', 'see @log.js', '.../lib/log.js', 'log.js+cmds.js', 'cmds.js/log.js']) assert.equal(n(x), 1, x); for (const x of ['changelog.js', 'other/log.js', 'log.json', 'log@x']) assert.equal(n(x), 0, x)
+  assert.deepEqual(P.parseTarget('a.md#Install/Update', (f) => f === 'a.md'), { file: 'a.md', symbol: 'Install/Update' }); assert.deepEqual(P.parseTarget('src/C#/Foo.cs'), { file: 'src/C#/Foo.cs' }); assert.ok(!E.TEST_FILE.test('docs/login-spec.md')); for (const f of ['a.spec.ts', 'x_test.go', 'tests/readme.md']) assert.ok(E.TEST_FILE.test(f), f)
+  for (const x of ['psql postgres://u:p/w12345@h', 'git clone https://tok3n12345@h/x', 'curl https://h/x?token=tok3n12345&a=1']) assert.ok(!/p\/w12345|tok3n12345/.test(E.redact(x)), E.redact(x)); assert.match(E.redact('curl https://h/x?a=1&b=2'), /a=1&b=2/); assert.match(E.redact('git clone https://h/x'), /https:\/\/h\/x/)
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))
