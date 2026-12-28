@@ -1,9 +1,10 @@
 // The phone page in the browser. It only draws what /data gives it, always as text and never as HTML. Words and colours: bin/looks.mjs.
-import { DARK, STATUSES, some as many, statusWord, countWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, noShift, shiftLine, nightWord, left, clock } from '/looks.mjs'
+import { DARK, STATUSES, some as many, statusWord, countWord, statusColor, shiftNumbers, METERS, meterLook, workerLook, leadStep, fullness, contextColor, tok, noShift, shiftLine, nightWord, left, clock } from '/looks.mjs'
 import { blocks, pieces } from '/brief.js'
 import { needs, glance, teamLink, clusters, wants } from '/home.js'
 import { universe } from '/universe.js'
 import { drawer } from '/drawer.js'
+import { gauges } from '/gauges.js'
 import { answering } from '/answer.js'
 import { writer } from '/write.js'
 import { acting, WARN } from '/acts.js'
@@ -12,7 +13,7 @@ import { slider } from '/slide.js'
 import { el } from '/el.js'
 import { RULES, LEVELS, LEVEL_NAMES, CHATS, allows } from '/phonerules.mjs'
 
-const [page, top, grip] = ['page', 'top', 'grip'].map((x) => document.getElementById(x)), EVERY = 10000, OLD = 30000
+const [page, top, head, meters, grip] = ['page', 'top', 'bar', 'gauges', 'grip'].map((x) => document.getElementById(x)), EVERY = 10000, OLD = 30000
 for (const [k, v] of Object.entries(DARK)) document.documentElement.style.setProperty('--' + k, v)
 const colour = (st) => statusColor(DARK, st)
 const dot = (c) => { const e = el('span.dot'); e.style.background = c; return e }
@@ -25,14 +26,18 @@ function group(x, go) {
   const some = STATUSES.filter((s) => x.counts[s] > 0)
   return el(go ? 'button.row' : 'div.row', go ? { type: 'button', onclick: () => { location.hash = go } } : null, el('div.grow', null, el('div', null, x.name), x.questions?.length > 0 && el('div', { color: DARK.blocked }, many(x.questions.length, 'question') + ' for you')), el('div.counts', null, some.length ? some.map((s) => el('span', { color: colour(s) }, dot(colour(s)), countWord(x.counts[s], s))) : el('span.quiet', null, 'no conversations')))
 }
-function meter(name, m, over) {
-  const x = meterLook(m, over), fill = el('i'), track = el('div.track', null, fill), at = (p) => Math.max(0, Math.min(100, p)) + '%'
-  fill.style.width = at(m?.p ?? 0); if (x.near) fill.style.background = DARK.working
-  if (x.stop != null) { const mark = el('u'); mark.style.left = at(x.stop); track.append(mark) }
-  return el('div.limit', null, el('div.meter', null, el('span', null, name), el('span', null, x.text)), track, el('p.quiet', null, x.note))
+/** A bar that fills. text: at its right; note: under it; stop: a mark on it. */
+function bar(name, text, p, color, note, stop = null) {
+  const fill = el('i'), track = el('div.track', null, fill), at = (q) => Math.max(0, Math.min(100, q)) + '%'
+  fill.style.width = at(p); if (color) fill.style.background = color
+  if (stop != null) { const mark = el('u'); mark.style.left = at(stop); track.append(mark) }
+  return el('div.limit', null, el('div.meter', null, el('span', null, name), el('span', null, text)), track, note && el('p.quiet', null, note))
 }
-function worker(name, model, word, color, title, step) {
-  return el('div.part', null, el('div.row', { style: 'padding:0;min-height:0' }, el('div.grow', null, el('b', null, name), el('span', { color }, ' ' + word)), el('span.quiet', null, model)), title && el('div', null, title), step && el('div.quiet', null, step))
+function meter(name, m, over) { const x = meterLook(m, over); return bar(name, x.text, m?.p ?? 0, x.near && DARK.working, x.note, x.stop) }
+/** How full an agent's conversation is, and how often it was compacted. */
+const context = (m) => { const p = m.context && fullness(m.context); return m.context && bar('Context', tok(m.context.tokens) + ' of ' + tok(m.context.window).replace('.0M', 'M') + ', ' + p + '%', p, contextColor(DARK, p), m.compacted ? 'compacted ' + (m.compacted === 1 ? 'once' : m.compacted + ' times') : null) }
+function worker(name, model, word, color, title, step, more) {
+  return el('div.part', null, el('div.row', { style: 'padding:0;min-height:0' }, el('div.grow', null, el('b', null, name), el('span', { color }, ' ' + word)), el('span.quiet', null, model)), title && el('div', null, title), step && el('div.quiet', null, step), more)
 }
 function shift(v) {
   if (!v?.lead) return el('p.quiet', null, noShift(v || { phase: 'none' }))
@@ -83,7 +88,7 @@ function fold(id, title, line, inside) {
 }
 const needRow = (x) => el(x.go ? 'button.row' : 'div.row', x.go ? { type: 'button', onclick: () => { if (x.go === 'open-nights') turn('nights', true); else location.hash = x.go } } : null, dot(DARK.blocked), el('div.grow', null, el('div', null, x.name), el('div.quiet', null, x.what)), x.go && el('span.go-on', null, '›'))
 /** Over the map: what you look at, how old it is and Lock. */
-function bar() {
+function overMap() {
   const d = data, age = Date.now() - (d.now.at ?? 0), t = openTeam(), talk = openTalk(), deep = talk || openAnswer(), name = openAnswer() ? 'Answer' : talk?.id === CHATS ? openChat()?.name ?? 'Conversation' : talk ? talk.who.join(' and ') : openShift() ? 'Night Shift' : t && (d.now.teams.find((x) => x.id === t)?.name ?? 'Team')
   return [deep && t ? backTo(name, teamLink(d.now.teams.find((x) => x.id === t) ?? { id: t, members: [1] }), 'Team') : name ? backTo(name) : el('header', null, el('h1', null, 'Chatdeck'), !lost && el('span.quiet', null, d.now.at && age <= OLD ? ago(age) : ''), lockButton()),
     d.made && !name && el('p.quiet', null, 'Made-up data, to look at the page.'), stale(d, name ? 'This is' : 'Now and Teams are'),
@@ -176,7 +181,7 @@ function team(id) {
   const asks = x.questions.length
   return [asks > 0 && el('p.stopped', { role: 'status' }, (x.counts.working ? 'Waiting for you' : 'Stopped: waiting for you') + ' on ' + many(asks, 'question') + '.' + (allows(data.may, 'answer') ? '' : ' Answer on the computer.')),
     asks > 0 && section('Questions for you', el('div.card', null, x.questions.map((q) => question(id, q)))), asks > 0 && el('h2', null, 'Team'),
-    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null))))]
+    el('div.card', null, x.members.map((m) => talkRow(id, m.name, worker(m.name, m.role === 'lead' ? '' : m.role === 'helper' && m.parent ? 'helps ' + m.parent : '', statusWord(m.status), colour(m.status), m.title, null, context(m)))))]
 }
 // The PIN box: the only thing on the page until the PIN is right.
 const SAID = { wrong: (x) => 'That isn\'t the PIN. ' + (x.left === 1 ? 'One try' : x.left + ' tries') + ' left before it locks.', wait: (x) => 'Too many wrong PINs. Try again in ' + left(Math.max(60000, x.ms)) + '.', off: () => 'The page is switched off. Switch it on again at the computer.', lost: () => 'Can\'t reach the computer.' }
@@ -199,7 +204,14 @@ async function leave() { try { await send('/lock', {}); leaving = false } catch 
 let place = null, ready = false
 let covered = 0
 const sky = universe(document.getElementById('sky'), { onTeam: (id) => { location.hash = id }, onTalk: (...who) => { if (openTeam()) goTo(who.length === 1 ? 'talk' : 'between', openTeam(), ...who) }, onOwn: (yes) => document.body.classList.toggle('own', yes) })
-const panel = drawer(document.getElementById('drawer'), grip, { top: () => top.offsetHeight, onSize: (px) => { covered = px; sky.room(top.offsetHeight, px) } })
+const panel = drawer(document.getElementById('drawer'), grip, { top: () => head.offsetTop + head.offsetHeight + 4, onSize: (px) => { covered = px; measure(); sky.room(top.offsetHeight, px) } })
+/** The limits, and with all teams in sight the odometer. An open drawer and a conversation have the room for themselves. */
+const figures = gauges(meters), center = document.getElementById('center')
+function measure() {
+  const r = route(), low = document.getElementById('drawer').dataset.size === 'low'; meters.hidden = !data || !low || !['', 'team', 'shift'].includes(r.kind); meters.className = r.kind ? 'one' : ''
+  if (!meters.hidden) figures.show(data.use)
+  center.style.top = top.offsetHeight + 6 + 'px'
+}
 /** The box to write in, under a conversation with one agent. */
 const write = writer(document.getElementById('write'), { commands: (x) => get('/' + ['commands', x.team, x.who].map(encodeURIComponent).join('/')), sent: () => readState(), lead: (x) => { const l = data.now.teams.find((t) => t.id === x.team)?.members.find((m) => m.role === 'lead'); if (!l) return null; goTo('talk', x.team, l.name); return talkKey(x.team, l.name) },
   send: (x, given) => must(send('/do', { do: 'send', team: x.team, who: x.who, ...given }, 40000)) })
@@ -210,7 +222,7 @@ const turnDown = acting({ changed: () => draw(), done: (x) => (x.level === 'off'
 const talkKey = (team, who) => team + '/' + who
 /** Whose box it is now. */
 function writeTo() { const r = openTalk(); return r && r.who.length === 1 && allows(data.may, 'full') && talk?.items ? { key: talkKey(r.id, r.who[0]), team: r.id, who: r.who[0], name: openChat()?.app ?? r.who[0] } : null }
-document.getElementById('center').onclick = () => sky.aim()
+center.onclick = () => sky.aim()
 let drawn = null, shown = '' // the conversation that is on the screen; how the answer on it stood
 function draw() {
   const r = route(), id = open(), tm = openTeam(), here = locked ? 'pin' : [r.kind, r.id, ...r.who].join('/'), moved = here !== place, has = Boolean(id) && brief?.id === id
@@ -219,14 +231,14 @@ function draw() {
   document.body.classList.toggle('map', map)
   if (map) {
     const said = openTalk(), answer = openAnswer(), stand = answer ? JSON.stringify([data.may, reply?.now(), [...(reply?.now().picks ?? [])]].map((y) => (y?.text != null ? { ...y, text: '', fits: 0, words: 0 } : y))) : '', low = page.scrollHeight - page.scrollTop - page.clientHeight < 60, fresh = said && (moved || !drawn)
-    top.replaceChildren(...bar().filter(Boolean)); grip.replaceChildren(...handle())
+    head.replaceChildren(...overMap().filter(Boolean)); measure(); grip.replaceChildren(...handle())
     if (answer ? moved || stand !== shown : !said || moved || talk !== drawn || data.may === 'status') page.replaceChildren(...(answer ? replying() : said ? talking() : tm ? team(tm) : openShift() ? [shift(data.shift)] : main()).filter(Boolean)) // else what is selected or being read stays
     drawn = said ? talk : null; shown = stand
     if (moved && (said || answer)) { if (panel.size() !== 'high') panel.set('high') } else if (!before || (moved && here && panel.size() === 'high')) panel.set(before ? 'half' : undefined); else sky.room(top.offsetHeight, covered) // a team that is opened from the drawer is seen as well
     sky.show(clusters(data), tm ? teamLink({ id: tm, members: [1] }) : openShift() ? 'shift' : null, answer || !tm ? [] : r.who)
     if (said && (fresh || low)) requestAnimationFrame(() => { page.scrollTop = page.scrollHeight }) // the newest, unless something older is being read
   } else {
-    if (before) panel.off(locked); if (locked) sky.clear(); top.replaceChildren(); grip.replaceChildren(); drawn = null
+    if (before) panel.off(locked); if (locked) { sky.clear(); figures.clear() } head.replaceChildren(); meters.hidden = true; grip.replaceChildren(); drawn = null
     page.replaceChildren(...(locked ? pinBox() : id ? briefing(id) : [el('p.quiet', null, lost ? 'Can\'t reach the computer.' : 'Looking…')]))
   }
   write.to(map ? writeTo() : null); drawTools()

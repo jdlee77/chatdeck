@@ -2,7 +2,7 @@
 // how many messages went between two members, the titles of their tasks and what the team asks the person. A conversation's title or a message never gets into the file. It counts what the sidebar shows, so something hidden stays out until it needs the person.
 import { spaces, home } from "herdr";
 import * as fs from "fs/promises";
-import { S, setS, BIN, DATA, runNode, readJson, convos, hiddenNow, listTeams, openQuestions, liveMembers, teamLog, transcriptPath, folderOf } from "./common.js";
+import { S, setS, BIN, DATA, runNode, readJson, convos, hiddenNow, listTeams, openQuestions, liveMembers, teamLog, bridge, transcriptPath, folderOf } from "./common.js";
 import { visibility } from "./hiding.js";
 import { STATUSES } from "../bin/looks.mjs";
 import { countMessages } from "../bin/teammap.mjs";
@@ -20,10 +20,10 @@ function waiting(tm, ms) {
 /** An open question as it is on the card in Coordination, without its Details. */
 const asked = (q0) => { const q = asShaped(q0), best = q.style === "card" ? [q.default] : String(q.default ?? "").split(" + ");
   return { id: q.id, from: q.from || "lead", at: Date.parse(q.at) || null, q: q.q, why: q.why, many: q.style !== "card", more: Boolean(q.details), desk: deskOnly(q), undo: q.reversible === true, options: (q.options || []).map((name, i) => ({ name, note: q.notes?.[i], best: best.includes(name) })) }; };
-/** The people on a team's map and the messages between them. A member is known by its name; its address stays here. */
+/** The people on a team's map and the messages between them. A member is known by its name; its address stays here. session: the id of its conversation, with which bin/phonedata.mjs finds how full it is; it stays on the computer. */
 function mapOf(tm, members, now) {
   const tasks = tm.board?.tasks || [], names = new Set(members.map((m) => m.name)), has = (m, st) => tasks.find((x) => x.owner === m.name && x.status === st);
-  return { members: members.map((m) => ({ name: m.name, role: m.role, life: m.life, parent: members.find((p) => p.address === m.parent)?.name ?? null, status: known(m.status), title: shownTitle(has(m, "doing") || has(m, "blocked"), tasks) })),
+  return { members: members.map((m) => ({ name: m.name, role: m.role, life: m.life, parent: members.find((p) => p.address === m.parent)?.name ?? null, status: known(m.status), title: shownTitle(has(m, "doing") || has(m, "blocked"), tasks), session: m.session ?? null })),
     questions: (tm.questions || []).map(asked), ties: countMessages(tm.log || [], now).filter((x) => names.has(x.a) && names.has(x.b)) };
 }
 const whatShows = ({ spaces, live, teams, members, hidden }) => visibility(hidden, { spaces, live, teams, members });
@@ -51,7 +51,7 @@ export async function tellPhone(now = false) {
   const at = DATA() + "/phone/", lock = await readJson(at + "lock.json"), on = Boolean(lock?.hash && !lock.off && (await readJson(at + "share.json"))?.owner);
   if (S("phoneOn", false) !== on) setS("phoneOn", on);
   if (!on) return;
-  const members = liveMembers(), teams = (await listTeams()).map((tm) => ({ ...tm })), away = hiddenNow(); // copies: the list is the sidebar's too
+  const members = await Promise.all(liveMembers().map(async (m) => ({ ...m, session: (await bridge(m.address))?.session_id }))), teams = (await listTeams()).map((tm) => ({ ...tm })), away = hiddenNow(); // copies: the list is the sidebar's too
   for (const tm of teams) {
     if (!members.some((m) => m.team === tm.id)) continue;
     tm.questions = await openQuestions(tm.id); tm.asks = tm.questions.length;

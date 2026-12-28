@@ -5,7 +5,7 @@
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
-import { pickNow, pickShift, pickNights, pickBriefing, pickTalk, pickBetween, pickStep, pickChats, pickState, pickCommands } from './phoneview.mjs'
+import { pickNow, pickUse, pickShift, pickNights, pickBriefing, pickTalk, pickBetween, pickStep, pickChats, pickState, pickCommands } from './phoneview.mjs'
 import { phoneLock, memoryStore } from './phonelock.mjs'
 import { RULES, LEVELS, CHATS, allows } from './phonerules.mjs'
 import { unsaid } from './phonewarn.mjs'
@@ -14,7 +14,7 @@ import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
-const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/el.js': ['../phone/el.js', JS], '/write.js': ['../phone/write.js', JS], '/slide.js': ['../phone/slide.js', JS], '/acts.js': ['../phone/acts.js', JS], '/controls.js': ['../phone/controls.js', JS], '/models.mjs': ['./models.mjs', JS], '/phonerules.mjs': ['./phonerules.mjs', JS], '/slash.mjs': ['./slash.mjs', JS], '/commands.mjs': ['./commands.mjs', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
+const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/ring.js': ['../phone/ring.js', JS], '/gauges.js': ['../phone/gauges.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/el.js': ['../phone/el.js', JS], '/write.js': ['../phone/write.js', JS], '/slide.js': ['../phone/slide.js', JS], '/acts.js': ['../phone/acts.js', JS], '/controls.js': ['../phone/controls.js', JS], '/models.mjs': ['./models.mjs', JS], '/phonerules.mjs': ['./phonerules.mjs', JS], '/slash.mjs': ['./slash.mjs', JS], '/commands.mjs': ['./commands.mjs', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
 // Nothing from elsewhere, nothing kept by the browser, not inside another page.
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')
@@ -27,7 +27,7 @@ async function sent(req, most = 200) {
   try { const x = JSON.parse(b); return x && typeof x === 'object' ? x : null } catch { return null }
 }
 
-/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have), chats(), agent(team, who) } (bin/phonedata.mjs), answer(team, question, given) (bin/phoneanswer.mjs),
+/** source: { data(): { made, now, use, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have), chats(), agent(team, who) } (bin/phonedata.mjs), answer(team, question, given) (bin/phoneanswer.mjs),
  * act(team, who, given), state(team, who) and commands(folder) (bin/phonesend.mjs), and less(level, off): writes down a lower level, or 'off' and calls off(). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
  * owner: the Tailscale account that is let in. Tailscale says who asks, and takes away what a visitor claims about that. Without one, only this computer can come (sample). */
 export function phoneServer({ source, lock, hosts, owner = null }) {
@@ -55,7 +55,7 @@ export function phoneServer({ source, lock, hosts, owner = null }) {
       if (file) return send(200, file[1], readFileSync(new URL(file[0], import.meta.url), 'utf8'))
       if (!lock.inside(key, said.has('tapped'))) return no(401, 'The PIN first.') // before anything is read, and the same for every other address
       const may = source.may(), full = allows(may, 'full')
-      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, may, chats: full ? pickChats(source.chats()) : [], now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
+      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, may, chats: full ? pickChats(source.chats()) : [], now: pickNow(d.now), use: pickUse(d.use), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
       const [, what, ...names] = path.split('/').map(plain)
       if (what === 'talk' || what === 'between') {
         if (!allows(may, names[0] === CHATS ? 'full' : 'read')) return no(403, 'Reading is off.') // before anything is read

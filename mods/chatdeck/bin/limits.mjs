@@ -2,6 +2,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+export const WEEK = 7 * 86400000
+/** When the week that the weekly limit counts ends. resets: a reset that is known, this week's or an older one, in ms. Without one, weeks begin on Monday. */
+export function weekEnd(resets, now) {
+  if (Number.isFinite(resets)) { let to = resets; while (to <= now) to += WEEK; while (to - WEEK > now) to -= WEEK; return to }
+  const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7); return +d
+}
 /** Every report in the folder: [{ at, rate_limits }]. */
 export function limitReports(dir) {
   let names = []; try { names = readdirSync(dir) } catch {}

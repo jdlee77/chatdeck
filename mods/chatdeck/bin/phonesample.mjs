@@ -10,7 +10,9 @@ function doc(project, name, end, tasks, closing) {
   return briefing({ project, name, start: end - 7 * H, end, why: 'the time was up', repo: '/made-up/' + project, commits: tasks.some((t) => t.state === 'done') ? [{}] : [], refused: [{ at: end, refused: 'git push origin main', why: 'Nothing is sent out.' }], worse: [], warnings: [],
     night: { branch: 'night-shift/' + name, tag: 'night-shift-start/' + name, main: 'main' }, standing: { tasks, closing, checks: { start: [{ ok: true }], end: [{ ok: true }] } } })
 }
-const who = (name, status, title = null, more = {}) => ({ name, role: name === 'lead' ? 'lead' : 'worker', life: 'worker', parent: name === 'lead' ? null : 'lead', status, title, address: '@never-shown', ...more })
+/** Made up from the name: how full a conversation is and how often it was compacted. */
+const fill = (name) => { const n = [...name].reduce((a, x) => (a * 31 + x.charCodeAt(0)) % 997, 7); return { context: { tokens: name === 'screens' ? 842000 : 80000 + (n % 62) * 10000, window: 1e6 }, compacted: n % 4 } }
+const who = (name, status, title = null, more = {}) => ({ name, role: name === 'lead' ? 'lead' : 'worker', life: 'worker', parent: name === 'lead' ? null : 'lead', status, title, address: '@never-shown', session: 'never-shown', ...fill(name), ...more })
 const tie = (a, b, n, more = {}) => ({ a, b, n, direct: 0, via: 0, recent: 0, ...more })
 /** Made-up teams for the map: one with a helper and two that write to each other, and a full one. */
 const teams = () => [
@@ -38,7 +40,8 @@ export function sample(kind = 'work', now = Date.now()) {
     { id: 'n1', project: 'Bill splitter', name: '2026-12-27', done: 2, parked: 1, state: 'waiting', dir: '/never/shown', text: doc('Bill splitter', '2026-12-27', now - H, [...done, ask], { bottomLine: 'Two tasks are finished and tested. One waits for a choice of yours.', finished: [], lookAt: ['Try a bill for three people: 10.00 now gives 3.34, 3.33 and 3.33.'], suggestions: ['Answer the question about currencies.', 'Look at the night\'s work, then keep it or leave it.'] }) },
     { id: 'n2', project: 'Recipe box', name: '2026-12-26', done: 2, parked: 0, state: 'kept', text: doc('Recipe box', '2026-12-26', now - 25 * H, done, null) },
     { id: 'n3', project: 'Recipe box', name: '2026-12-24', done: 0, parked: 1, state: 'empty', text: doc('Recipe box', '2026-12-24', now - 73 * H, [ask], null) }]
-  const data = { made: true, now: { at: now, spaces, teams: counted(quiet ? [] : kind === 'many' ? [...teams(), ...more()] : teams()) }, shift, nights: quiet ? [] : nights }
+  const data = { made: true, now: { at: now, spaces, teams: counted(quiet ? [] : kind === 'many' ? [...teams(), ...more()] : teams()) }, shift, nights: quiet ? [] : nights,
+    get use() { return { five: { p: 44, resets: now + 2.25 * H }, week: { p: over ? 78 : 23, resets: now + 64 * H }, tokens: 59214880 + Math.round((Date.now() - now) * 3.7) } } }
   // Conversations as bin/transcript.mjs gives them, with things in them that must not get to the phone.
   const at = (m) => new Date(now - m * 60000).toISOString(), said = (k, m, text) => ({ k, ts: at(m), text }), did = (icon, what, more) => ({ k: 'tool', id: icon + '-' + what, icon, verb: { read: 'Read', run: 'Ran', edit: 'Edited' }[icon], what, detail: 'ONLY WITH FULL CONTROL: ' + what, result: 'All of it, as the computer shows it.\npassword: NEVER-SHOWN-2', ...more })
   const items = (who) => [said('user', 30, who.role === 'lead' ? 'Make paying easier. The total should always be in sight.' : '<team-message from="lead" to="' + who.name + '">Please take **' + (who.title || 'the next step') + '**. Keep it small, and say when you are stuck.</team-message>'),

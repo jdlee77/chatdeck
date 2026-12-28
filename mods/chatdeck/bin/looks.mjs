@@ -13,6 +13,8 @@ export const some = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : man
 /** 7:05 in the evening is 19:05. at: a time in milliseconds or as text. */
 export const clock = (at) => new Date(at).toTimeString().slice(0, 5)
 export const comma = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',') // Herdr's toLocaleString puts none
+/** A number of tokens in short: 620k, 1.2M. */
+export const tok = (x) => (x < 1000 ? String(Math.round(x)) : x < 999500 ? Math.round(x / 1000) + 'k' : x < 999.5e6 ? (x / 1e6).toFixed(x < 9.95e6 ? 1 : 0) + 'M' : (x / 1e9).toFixed(1) + 'B')
 /** m: whole minutes. */
 export const duration = (m) => (m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''))
 export const left = (ms) => duration(Math.max(0, Math.round(ms / 60000)))
@@ -26,7 +28,14 @@ export const leadStep = (v) => v.lead.step ?? (v.phase === 'over' ? 'finished' :
 export const shiftNumbers = (v, now) => [
   ...(v.phase === 'over' ? [] : [{ n: left(v.end - now), name: 'left' }]), { n: v.done, name: 'done', status: 'done' },
   ...(v.phase === 'over' ? [] : [{ n: v.working, name: 'being worked on', status: 'working' }]), { n: v.parked, name: 'parked for you' }]
-export const METERS = [['five', '5-hour limit'], ['week', 'Weekly limit']]
+/** [id, name, how long it lasts in ms]. */
+export const METERS = [['five', '5-hour limit', 5 * 3600e3], ['week', 'Weekly limit', 7 * 24 * 3600e3]]
+// The rings on the phone: orange when something is filling up. Red only for a limit that is nearly used up: around an agent, red means that it needs you.
+const FILLING = 75, NEARLY = 95, ORANGE = '#f47230'
+export const limitColor = (t, p) => (p >= NEARLY ? t.blocked : p >= FILLING ? ORANGE : t.accent)
+export const contextColor = (t, p) => (p >= FILLING ? ORANGE : t.foreground)
+/** How full a conversation is, in percent. x: { tokens, window }. */
+export const fullness = (x) => Math.min(100, Math.round((x.tokens / x.window) * 100))
 /** near: close to where the shift stops, or nearly full. */
 export function meterLook(m, over) {
   const note = !m ? 'not known yet' : [m.up != null ? 'up ' + m.up + '% ' + (over ? 'in this shift' : 'since the start') : null, m.stop != null && !over ? 'stops at ' + m.stop + '%' : null].filter(Boolean).join(', ')

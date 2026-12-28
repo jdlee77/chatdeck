@@ -19,6 +19,12 @@ Everything is behind the PIN, the status too. Before the PIN the page shows only
    - Chatdeck itself makes some board tasks out of a message, and then the title is what was said. Those show "A message from you", "A message from lead" or "Part of: " and the
      larger task's title instead.
    - Code between backticks and names of files and folders are taken out of every task title, a Night Shift's too: "Fix a file". It goes by how a name looks, so an unusual one can slip through.
+   - **How much is used** (agreed 2026-12-28, out of three prototypes): over the universe two rings, the 5-hour and the weekly limit, with the percentage and when each starts again. The white mark is how much of that time has passed: when the
+     filled part is past it, the limit goes faster than the clock. Orange from 75%, red from 95%. Under them an odometer: the tokens since the weekly limit last started again, counted as in Reports, so reading the conversation again is in it. It counts this
+     computer's Claude Code; the limits also count the Claude app. It moves when a step is finished, at most every 15 seconds, and nothing is counted while nobody looks.
+   - **In a team** the rings of the limits stay, and around each agent is a ring for how full its conversation (context) is, with the percentage under its name, orange from 75%. A chip with ↻2 says that it was compacted twice. The drawer says the same in words. An agent
+     that hasn't answered yet, or was just compacted, has no ring. Night Shift's agents have none.
+   - An open drawer and a conversation hide the rings and the odometer. A phone held sideways has no odometer, and no limits while a team is open.
 5. **What a team asks you:** the question, why, and the choices, as on the card in Coordination, in the drawer when the team is open. Someone who can't go on without your answer shows as
    needs you, and the team says it is stopped when nobody works. Added on 2026-12-27 at your request; questions are shown as they were written, so they can name code and files.
    A question's Details stay on the computer.
@@ -130,7 +136,9 @@ No part is written twice, and each does one job:
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. While reading is allowed, also which file has whose conversation; that list stays on the computer. |
 | `bin/hide.mjs` | Takes passwords and keys out of a text. `team check` hides the same keys with it. |
-| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer, `phone/answer.js` the steps of an answer, `phone/write.js` the box to write in, `phone/slide.js` the slider, `phone/acts.js` a button that does something, `phone/controls.js` the prompts, the queue, Stop, model and effort. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
+| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/ring.js` a ring that fills, `phone/gauges.js` the limits and the odometer, `phone/drawer.js` the drawer, `phone/answer.js` the steps of an answer, `phone/write.js` the box to write in, `phone/slide.js` the slider, `phone/acts.js` a button that does something, `phone/controls.js` the prompts, the queue, Stop, model and effort. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
+| `bin/usage.mjs` | Counts what Claude Code used, for Reports and the odometer, and how often a conversation was compacted. |
+| `bin/context.mjs` | How full a conversation is. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
 | `bin/phone.mjs` | The small web server: the page, the PIN, the picked data, and what is asked for handed on when that is allowed. |

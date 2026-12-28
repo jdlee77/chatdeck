@@ -3,10 +3,13 @@
 import { join, basename } from 'node:path'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { events, lines, standing, outcomeFile, docOf, tally } from './nightstate.mjs'
+import { events, lines, standing, outcomeFile, docOf, tally, limitsNow } from './nightstate.mjs'
 import { dataHome, readJson } from './store.mjs'
 import { shiftNow, viewOf } from './nightview.mjs'
 import { readTranscript } from './transcript.mjs'
+import { newestLimits, weekEnd, WEEK } from './limits.mjs'
+import { liveUsage } from './usage.mjs'
+import { memberContext } from './context.mjs'
 import { isBetween } from './teammap.mjs'
 import { levelOf, CHATS } from './phonerules.mjs'
 import { asShaped } from './qshape.mjs'
@@ -32,7 +35,13 @@ const TURNS = '20', MESSAGES = 60
 const RECENT = 12 * 3600e3, ASK_GIT = 60000
 const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 16)
 
-export function phoneData(env = process.env, clock = Date.now) {
+/** used: bin/usage.mjs liveUsage, told apart for tests. */
+export function phoneData(env = process.env, clock = Date.now, used = liveUsage(env, clock)) {
+  const sessions = join(dataHome(env), 'sessions')
+  /** The account's limits, and the tokens used here since the weekly one began. */
+  function use() { used.look(); return { ...limitsNow(env, clock()), tokens: used.since(weekEnd(newestLimits(sessions)?.rate_limits.seven_day?.resets_at * 1000, clock()) - WEEK) } }
+  /** A member with how full its conversation is and how often it was compacted. */
+  const full = (m) => (/^[\w-]+$/.test(m.session ?? '') ? { ...m, context: memberContext(readJson(join(sessions, 'session-' + m.session + '.json'))), compacted: used.compactions(m.session) } : m)
   let now = null, list = null, listed = 0, places = new Map()
   // The one that runs, else one that ended lately, else a start that failed lately.
   function shift() {
@@ -81,7 +90,7 @@ export function phoneData(env = process.env, clock = Date.now) {
     },
     /** A question as it is now, while it is open and its team is on the page: { team: its name, q }, or null. */
     asked(id, qid) { const x = inTeam(id), q = x && readJson(join(dataHome(env), 'teams', id, 'questions.json'), []).find((y) => y.id === qid && y.status === 'open'); return q ? { team: x.name, q: asShaped(q) } : null },
-    data() { now = readJson(nowFile(env)) || now; return { now, shift: shift(), nights: nights() } }, // half a file: the last whole one
+    data() { now = readJson(nowFile(env)) || now; return { now: now && { ...now, teams: now.teams?.map((x) => ({ ...x, members: x.members?.map(full) })) }, use: use(), shift: shift(), nights: nights() } }, // half a file: the last whole one
     /** Only one that is in the list. */
     briefing(id) { nights(); const s = places.get(id); if (!s) return null; let text = null; try { text = readFileSync(docOf(s, 'briefing'), 'utf8') } catch {} return { id, text } },
   }

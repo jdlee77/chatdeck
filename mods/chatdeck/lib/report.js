@@ -6,14 +6,14 @@ import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { askWord, fieldBox, btn, mono, waiting } from "./common.js";
 import { openNight } from "./nightkit.js";
 import { say, heading, frame } from "./parts.js";
-import { some, comma, nightWord } from "../bin/looks.mjs";
+import { some, comma, nightWord, tok } from "../bin/looks.mjs";
 
 const ask = askWord("report.mjs", 900000);
 export const openReport = () => openOverlay({ mod: "chatdeck", props: { part: "report" }, kind: "dialog", modal: true, width: 760, height: 720 });
 
 // ---- words and numbers ----
 export const money = (x) => (x <= 0 ? "$0" : x < 0.01 ? "under $0.01" : x < 100 ? "$" + x.toFixed(2) : "$" + comma(Math.round(x)));
-export const tok = (x) => (x < 1000 ? String(Math.round(x)) : x < 999500 ? Math.round(x / 1000) + "k" : x < 999.5e6 ? (x / 1e6).toFixed(x < 9.95e6 ? 1 : 0) + "M" : (x / 1e9).toFixed(1) + "B");
+export { tok };
 export const pct = (x) => (x > 0 && x < 1 ? "under 1%" : Math.round(x) + "%");
 const NOT_BILL = "What the same use would cost someone who pays Anthropic by use. A subscription is a fixed price, so this isn't what you pay.";
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

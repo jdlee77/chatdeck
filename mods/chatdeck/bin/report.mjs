@@ -8,38 +8,31 @@
 import { createReadStream, mkdirSync, readdirSync, statSync, existsSync, writeFileSync, renameSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join, resolve, dirname, basename, relative, isAbsolute, sep } from 'node:path'
-import { homedir } from 'node:os'
 import { nightHome, events, standing } from './nightstate.mjs'
 import { dataHome, readJson, writeJson, writeWhole } from './store.mjs'
 import { allShifts } from './nightmorning.mjs'
 import { realPlace } from './nightguard.mjs'
 import { projectOf } from './project.mjs'
-import { limitReports } from './limits.mjs'
+import { limitReports, weekEnd, WEEK } from './limits.mjs'
 import { usageCost } from './prices.mjs'
+import { transcripts, addUse, tokensOf } from './usage.mjs'
 import { completedTasks, archivedTasks } from './stats.mjs'
 import { isMain, answer } from './program.mjs'
 
 export const WEEKS = 8
-const DAY = 86400000, WEEK = 7 * DAY, KEEP = (WEEKS + 1) * WEEK
+const KEEP = (WEEKS + 1) * WEEK
 const home = (env) => join(dataHome(env), 'report')
 const ls = (d) => { try { return readdirSync(d, { withFileTypes: true }) } catch { return [] } }
 
 // ---- the conversation files ----
-/** Every conversation file, the ones of helpers inside a conversation included. */
-export function transcripts(env = process.env) {
-  const out = [], walk = (d, deep) => { for (const e of ls(d)) { const p = join(d, e.name); if (e.isDirectory()) { if (deep < 6) walk(p, deep + 1) } else if (e.name.endsWith('.jsonl')) out.push(p) } }
-  walk(join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects'), 0); return out
-}
-/** One file: { cwd, rows: [[message id, time, model, input, output, cache read, cache write 5m, cache write 1h]] }. Claude Code writes a message on several lines with the same id; it counts once. */
+/** One file: { cwd, rows: [[message id, time, model, input, output, cache read, cache write 5m, cache write 1h]] }. */
 export async function readFile(f) {
   const by = new Map(); let cwd = null
   for await (const l of createInterface({ input: createReadStream(f, 'utf8'), crlfDelay: Infinity })) {
     if (cwd && !l.includes('"usage"')) continue
     let j; try { j = JSON.parse(l) } catch { continue }
     if (!cwd && typeof j.cwd === 'string') cwd = j.cwd
-    const u = j.type === 'assistant' ? j.message?.usage : null, id = j.message?.id, t = Date.parse(j.timestamp); if (!u || !id || !t || j.message.model === '<synthetic>') continue
-    const c = u.cache_creation || {}, h = c.ephemeral_1h_input_tokens || 0, n = [u.input_tokens || 0, u.output_tokens || 0, u.cache_read_input_tokens || 0, c.ephemeral_5m_input_tokens ?? Math.max(0, (u.cache_creation_input_tokens || 0) - h), h]
-    const r = by.get(id); if (r) n.forEach((x, i) => { r[i + 3] = Math.max(r[i + 3], x) }); else by.set(id, [id, t, j.message.model || '', ...n])
+    addUse(by, j)
   }
   return { cwd, rows: [...by.values()] }
 }
@@ -84,8 +77,7 @@ export function limitWeek(env = process.env, now = Date.now()) {
   let dirty = false
   for (const [r, p] of readings) { const k = kept.find((x) => Math.abs(x.to - r) < 6 * hour); if (!k) { if (now - r < KEEP) { kept.push({ to: r, p }); dirty = true } } else if (p > k.p) { k.p = p; dirty = true } }
   if (dirty) writeJson(f, kept.filter((x) => now - x.to < KEEP))
-  let to
-  if (best) { to = best.resets; while (to <= now) to += WEEK; while (to - WEEK > now) to -= WEEK } else { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7); to = +d }
+  const to = weekEnd(best?.resets, now)
   return Array.from({ length: WEEKS }, (_, i) => { const end = to - (WEEKS - 1 - i) * WEEK; return { from: end - WEEK, to: end, used: kept.find((x) => Math.abs(x.to - end) < 6 * hour)?.p ?? null } })
 }
 
@@ -108,7 +100,7 @@ export async function look(env = process.env, now = Date.now()) {
   const cell = (i, p) => { names[p.key] = p.name; return (out[i].projects[p.key] ??= { day: { cost: 0, tokens: 0 }, night: { cost: 0, tokens: 0 }, done: 0, back: 0 }) }
   for (const x of Object.values(files)) for (const r of x.rows) {
     if (seen.has(r[0])) continue; seen.add(r[0]) // a conversation that was split off another one repeats its messages
-    const c = usageCost(r[2], { input: r[3], output: r[4], cacheRead: r[5], cacheWrite5: r[6], cacheWrite1h: r[7] }), n = r[3] + r[4] + r[5] + r[6] + r[7], p = x.place || { key: '?', name: 'Unknown folder' }; if (c == null && n) unpriced.add(r[2])
+    const c = usageCost(r[2], { input: r[3], output: r[4], cacheRead: r[5], cacheWrite5: r[6], cacheWrite1h: r[7] }), n = tokensOf(r), p = x.place || { key: '?', name: 'Unknown folder' }; if (c == null && n) unpriced.add(r[2])
     if (p.shift) { const u = ((use[p.shift] ??= {})[p.task] ??= { cost: 0, tokens: 0 }); u.cost += c || 0; u.tokens += n }
     const i = at(r[1]); if (i < 0) continue
     const to = cell(i, p)[p.shift ? 'night' : 'day']; to.cost += c || 0; to.tokens += n

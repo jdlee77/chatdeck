@@ -1,7 +1,8 @@
 // The universe: every team at work as a cluster in one space that you turn, zoom and move with your fingers. Who goes where and what a line means is /teammap.mjs, the camera is /space.js; this draws and listens.
 // It draws only when something moved or changed. The drawer says the same in words, so a screen reader skips the picture.
-import { DARK, statusColor } from '/looks.mjs'
+import { DARK, statusColor, contextColor, fullness } from '/looks.mjs'
 import { LEAD, HELPER, placeUniverse, linksOf, rolesOf, toneColor, clearSpot, along, hits } from '/teammap.mjs'
+import { ring } from '/ring.js'
 import { project, fit, between, slide, closer } from '/space.js'
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', FLIGHT = 700, SIZE = { lead: 17, worker: 11, helper: 7 }
@@ -46,15 +47,22 @@ export function universe(canvas, { onTeam, onTalk, onOwn }) {
     if (n.m.status === 'blocked' || n.m.status === 'working') glow(p, r * 2.6, c, n.m.status === 'blocked' ? 0.6 : 0.3)
     const s = g.createRadialGradient(p.x - r * 0.35, p.y - r * 0.4, r * 0.1, p.x, p.y, r); s.addColorStop(0, '#ffffff'); s.addColorStop(0.3, c); s.addColorStop(1, rgba(c, 0.55))
     g.fillStyle = DARK.background; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill(); g.fillStyle = s; g.fill()
-    if (n.on) { g.strokeStyle = DARK.foreground; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, r + 7, 0, 7); g.stroke() }
+    if (n.on) { g.strokeStyle = DARK.foreground; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, n.out + (n.full ? 4 : 7), 0, 7); g.stroke() }
     if (n.kind !== 'worker') { g.strokeStyle = n.kind === 'lead' ? LEAD : HELPER; g.lineWidth = n.kind === 'lead' ? Math.max(1.5, r * 0.16) : 1; g.beginPath(); g.arc(p.x, p.y, r + Math.max(2, r * 0.25), 0, 7); g.stroke() }
   }
+  /** Around an agent of the team that is open: how full its conversation is, and in a chip how often it was compacted. */
+  function filled(n, boxes) {
+    const { p } = n, much = fullness(n.m.context); ring(g, p.x, p.y, n.out - 2, 4, much, contextColor(DARK, much)); if (!n.m.compacted) return
+    const say = '↻' + n.m.compacted, w = wide(say, 11) + 10, chip = { x: p.x + n.out * 0.72 - 4, y: p.y - n.out * 0.72 - 9, w, h: 17 }; boxes.push(chip); pill(chip); g.fillStyle = DARK.foreground; g.fillText(say, chip.x + 5, chip.y + 13)
+  }
+  function pill(s) { g.fillStyle = DARK.background; g.strokeStyle = DARK.dim; g.lineWidth = 1; g.beginPath(); g.roundRect(s.x, s.y, s.w, s.h, s.h / 2); g.fill(); g.stroke() }
   /** Where a name goes: under its ball, else over or beside it, clear of everything that is there. A team that is open always gets all its names. */
   function name(n, boxes, must) {
-    const w = wide(n.m.name, 13), h = 17, { p, r } = n, gap = r + 5, W = canvas.clientWidth
+    const first = wide(n.m.name, 13), much = n.full && fullness(n.m.context), under = n.full ? much + '%' : '', w = Math.max(first, wide(under, 11)), h = n.full ? 30 : 17, { p } = n, gap = n.out + 5, W = canvas.clientWidth
     const spots = [[-w / 2, gap], [-w / 2, -gap - h], [gap, -h / 2], [-gap - w, -h / 2]].map(([x, y]) => ({ x: Math.max(4, Math.min(W - w - 4, p.x + x)), y: p.y + y, w, h }))
     const spot = spots.find((s) => !boxes.some((q) => hits(s, q, 1))) || (must && spots.sort((a, b) => boxes.filter((q) => hits(a, q, 1)).length - boxes.filter((q) => hits(b, q, 1)).length)[0])
-    if (!spot) return; boxes.push(spot); text(n.m.name, spot.x, spot.y + 13, { color: n.m.status === 'blocked' ? DARK.blocked : DARK.foreground })
+    if (!spot) return; boxes.push(spot); text(n.m.name, spot.x + (w - first) / 2, spot.y + 13, { color: n.m.status === 'blocked' ? DARK.blocked : DARK.foreground })
+    if (n.full) text(under, spot.x + (w - wide(under, 11)) / 2, spot.y + 26, { size: 11, color: contextColor(DARK, much) })
   }
   function draw() {
     const W = canvas.clientWidth, H = canvas.clientHeight, k = Math.min(3, devicePixelRatio || 1); if (!W) return
@@ -76,11 +84,12 @@ export function universe(canvas, { onTeam, onTalk, onOwn }) {
         if (o.open && o.r > 90 && l.n > 0) ties.push({ l, a, b, bend })
       }
       g.setLineDash([])
-      o.nodes = t.members.flatMap((m) => { const q = at.get(m.name), kind = m === t.roles.lead ? 'lead' : t.roles.helpers.includes(m) ? 'helper' : 'worker'; return q ? [{ m, kind, p: q, on: o.open && picked.includes(m.name), r: Math.max(2.5, Math.min(30, SIZE[kind] * q.s)) }] : [] }).sort((a, b) => b.p.depth - a.p.depth)
+      o.nodes = t.members.flatMap((m) => { const q = at.get(m.name), kind = m === t.roles.lead ? 'lead' : t.roles.helpers.includes(m) ? 'helper' : 'worker'; if (!q) return []; const r = Math.max(2.5, Math.min(30, SIZE[kind] * q.s)), full = Boolean(o.open && o.r > 90 && m.context); return [{ m, kind, p: q, on: o.open && picked.includes(m.name), r, full, out: full ? r * 1.25 + 8 : r }] }).sort((a, b) => b.p.depth - a.p.depth)
       o.nodes.forEach(ball); g.globalAlpha = 1
     }
     seen = teams
-    for (const o of teams) if (!focus || o.open || o.r > 60) for (const n of o.nodes) boxes.push({ x: n.p.x - n.r, y: n.p.y - n.r, w: n.r * 2, h: n.r * 2 })
+    for (const o of teams) if (!focus || o.open || o.r > 60) for (const n of o.nodes) boxes.push({ x: n.p.x - n.out, y: n.p.y - n.out, w: n.out * 2, h: n.out * 2 })
+    for (const o of teams) for (const n of o.nodes) if (n.full) filled(n, boxes)
     // The names of teams first: those that need you, then the nearest. Where it is full, only the name, or none until you come closer. The one that is open has its name at the top of the screen.
     const size = focus ? 12 : 15
     for (const o of [...teams].reverse().sort((a, b) => b.t.needs - a.t.needs)) {
@@ -95,8 +104,7 @@ export function universe(canvas, { onTeam, onTalk, onOwn }) {
     for (const { l, a, b, bend } of ties) {
       const s = clearSpot([a.x, a.y], [b.x, b.y], bend, String(l.n), boxes, 0.85); boxes.push(s)
       links.push({ t: teams.find((o) => o.open).t, who: [l.a, l.b], spots: [[s.x + s.w / 2, s.y + s.h / 2], ...[0.3, 0.4, 0.5, 0.6, 0.7].map((u) => along([a.x, a.y], [b.x, b.y], bend, u))] })
-      g.fillStyle = DARK.background; g.strokeStyle = DARK.border; g.lineWidth = 1; g.beginPath(); g.roundRect(s.x, s.y, s.w, s.h, s.h / 2); g.fill(); g.stroke()
-      g.font = '600 11px ' + FONT; g.fillStyle = l.toneOfLabel ? toneColor(DARK, l.toneOfLabel) : DARK.muted; g.fillText(String(l.n), s.x + (s.w - g.measureText(String(l.n)).width) / 2, s.y + s.h / 2 + 4)
+      pill(s); g.font = '600 11px ' + FONT; g.fillStyle = l.toneOfLabel ? toneColor(DARK, l.toneOfLabel) : DARK.muted; g.fillText(String(l.n), s.x + (s.w - g.measureText(String(l.n)).width) / 2, s.y + s.h / 2 + 4)
     }
   }
 
