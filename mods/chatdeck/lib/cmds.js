@@ -4,11 +4,12 @@
 // The pure parts are bin/commands.mjs; reading, writing and running is bin/commandsio.mjs (through exec).
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Textarea, TextareaState } from "gpui-base";
-import { exec } from "herdr";
+import { exec, terminals } from "herdr";
 import { S, setS, BIN, btn, mono, putText } from "./common.js";
-import { merge, fill, slashName, commandLine, resolveArgv, KINDS, GATES } from "../bin/commands.mjs";
+import { merge, fill, slashName, commandLine, splitLine, GATES } from "../bin/commands.mjs";
 
-const io = async (args, timeout = 310000) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
+// As long as commandsio.mjs itself lets a command run, and a little more.
+const io = async (args) => { try { return JSON.parse((await exec("node", [BIN() + "/commandsio.mjs", ...args], { timeout: 2010000 })).stdout || "null") ?? { ok: false, why: "no answer" }; } catch { return { ok: false, why: "could not run it" }; } };
 
 // Read the list once (when the chat opens, and after a change), never while drawing.
 export function loadCmds(v, cx) {
@@ -16,30 +17,39 @@ export function loadCmds(v, cx) {
   io(["list"]).then((r) => { v.cmds = Array.isArray(r) ? r : merge([]); v.cmdBusy = false; cx.notify(); });
 }
 const cwdOf = (v) => v.data?.cwd || "";
+// The team this chat belongs to: its terminal's label (the chat page itself is not told a team).
+const teamOf = (v) => terminals().find((x) => x.address === v.addr)?.labels?.team || v.p?.team || "chatdeck";
 
 export function runCmd(v, c, cx) {
   v.cmdMenu = false;
+  if (/^\/cd\S*$/.test(v.input.value().trim())) v.input.set_value(""); // what was typed to find the command
   if (c.kind === "prompt") {
     const text = fill(c.text, { cwd: cwdOf(v), file: v.chips[0] || "" }), cur = v.input.value();
     putText(v.input, cur ? cur + "\n" + text : text); cx.notify(); return;
   }
   if (c.kind === "action") { setS("digest", { addr: v.addr, mode: "big", at: Date.now() }); cx.notify(); return; }
   // A team command: ask the gate first (nothing runs here), then the confirm dialog shows exactly what will run.
-  v.cmdModal = { kind: "wait", c }; cx.notify();
-  io(["plan", c.id, "--team", v.p?.team || "chatdeck", "--cwd", cwdOf(v)]).then((p) => {
+  // It belongs to the chat it was picked in, also when another one is shown by the time Run is pressed.
+  const at = { addr: v.addr, team: teamOf(v), cwd: cwdOf(v) }, m = v.cmdModal = { kind: "wait", c, at }; cx.notify();
+  io(["plan", c.id, "--team", at.team, "--cwd", at.cwd]).then((p) => {
+    if (v.cmdModal !== m) return; // closed, or another chat is shown: nothing runs
     if (!p.ok) { v.cmdModal = null; v.notice = { kind: "fail", text: c.name + ": " + (p.why || "could not run") + (p.line ? " (" + p.line + ")" : "") }; cx.notify(); return; }
-    v.cmdModal = c.needs_confirm === false ? null : { kind: "confirm", c, line: p.line };
-    if (!v.cmdModal) doRun(v, c, cx); else cx.notify();
+    v.cmdModal = c.needs_confirm === false ? null : { kind: "confirm", c, line: p.line, at };
+    if (!v.cmdModal) doRun(v, c, at, cx); else cx.notify();
   });
 }
-/** Runs a team command that was checked and confirmed: { ok, why }. As long as bin/commandsio.mjs gives it. */
+/** Runs a team command that was checked and confirmed: { ok, why }. */
 export async function runTeamCommand(id, team, cwd) {
-  const r = await io(["run", id, "--team", team || "chatdeck", "--cwd", cwd], 2010000);
+  const r = await io(["run", id, "--team", team || "chatdeck", "--cwd", cwd]);
   return { ok: r.ok, why: r.ok ? null : (r.why || "failed (" + r.code + ")") + " " + (r.output || "").slice(-200) };
 }
-function doRun(v, c, cx) {
-  v.cmdModal = null; v.notice = { kind: "info", text: c.name + ": running…" }; cx.notify();
-  runTeamCommand(c.id, v.p?.team, cwdOf(v)).then((r) => { v.notice = { kind: r.ok ? "info" : "fail", text: c.name + ": " + (r.ok ? "done." : r.why) }; cx.notify(); });
+// How a command goes, for the chat it was run in: shown there also when another chat was looked at meanwhile.
+const late = new Map();
+export const lateNotice = (addr) => { const n = late.get(addr) || null; if (n && !n.running) late.delete(addr); return n; };
+function doRun(v, c, at, cx) {
+  const run = { kind: "info", text: c.name + ": running…", running: true }; late.set(at.addr, run);
+  v.cmdModal = null; if (v.addr === at.addr) v.notice = run; cx.notify();
+  runTeamCommand(c.id, at.team, at.cwd).then((r) => { const n = { kind: r.ok ? "info" : "fail", text: c.name + ": " + (r.ok ? "done." : r.why) }; if (v.addr === at.addr) { late.delete(at.addr); v.notice = n; } else late.set(at.addr, n); cx.notify(); });
 }
 
 // ---- lists above a message box: Commands (the button) and "/" (lib/slash.js)
@@ -67,14 +77,16 @@ function openForm(v, c, cx) {
   f.text = TextareaState.new({ placeholder: "Text to put in the reply box, or the command's words (team)" }); f.text.set_value(f.c.kind === "team" ? commandLine(f.c.argv || []) : f.c.text || "");
   v.cmdModal = { kind: "form", f }; cx.notify();
 }
-const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
 function saveForm(v, cx) {
   const f = v.cmdModal.f, c = { ...f.c, name: f.name.value().trim(), description: f.desc.value().trim() };
-  c.id = c.id || slug(c.name);
   const txt = f.text.value().trim();
-  if (c.kind === "team") { c.argv = txt.split(/\s+/).filter(Boolean); delete c.text; } else { c.text = txt; delete c.argv; }
+  if (c.kind === "team") { c.argv = splitLine(txt); delete c.text; if (!c.argv) { f.err = "a quote is not closed"; cx.notify(); return; } } else { c.text = txt; delete c.argv; }
   delete c.builtin; if (!c.gate) delete c.gate;
-  io(["save", JSON.stringify(c)]).then((r) => { if (!r.ok) { f.err = r.why || "could not save"; cx.notify(); return; } v.cmdModal = { kind: "manage" }; v.cmdBusy = false; loadCmds(v, cx); });
+  if (f.saving) return; f.saving = true;
+  // A new command gets an id nobody has: two names can come down to the same letters, or to none.
+  const named = c.id ? Promise.resolve() : io(["list"]).then((all) => { const ids = new Set((Array.isArray(all) ? all : v.cmds || merge([])).map((x) => x.id)), base = slug(c.name) || "command"; c.id = base; for (let i = 2; ids.has(c.id); i++) c.id = base.slice(0, 36).replace(/-+$/, "") + "-" + i; });
+  named.then(() => io(["save", JSON.stringify(c)])).then((r) => { f.saving = false; if (!r.ok) { f.err = r.why || "could not save"; cx.notify(); return; } v.cmdModal = { kind: "manage" }; v.cmdBusy = false; loadCmds(v, cx); });
 }
 
 export function cmdModalView(t, v) {
@@ -88,7 +100,7 @@ export function cmdModalView(t, v) {
   if (m.kind === "confirm") return scrim(box("cmd-box", 520).child(title(m.c.name))
     .child(div().text_size(12).text_color(t.dim).child("This will run exactly:"))
     .child(div().p(10).rounded(8).bg(t.background).border(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.foreground).child(m.line))
-    .child(h_flex().gap(8).justify_end().child(btn(t, "cmd-no", "Cancel", close)).child(btn(t, "cmd-yes", "Run", (_e, cx) => doRun(v, m.c, cx), "primary"))));
+    .child(h_flex().gap(8).justify_end().child(btn(t, "cmd-no", "Cancel", close)).child(btn(t, "cmd-yes", "Run", (_e, cx) => doRun(v, m.c, m.at, cx), "primary"))));
   if (m.kind === "form") {
     const f = m.f, c = f.c, cycle = (arr, cur) => arr[(arr.indexOf(cur) + 1) % arr.length];
     const field = (label, el) => v_flex().gap(3).child(div().text_size(11).text_color(t.dim).child(label)).child(el);
@@ -107,6 +119,7 @@ export function cmdModalView(t, v) {
     .child(v_flex().id("cmd-manage").gap(4).max_h(320).overflow_y_scroll().children(list.map((c) => h_flex().id("mg-" + c.id).min_h(32).px(10).gap(8).items_center().rounded(8).border(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).text_color(t.foreground).child(c.name)).child(div().truncate().text_size(11).text_color(t.dim).child(c.kind + (c.gate ? ", gate " + c.gate : "") + (c.builtin ? ", built in" : ""))))
       .child(btn(t, "mge-" + c.id, "Edit", (_e, cx) => openForm(v, c, cx)))
-      .when(!c.builtin, (e) => e.child(btn(t, "mgd-" + c.id, "Delete", (_e, cx) => { io(["delete", c.id]).then(() => { v.cmdBusy = false; loadCmds(v, cx); }); }))))))
+      .when(!c.builtin, (e) => e.child(btn(t, "mgd-" + c.id, "Delete", (_e, cx) => { m.err = null; io(["delete", c.id]).then((r) => { if (!r.ok) m.err = c.name + " was not deleted" + (r.why ? ": " + r.why : "."); v.cmdBusy = false; loadCmds(v, cx); }); }))))))
+    .when(Boolean(m.err), (e) => e.child(div().text_size(12).text_color(t.blocked).child(m.err)))
     .child(h_flex().gap(8).justify_end().child(btn(t, "mg-new", "New command", (_e, cx) => openForm(v, null, cx))).child(btn(t, "mg-close", "Close", close, "primary"))));
 }

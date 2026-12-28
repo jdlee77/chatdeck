@@ -30,7 +30,7 @@ What it touches:
 - It reads Claude Code's logs in `~/.claude/projects`.
 - It keeps its own state in `~/.config/herdr-app/chatdeck-data`.
 - Deleting a conversation moves its log to `chatdeck-data/trash` rather than erasing it.
-- It asks GitHub once a day whether there is a newer release. Other network use is off until you switch it on or set a key. [SECURITY.md](SECURITY.md) lists all of it.
+- Chatdeck itself uses the network once a day to ask GitHub whether there is a newer release (you can turn that off; see Updates). Other network use is off until you switch it on or set a key. [SECURITY.md](SECURITY.md) lists all of it.
 
 ## Install
 
@@ -100,7 +100,7 @@ Without Jev:
 - **Idle workers** aren't reused automatically. The lead is told to check `team ls` and hand new work to a free worker itself.
 - **Status bar:** without the Frugal plugin, the first line shows the session's effort. Click it to change the level.
 
-No request leaves your machine when Jev is off.
+No request to Jev leaves your machine when it is off.
 
 ## Keys
 
@@ -199,7 +199,7 @@ limited (up to 3 sessions a day, one working at a time, cool-down after a failur
 
 Chatdeck has a version, and each version is a tagged release on GitHub. Once a day it checks for a newer release; when there is one, **Update to x.y.z** appears at the bottom of the sidebar. Click it to see what changed, then choose **Update now**, **Later** or **Skip this version**. Nothing is installed without your click.
 
-- **Update now** runs that release's installer (`install.ps1 -Update` on Windows, `install.sh --update` on a Mac and Linux). It replaces Chatdeck's own files and keeps the old ones in `chatdeck-data/backups`. Your teams, history, settings, layout and keys stay as they are.
+- **Update now** runs that release's own installer (`installfiles.mjs`, on every system). It replaces Chatdeck's own files and keeps the old ones in `chatdeck-data/backups`. Your teams, history, settings, layout and keys stay as they are.
 - From a terminal: `node ~/.config/herdr-app/mods/chatdeck/bin/update.mjs check --force`, then `... apply`.
 - **Don't check for updates** in the same box turns the check off; `update.mjs on` turns it back on. The check is one request to GitHub's public API and sends nothing about you or your work.
 

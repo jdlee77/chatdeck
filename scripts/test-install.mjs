@@ -27,11 +27,11 @@ await t('another folder for Herdr is respected, a wrong word changes nothing, an
   const h = home(), other = join(h, 'elsewhere'); run(h, [], repo, { HERDR_APP_HOME: other }); assert.ok(existsSync(join(other, 'mods', 'chatdeck', 'mod.json')) && !existsSync(app(h))); const g = home(); assert.equal(run(g, ['-Update']).status, 2); assert.deepEqual(readdirSync(g), [])
   const b = join(home(), 'bin'); mkdirSync(b); writeFileSync(join(b, 'node'), '#!/bin/sh\n[ "$1" = -p ] && echo 16 || echo v16.2.0\n', { mode: 0o755 }); assert.match(run(home(), [], repo, { PATH: b + ':/usr/bin:/bin' }).stdout, /too old \(v16\.2\.0\)/)
 })
-await t('the update button unpacks a release and runs its installer; one without it changes nothing', () => {
-  const pack = (v, sh) => { const d = join(root, 'chatdeck-' + v); mkdirSync(d); for (const x of ['layouts', 'mods', 'claude', 'bin', ...(sh ? ['install.sh'] : [])]) cpSync(join(repo, x), join(d, x), { recursive: true }); writeFileSync(join(d, 'mods', 'chatdeck', 'new-' + v + '.txt'), v); const f = join(root, v + '.tgz'); assert.equal(spawnSync('tar', ['-czf', f, '-C', root, 'chatdeck-' + v]).status, 0); return f }
-  pack('9.0.0', true); pack('9.0.1', false); const h = home(); run(h)
+await t('the update button unpacks a release and puts its files in', () => {
+  const pack = (v) => { const d = join(root, 'chatdeck-' + v); mkdirSync(d); for (const x of ['layouts', 'mods', 'claude', 'bin']) cpSync(join(repo, x), join(d, x), { recursive: true }); writeFileSync(join(d, 'mods', 'chatdeck', 'new-' + v + '.txt'), v); const f = join(root, v + '.tgz'); assert.equal(spawnSync('tar', ['-czf', f, '-C', root, 'chatdeck-' + v]).status, 0); return f }
+  pack('9.0.0'); const h = home(); run(h)
   const served = join(root, 'serve.mjs'); writeFileSync(served, 'import { readFileSync } from "node:fs"\nglobalThis.fetch = async (u) => { const m = /\\/tar\\.gz\\/refs\\/tags\\/v([\\d.]+)$/.exec(u); if (!m) return { ok: false, status: 404 }; const b = readFileSync(' + JSON.stringify(root) + ' + "/" + m[1] + ".tgz"); return { ok: true, status: 200, arrayBuffer: async () => b } }\n')
   const apply = (v) => JSON.parse(spawnSync(process.execPath, ['--import', served, app(h, 'mods', 'chatdeck', 'bin', 'update.mjs'), 'apply', v], { encoding: 'utf8', env: env(h) }).stdout)
-  const r = apply('9.0.0'); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(existsSync(app(h, 'mods', 'chatdeck', 'new-9.0.0.txt'))); const no = apply('9.0.1'); assert.equal(no.ok, false); assert.match(no.error, /no installer for your system/); assert.ok(existsSync(app(h, 'mods', 'chatdeck', 'new-9.0.0.txt')))
+  const r = apply('9.0.0'); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(existsSync(app(h, 'mods', 'chatdeck', 'new-9.0.0.txt')))
 })
 rmSync(root, { recursive: true, force: true }); console.log('test-install: ' + n + ' passed')

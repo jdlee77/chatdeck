@@ -2,7 +2,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, props, closeOverlay, exec, run, spaces, agents, checking } from "herdr";
-import { S, send, kv, btn, effortName, fmtTokens, BIN, CLAUDE, mono, span } from "./common.js";
+import { S, send, kv, btn, effortName, fmtTokens, BIN, CLAUDE, mono, span, openPath } from "./common.js";
 import { loadStatus } from "./status.js";
 import { setModel, setEffort } from "./tune.js";
 import { MODELS, LEVELS } from "../bin/models.mjs";
@@ -36,7 +36,11 @@ export class Pop extends View {
     });
   }
   close() { closeOverlay(this.p.overlay); }
-  act(text, msg, cx) { send(this.p.addr, text); this.done = msg; cx.notify(); }
+  act(text, msg, cx) {
+    if (this.done === "Sending…") return; // a double click sends once
+    this.done = "Sending…"; cx.notify();
+    cx.spawn(async (cx) => { const r = await send(this.p.addr, text); this.done = r.ok ? msg : r.blocked ? "The agent is waiting on a question: answer it first." : "Not sent: " + r.why; cx.notify(); });
+  }
   changeModel(alias, name, cx) {
     if (!this.p.addr) return;
     setModel(this.p.addr, alias).then((why) => { if (why) { this.done = "Couldn't switch: " + why; cx.notify(); } });
@@ -107,7 +111,7 @@ export class Pop extends View {
     } else if (k === "outputs") {
       body.push(head("Outputs trimmed", "this session"), kv(t, "Tool outputs trimmed", st.trimmed ?? 0), kv(t, "Characters kept out of context", (st.trimmedChars ?? 0).toLocaleString()));
       body.push(note("Full copies are saved in ~/.claude/frugal/output/" + (b?.session_id ?? "<session>") + "/."));
-      body.push(h_flex().child(btn(t, "open-out", "Open saved outputs", () => { exec("explorer", [(CLAUDE() + "/frugal/output/" + (b?.session_id ?? "")).replace(/\//g, "\\")]).catch(() => {}); this.close(); })));
+      body.push(h_flex().child(btn(t, "open-out", "Open saved outputs", () => { openPath(CLAUDE() + "/frugal/output/" + (b?.session_id ?? "")); this.close(); })));
     } else if (k === "model") {
       const cur = (b?.model?.id || "").toLowerCase();
       body.push(head("Model", "for this conversation"));
@@ -129,9 +133,10 @@ export class Pop extends View {
     } else if (k === "branch") {
       const a = agents().find((x) => x.address === this.p.addr);
       const sp = spaces().find((s) => s.id === a?.space);
-      body.push(head(sp?.branch ?? "branch", this.git?.cwd ?? sp?.folder));
+      const name = sp?.branch || b?.workspace?.git_branch; // a team member has no space: its session knows the branch, as in the bar
+      body.push(head(name ?? "branch", this.git?.cwd ?? sp?.folder));
       if (this.git) body.push(kv(t, "Ahead of upstream", this.git.ahead), kv(t, "Uncommitted files", this.git.dirty));
-      body.push(h_flex().gap(8).child(btn(t, "copyb", "Copy name", (_e, cx) => { cx.write_to_clipboard(sp?.branch ?? ""); this.done = "Copied."; cx.notify(); })).child(btn(t, "changes", "Open Changes", () => { run("pane.split", { direction: "right", mod: "changes" }); this.close(); })));
+      body.push(h_flex().gap(8).child(btn(t, "copyb", "Copy name", (_e, cx) => { if (name) cx.write_to_clipboard(name); this.done = name ? "Copied." : "No branch is known here."; cx.notify(); })).child(btn(t, "changes", "Open Changes", () => { run("pane.split", { direction: "right", mod: "changes" }); this.close(); })));
     } else if (k === "session" || k === "weekly") {
       const rl = b?.rate_limits || {};
       body.push(head("Usage limits", "your plan"));

@@ -4,7 +4,7 @@ import { h_flex } from "gpui-base";
 import { keys, agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
 import { hide, show, wake } from "./hiding.js";
 import * as fs from "fs/promises";
-import { rawDialog, looksLikeDialog, parseDialog } from "../bin/dialog.mjs";
+import { rawDialog, looksLikeDialog, parseDialog, optionNow } from "../bin/dialog.mjs";
 import { tracker } from "../bin/approvals.mjs";
 import { deliver, isDuplicate, overlaps, inTranscript } from "./sendguard.js";
 export { overlaps };
@@ -15,6 +15,15 @@ export const BIN = () => appHome().replace(/\\/g, "/") + "/" + MOD + "/bin";
 export const DATA = () => appHome().replace(/\\/g, "/") + "/chatdeck-data";
 export const CLAUDE = () => home().replace(/\\/g, "/") + "/.claude";
 export const mono = "JetBrains Mono";
+
+/** The command that opens a folder, or (reveal) shows a file in its folder: macOS, Windows, or a Linux desktop, whose file managers share no way to select the file. */
+export function openCommand(path, reveal = false, platform = window()?.platform) {
+  const p = String(path).replace(/\\/g, "/");
+  if (platform === "macos") return ["open", reveal ? ["-R", p] : [p]];
+  if (platform === "windows") { const w = p.replace(/\//g, "\\"); return ["explorer", [reveal ? "/select," + w : w]]; }
+  return ["xdg-open", [reveal ? p.replace(/\/[^/]*$/, "") || "/" : p]];
+}
+export const openPath = (path, reveal) => exec(...openCommand(path, reveal)).catch(() => {});
 
 // ---------- shared state (persisted, every part re-renders on change) ----------
 export const S = (k, d) => { const v = shared("chatdeck." + k); return v === undefined || v === null ? d : v; };
@@ -232,7 +241,9 @@ export const railFolded = () => S("railFold", false) === true;
 // ---------- sessions: the status bridge's files and Claude Code's logs ----------
 const cache = new Map();
 export async function readJson(path) {
-  try { const t = await readTextFile(path); return t ? JSON.parse(t) : null; } catch { return null; }
+  try { const t = await readTextFile(path); return t ? JSON.parse(t) : null; } catch {}
+  // Over 1 MiB readTextFile doesn't give the whole file (see readTail).
+  try { const t = await readTail(path, Infinity); return t ? JSON.parse(t) : null; } catch { return null; }
 }
 // The shared watchdog beats into watch.json every 20 s: no beat for BEAT_STALE_MS (the same 2 minutes as teamkit.mjs) means it died or hangs.
 export const BEAT_STALE_MS = 120000;
@@ -468,8 +479,8 @@ export const useCx = (cx) => { if (!napCx) cx?.spawn?.(async (task) => { napCx =
 const napFor = (ms) => (napCx ? napCx.sleep(ms) : Promise.resolve());
 export function sendMessage(addr, text, opts = {}) {
   if (!addr || !text) return;
-  if (!opts.retry && isDuplicate(lastSent[addr], text)) return;
-  lastSent[addr] = { text, at: Date.now() };
+  if (!opts.retry && !opts.queued && isDuplicate(lastSent[addr], text)) return;
+  lastSent[addr] = { text, at: Date.now() }; // also for one that is only queued: a double click must not queue it twice. queued: it comes from the queue, so it is that one, not a second
   if (sendingOf(addr) && !opts.force) { patchS("queue", addr, [...(S("queue", {})[addr] || []), { id: String(Date.now()), text }]); return; }
   const id = opts.id ?? String(Date.now());
   patchS("sending", addr, { id, text, at: Date.now() });
@@ -495,8 +506,11 @@ export function sendOrQueue(addr, text) {
 export function queueOp(addr, op, id) {
   const q = [...(S("queue", {})[addr] || [])], i = op === "all" ? 0 : q.findIndex((x) => x.id === id), item = q[i], keep = (l) => patchS("queue", addr, l.length ? l : undefined);
   if (!item) return null;
-  const send = (text, more) => sendMessage(addr, text, { force: true, interrupt: statusOf(addr) === "working", ...more });
-  if (op === "all") { const text = q.map((x) => x.text).join("\n\n"); keep([]); send(text); return text; }
+  const send = (text, more) => sendMessage(addr, text, { force: true, queued: true, interrupt: statusOf(addr) === "working", ...more });
+  if (op === "all") { // One that is typed in the terminal already only needs Enter: it goes by itself, the others right after it, as one message.
+    const typed = q.find((x) => x.typed), rest = q.filter((x) => x !== typed), text = rest.map((x) => x.text).join("\n\n");
+    keep(typed && rest.length ? [{ id: rest[0].id, text }] : []); if (typed) send(typed.text, { id: typed.id, typed: true }); else send(text); return text;
+  }
   if (op === "up") { if (i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]]; } else q.splice(i, 1);
   if (op === "now") send(item.text, { id: item.id, typed: item.typed, retry: item.typed }); // typed: already in the terminal, only Enter is needed
   keep(q); return item.text;
@@ -510,7 +524,7 @@ export const askNode = async (file, args, timeout = 60000) => { try { return JSO
 /** The same for a program that takes a word and an object with it. */
 export const askWord = (file, ms) => (word, o, timeout = ms) => askNode(file, [word, ...(o ? [JSON.stringify(o)] : [])], timeout);
 /** Puts a text into a box to go on typing after it: a box of several lines leaves the cursor at the start by itself. */
-export function putText(input, text) { input.set_value(text); input.set_selected_range({ start: text.length, end: text.length }); input.focus(); }
+export function putText(input, text) { input.set_value(text); input.set_selected_range?.({ start: text.length, end: text.length }); input.focus(); }
 /** The frame around a text field. */
 export const fieldBox = (t, el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
 export const keysTo = (addr, ...k) => hc(["keys", addr, ...k]);
@@ -593,13 +607,36 @@ export async function readDialog(addr) {
   if (!d) { d = rawDialog(text); const k = d ? d.question : ""; if (d && looksLikeDialog(text) && missed.get(addr) !== k) { missed.set(addr, k); recordDialogMiss(addr, text, d.question); } }
   noteDialog(addr, d); return d;
 }
-export async function answerDialog(addr, o) {
-  approvals.answered(addr, o);
-  if (o.key) return keysTo(addr, o.key);
+// `shown` is the prompt the button belongs to: the screen is read again first, and nothing is pressed (false) when it asks something else by now.
+// True: answered. "failed": the terminal didn't take the key. Null: an answer is already on its way.
+const answeringNow = new Set();
+export async function answerDialog(addr, picked, shown) {
+  if (answeringNow.has(addr)) return null; // a double click answers once: the first one says how it went
+  answeringNow.add(addr);
+  try { const o = optionNow(shown, picked, await screen(addr)); if (!o) return false; return (await pressOption(addr, o)) || "failed"; }
+  catch { return "failed"; } finally { answeringNow.delete(addr); }
+}
+// True once the terminal took every key.
+const took = async (addr, ...k) => (await keysTo(addr, ...k))?.code === 0;
+async function pressOption(addr, o) {
+  approvals.hold(addr, true);
+  try { const ok = await pressKeys(addr, o); if (ok) approvals.answered(addr, o); return ok; } // recorded only once the terminal took it
+  finally { approvals.hold(addr, false); }
+}
+async function pressKeys(addr, o) {
+  if (o.key) return took(addr, o.key);
   const n = Math.abs(o.steps || 0);
   const k = (o.steps || 0) < 0 ? "up" : "down";
-  if (n) await keysTo(addr, ...Array(n).fill(k));
-  return keysTo(addr, "enter");
+  if (n && !(await took(addr, ...Array(n).fill(k)))) return false; // Enter now would take another choice
+  return took(addr, "enter");
+}
+// The same for a prompt that is shown as the terminal's text: a key goes in only while the terminal shows that text. Claude Code's activity line, whose clock runs on, is left out.
+const sameText = (d) => String(d?.context ?? "").split("\n").filter((l) => !/^\s*\S\s+[A-Z][^()…]{0,40}…\s*(?:\(.*\))?\s*$/.test(l)).map((l) => l.trim()).join("\n");
+export async function pressRaw(addr, key, shown) {
+  if (answeringNow.has(addr)) return null;
+  answeringNow.add(addr);
+  try { const text = await screen(addr); if (!text) return "failed"; const now = rawDialog(text); if (!now || sameText(now) !== sameText(shown)) return false; return (await took(addr, key)) || "failed"; }
+  catch { return "failed"; } finally { answeringNow.delete(addr); }
 }
 
 // ---------- small widgets ----------
@@ -743,7 +780,7 @@ export function dispatchQueues() {
     if (first.failed) continue; // waits for you: Send now, edit or remove
     dispatching.add(addr);
     patchS("queue", addr, rest.length ? rest : undefined);
-    sendMessage(addr, first.text, { id: first.id, force: true }); // marks it "sending" at once, which holds the rest
+    sendMessage(addr, first.text, { id: first.id, force: true, queued: true }); // marks it "sending" at once, which holds the rest
     dispatching.delete(addr);
   }
 }

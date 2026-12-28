@@ -5,11 +5,12 @@
 //   node report.mjs look                       the figures, as JSON
 //   node report.mjs collect                    keeps the counts up to date; at most once in 20 hours
 //   node report.mjs budget '{"key":…,"pct":20}'  a project's Weekly Budget, in percent of the weekly limit (null: none)
-import { createReadStream, mkdirSync, readdirSync, statSync, existsSync, writeFileSync, renameSync } from 'node:fs'
+import { createReadStream, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join, resolve, dirname, basename, relative, isAbsolute, sep } from 'node:path'
 import { nightHome, events, standing } from './nightstate.mjs'
-import { dataHome, readJson, writeJson, writeWhole } from './store.mjs'
+import { dataHome, readJson, writeJson } from './store.mjs'
+import { writeWhole } from './safefile.mjs'
 import { allShifts } from './nightmorning.mjs'
 import { realPlace } from './nightguard.mjs'
 import { projectOf } from './project.mjs'
@@ -61,7 +62,7 @@ export async function collect(env = process.env, now = Date.now()) {
     all.files[p] = { size: st.size, mtime: m, cwd, place: old?.place || places.get(cwd) || null, rows: r.rows }; changed = true
   }
   for (const [p, x] of Object.entries(all.files)) { const rows = x.rows.filter((r) => now - r[1] <= KEEP); if (rows.length !== x.rows.length) { x.rows = rows; changed = true } if (!rows.length && now - x.mtime > KEEP) { delete all.files[p]; changed = true } }
-  if (changed || !had) writeWhole(f, JSON.stringify(all))
+  if (changed || !had) { mkdirSync(home(env), { recursive: true }); writeWhole(f, JSON.stringify(all)) }
   limitWeek(env, now); writeJson(join(home(env), 'at.json'), { at: now })
   return all
 }

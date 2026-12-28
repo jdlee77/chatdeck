@@ -2,7 +2,7 @@
 // phone/do; here it goes the way the same button or box in Chatdeck does it.
 import { terminals, exec } from "herdr";
 import * as fs from "fs/promises";
-import { S, BIN, DATA, readJson, sendOrQueue, sendingOf, statusOf, bridge, frugal, screen, parseDialog, readDialog, resolvedElsewhere, answerDialog, keysTo, interrupt, queueOp } from "./common.js";
+import { S, BIN, DATA, readJson, sendOrQueue, sendingOf, statusOf, bridge, frugal, screen, parseDialog, readDialog, resolvedElsewhere, answerDialog, pressRaw, interrupt, queueOp } from "./common.js";
 import { setModel, setEffort } from "./tune.js";
 import { allows, levelOf, RULES } from "../bin/phonerules.mjs";
 import { samePrompt } from "../bin/phonewarn.mjs";
@@ -26,7 +26,7 @@ const DO = {
   async stop({ addr }) { await interrupt(addr); return OK; },
   queue: ({ addr, op, id }) => (queueOp(addr, op, id) == null ? no("changed") : OK),
   /** Only while the prompt that was seen on the phone is still the one on the screen. n: the option, or a key for one that can't be read. */
-  async pick({ addr, seen, n }) { const d = await prompt(addr); if (!samePrompt(d, seen)) return no("changed"); await (d.raw ? keysTo(addr, n) : answerDialog(addr, d.options[n])); return OK; },
+  async pick({ addr, seen, n }) { const d = await prompt(addr); if (!samePrompt(d, seen)) return no("changed"); const r = await (d.raw ? pressRaw(addr, n, d) : answerDialog(addr, d.options[n], d)); return r === true ? OK : no(r === false ? "changed" : "unsure"); },
   async model({ addr, name }) { return (await setModel(addr, name)) ? no("unsure") : OK; },
   async effort({ addr, name }) { const r = await setEffort(addr, name); return r.ok ? OK : no(r.blocked ? "asks" : "unsure"); },
 };

@@ -18,32 +18,24 @@ esac
 src=$(cd "$(dirname "$0")" && pwd)
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 bin=$HOME/.local/bin
-backup=$app/chatdeck-data/backups/$(date +%Y%m%d-%H%M%S)
 
 copy_new() { # from, to
   if [ -e "$2" ] || [ -L "$2" ]; then echo "skipped (already there): $2"; return; fi
   mkdir -p "$(dirname "$2")"; cp -R "$1" "$2"; echo "added: $2"
 }
-copy_own() { # from, to, name in the backup
-  if [ -z "$update" ]; then copy_new "$1" "$2"; return; fi
-  if [ -e "$2" ] || [ -L "$2" ]; then mkdir -p "$backup"; mv "$2" "$backup/$3"; fi
-  mkdir -p "$(dirname "$2")"; cp -R "$1" "$2"; echo "updated: $2"
-}
 copy_new "$src/layouts/chatdeck.json" "$app/layouts/chatdeck.json"
 copy_new "$src/layouts/chatdeck.svg" "$app/layouts/chatdeck.svg"
-copy_own "$src/mods/chatdeck" "$app/mods/chatdeck" chatdeck
-copy_own "$src/mods/chatdeck-toast" "$app/mods/chatdeck-toast" chatdeck-toast
-for s in chatdeck-team team-digest design-board improvement-round; do copy_own "$src/claude/skills/$s" "$HOME/.claude/skills/$s" "skill-$s"; done
-copy_own "$src/bin/team" "$bin/team" team
+if [ -n "$update" ]; then # all of it or nothing: a part that fails puts every part back. The same program as "Update now".
+  command -v node >/dev/null 2>&1 || { echo "Not found: node. An update needs it: https://nodejs.org" >&2; exit 1; }
+  exec node "$src/mods/chatdeck/bin/installfiles.mjs" --update "$src"
+fi
+copy_new "$src/mods/chatdeck" "$app/mods/chatdeck"
+copy_new "$src/mods/chatdeck-toast" "$app/mods/chatdeck-toast"
+for s in chatdeck-team team-digest design-board improvement-round; do copy_new "$src/claude/skills/$s" "$HOME/.claude/skills/$s"; done
+copy_new "$src/bin/team" "$bin/team"
 [ ! -f "$bin/team" ] || chmod +x "$bin/team" 2>/dev/null || true
 
 echo
-if [ -n "$update" ]; then
-  echo "Chatdeck $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$src/mods/chatdeck/mod.json" | head -n 1) installed. Herdr reloads it by itself."
-  [ ! -d "$backup" ] || echo "The previous files are in $backup"
-  exit 0
-fi
-
 # Only said, never fixed: what is missing is yours to install.
 for c in node claude herdr-app; do command -v "$c" >/dev/null 2>&1 || echo "Not found yet: $c. The guide says how to install it: docs/GETTING-STARTED.md"; done
 if command -v node >/dev/null 2>&1; then
