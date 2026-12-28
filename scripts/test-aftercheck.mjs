@@ -59,7 +59,7 @@ await t('tools: a member that did not come back is not said to wait for a reload
   const r = w.failing('run', () => w.team('tools', 'ann', 'all')); assert.equal(r.status, 1, r.stdout); assert.ok(!/once it is idle/.test(r.stdout)); assert.deepEqual(w.file('kit-reload.json'), {})
 })
 await t('assign: the new owner starts from where it is, not from where the former one began; a todo task tells its former owner too', () => {
-  const w = world(), a = w.addMember('ann'); w.addMember('bob'); w.tasks([{ id: 'T1', owner: 'bob', status: 'doing', base: 'abc', takenAt: '2026-01-01T00:00:00Z' }, { id: 'T2', owner: 'bob' }]); json(w.team('task', 'assign', 'T1', 'ann')); assert.equal(w.task('T1').base, undefined); json(w.as(a, 'task', 'take', 'T1')); assert.ok(Date.parse(w.task('T1').takenAt) > Date.now() - 60000)
+  const w = world(), a = w.addMember('ann'); w.addMember('bob'); w.tasks([{ id: 'T1', owner: 'bob', status: 'doing', base: 'abc', takenAt: '2026-01-01T00:00:00Z' }, { id: 'T2', owner: 'bob' }]); json(w.team('task', 'assign', 'T1', 'ann')); assert.notEqual(w.task('T1').base, 'abc'); assert.ok(Date.parse(w.task('T1').takenAt) > Date.now() - 60000)
   json(w.team('task', 'assign', 'T2', 'ann')); const f = w.file('fyi.json').filter((x) => x.to === 'bob').map((x) => x.text); assert.ok(f.some((x) => /T1.*stop working/.test(x))); assert.ok(f.some((x) => /T2.*no longer yours/.test(x)))
 })
 await t('done --commit: one, several, a range or with its branch; one that is not there is refused', () => {
@@ -82,4 +82,28 @@ await t('usage limits: the limit named as such counts, also in a 429; a rate lim
   for (const x of ['API Error: 429 You have hit your usage limit, resets 3pm', 'You\'ve hit your limit · resets 3pm']) assert.ok(D.isLimit(x), x); for (const x of ['API Error: 429 rate_limit_error', 'Server is temporarily limiting requests (not your usage limit)', 'Overloaded']) assert.ok(!D.isLimit(x), x)
 })
 await t('rules proposed from commands: git push, not a bare git for git -C', () => { assert.equal(K.prefixOf('git push origin x'), 'git push'); assert.equal(K.prefixOf('git -C /x push'), null); assert.equal(K.prefixOf('ls -l'), 'ls') })
+await t('a task handed over in Doing: the report shows what its new owner changed, and not what the former one did', () => {
+  const w = world(), A = makeRepo(w, 'ann'), B = makeRepo(w, 'bob'), b = w.addMember('bob', { cwd: B.wt }); w.addMember('ann', { cwd: A.wt }); w.file('worktrees.json', { ann: { path: A.wt }, bob: { path: B.wt } })
+  const put = (f) => { writeFileSync(join(B.wt, f), f); B.g(B.wt, 'add', '.'); B.g(B.wt, 'commit', '-qm', f) }; put('before.js')
+  w.tasks([{ id: 'T1', owner: 'ann', status: 'doing', base: A.base, takenAt: '2026-01-01T00:00:00Z', history: [{ t: '2026-01-01T00:00:00Z', by: 'ann', what: 'taken' }] }]); json(w.team('task', 'assign', 'T1', 'bob')); assert.equal(w.task('T1').base, B.g(B.wt, 'rev-parse', 'HEAD'))
+  put('after.js'); const r = spawnSync('node', [join(BIN, 'team.mjs'), 'task', 'done', 'T1', 'ok', '--team', w.teamId], { encoding: 'utf8', cwd: B.wt, env: { ...w.env, HC_TERMINAL_ID: b } }); assert.equal(r.status, 0, r.stderr); const e = JSON.stringify(w.task('T1').evidence); assert.match(e, /after\.js/); assert.ok(!/before\.js/.test(e), e)
+})
+await t('done --commit with several: the last one is kept with the others beside it, a date is none, and commits of two repositories are taken', async () => {
+  const w = world(), R = makeRepo(w, 'ann'), a = w.addMember('ann', { cwd: R.wt }), c = (f) => { writeFileSync(join(R.wt, f), f + ' has a line that is long enough\n'); R.g(R.wt, 'add', '.'); R.g(R.wt, 'commit', '-qm', f); return R.g(R.wt, 'rev-parse', '--short=9', 'HEAD') }, one = c('one.js'), two = c('two.js')
+  const done = (x) => { w.tasks([{ id: 'T1', owner: 'ann', status: 'doing' }]); const r = w.as(a, 'task', 'done', 'T1', 'ok', '--commit', x); assert.equal(r.status, 0, x + r.stderr); return w.task('T1').done }
+  let d = done(one + ', ' + two); assert.equal(d.commit, two); assert.deepEqual(d.others, [one]); d = done(R.base + '..' + two); assert.ok(d.commit.startsWith(two)); assert.equal(d.others.length, 1); assert.ok(d.others[0].startsWith(one))
+  d = done(two + ' (20261228)'); assert.equal(d.commit, two); assert.equal(d.others, undefined); for (const x of ['#' + two, '`' + two + '`', two + '.']) assert.equal(done(x).commit, two, x)
+  const G = await import('../mods/chatdeck/bin/stages.mjs'), task = { done: { commit: two, others: [one] } }; assert.equal(G.netStands(R.wt, task, 'HEAD').stands, true); R.g(R.wt, 'revert', '--no-edit', two); R.g(R.wt, 'revert', '--no-edit', one); assert.equal(G.netStands(R.wt, task, 'HEAD').stands, false, 'taken out again: not installed')
+})
+await t('Stop team: a short helper does not come back, so what waits for it closes; --json after --team', () => {
+  const w = world(), a = w.addMember('ann'), h = w.addMember('hal', { life: 'short' }); row(w, start('ann', a, 's1'), start('hal', h, 's2', { life: 'short' })); const s = w.state(); s.terminals.find((x) => x.address === h).labels.life = 'short'; w.writeState(s)
+  w.file('requests.json', [{ id: 'R1', from: 'ann', to: 'hal', text: 'q?', status: 'open', at: iso() }]); json(w.team('stop', 'hal', '--reason', 'Stop team')); assert.equal(w.file('requests.json')[0].status, 'closed'); json(w.raw('--team', w.teamId, 'holds', '--json'))
+})
+await t('decided says how long a permission lasts', () => { const w = world(); assert.match(json(w.team('decided', 'allow push once this week')).allowed, /push: for one use/); assert.match(json(w.team('decided', 'allow push')).allowed, /until the person forbids it/); assert.equal(json(w.team('decided', 'use tabs')).allowed, undefined) })
+await t('work inside a submodule: named as not saved, and a forced restore leaves it, also with submodule.recurse', () => {
+  const w = world(), R = makeRepo(w, 'ann'), sub = join(w.home, 'subrepo'), o = { team: w.teamId, task: 'T1', member: 'ann' }; mkdirSync(sub); R.g(sub, 'init', '-q'); writeFileSync(join(sub, 'f'), 'a\n'); R.g(sub, 'add', '.'); R.g(sub, 'commit', '-qm', 's')
+  R.g(R.wt, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'sm'); R.g(R.wt, 'commit', '-qm', 'sm'); R.g(R.wt, 'config', 'submodule.recurse', 'true')
+  writeFileSync(join(R.wt, 'n.txt'), 'first'); assert.equal(WIP.lostNote(WIP.snapshot(R.wt, o)), ''); writeFileSync(join(R.wt, 'sm', 'f'), 'precious\n'); writeFileSync(join(R.wt, 'n.txt'), 'second'); const s = WIP.snapshot(R.wt, o); assert.deepEqual(s.leftOut, ['sm']); assert.match(WIP.lostNote(s), /sm/)
+  const r = WIP.restore(R.wt, { ...o, n: 1, force: true }); assert.ok(r.ok, r.error); assert.equal(readFileSync(join(R.wt, 'sm', 'f'), 'utf8'), 'precious\n'); assert.equal(readFileSync(join(R.wt, 'n.txt'), 'utf8'), 'first'); assert.match(r.note, /inside a submodule/)
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

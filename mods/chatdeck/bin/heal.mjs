@@ -147,6 +147,8 @@ export function repoInfo(cfg) {
   const has = (f) => git(repo, ['cat-file', '-e', base + ':mods/chatdeck/bin/' + f]).status === 0
   return { repo, base, baseOk: has('heal.mjs') && has('unhandled.mjs') }
 }
+/** The same folder, however it is written (a link, a slash at the end). */
+const sameDir = (a, b) => { const r = (p) => { try { return realpathSync(p) } catch { return String(p || '').replace(/[\\/]+$/, '') } }; return r(a) === r(b) }
 /** The branch is known to be gone: its own repository says so. Any other answer is not that. */
 const branchGone = (repo, name) => Boolean(repo && name) && git(repo, ['rev-parse', '--git-dir']).status === 0 && git(repo, ['show-ref', '--verify', '--quiet', 'refs/heads/' + name]).status === 1
 const tierCache = new Map() // branch tip -> tier (a tip never changes its diff)
@@ -642,7 +644,7 @@ async function main(argv) {
     for (const r of c.runs) {
       if (r.state === 'running' || !r.wt || !existsSync(r.wt)) continue
       const b = gitCache.branches.find((x) => x.name === r.branch)
-      if (b ? r.repo === gitCache.info.repo && b.merged && b.ahead === 0 : branchGone(r.repo, r.branch)) { if (!r.closed && r.address && drv.stop(r.address) === false) left.push(r.branch + ' (its session still runs)'); else if (git(r.repo, ['worktree', 'remove', '--force', r.wt]).status === 0) { if (r.address && !r.closed) { r.closed = true; writeRun(r) } n++ } else left.push(r.branch) }
+      if (b ? sameDir(r.repo, gitCache.info.repo) && b.merged && b.ahead === 0 : branchGone(r.repo, r.branch)) { if (!r.closed && r.address && drv.stop(r.address) === false) left.push(r.branch + ' (its session still runs)'); else if (git(r.repo, ['worktree', 'remove', '--force', r.wt]).status === 0) { if (r.address && !r.closed) { r.closed = true; writeRun(r) } n++ } else left.push(r.branch) }
     }
     say('Removed ' + n + ' worktree' + (n === 1 ? '' : 's') + '.' + (left.length ? ' Not removed: ' + left.join(', ') + '.' : '')); return
   }

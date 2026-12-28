@@ -95,15 +95,17 @@ export function tracker(log, now = Date.now) {
   const shown = new Map()
   const done = (addr, outcome, by) => { const c = shown.get(addr); if (!c) return; shown.delete(addr); log(addr, { ev: 'answer', tool: c.tool, cls: c.cls, outcome, by, waitMs: now() - c.at }) }
   return {
+    /** A button's key is on its way: until it is known how that went, the prompt going away is not somebody else's answer. */
+    hold(addr, on) { const c = shown.get(addr); if (c) c.held = on },
     note(addr, d) {
-      if (!isPermission(d)) return
+      if (!isPermission(d) || (shown.get(addr) || {}).held) return
       const key = (d.context || '') + '\0' + d.question, c = shown.get(addr)
       if (c && c.key === key) return
       if (c) done(addr, 'resolved', 'terminal')
       shown.set(addr, { key, at: now(), ...dialogClass(d.context) })
     },
     answered(addr, o) { done(addr, answerKind(o && o.label), 'person') },
-    gone(addr) { done(addr, 'resolved', 'terminal') },
+    gone(addr) { if (!(shown.get(addr) || {}).held) done(addr, 'resolved', 'terminal') },
     open: () => shown.size,
   }
 }

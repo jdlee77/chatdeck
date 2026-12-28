@@ -115,4 +115,30 @@ await t('small readers: file mentions, headings, secrets, test files, a large ad
   assert.deepEqual(P.parseTarget('a.md#Install/Update', (f) => f === 'a.md'), { file: 'a.md', symbol: 'Install/Update' }); assert.deepEqual(P.parseTarget('src/C#/Foo.cs'), { file: 'src/C#/Foo.cs' }); assert.ok(!E.TEST_FILE.test('docs/login-spec.md')); for (const f of ['a.spec.ts', 'x_test.go', 'tests/readme.md']) assert.ok(E.TEST_FILE.test(f), f)
   for (const x of ['psql postgres://u:p/w12345@h', 'git clone https://tok3n12345@h/x', 'curl https://h/x?token=tok3n12345&a=1']) assert.ok(!/p\/w12345|tok3n12345/.test(E.redact(x)), E.redact(x)); assert.match(E.redact('curl https://h/x?a=1&b=2'), /a=1&b=2/); assert.match(E.redact('git clone https://h/x'), /https:\/\/h\/x/)
 })
+await t('once: how often, or when; unsure means one use', () => {
+  for (const x of ['allow push once this week', 'allow push once this time', 'allow push once the 0.1.23 release', 'allow push once this release', 'allow push once all', 'allow push once tests: x', 'allow push once for the fix that is ready', 'allow push once', 'allow push once approved']) assert.ok(R.parseDecision(x).once, x)
+  for (const x of ['allow push once CI is green', "allow push once it's green", 'allow push -- once the 0.1.25 release is out', 'allow push once Tom has said so', 'allow push once the tests pass']) assert.ok(!R.parseDecision(x).once, x)
+})
+await t('audit teams: a writing word in a query tool, SQL behind quotes and comments, questions in words', () => {
+  each((n) => mcp(n, { text: 'x' }), 'external', ['execute_write_query', 'run_delete_query', 'run_insert_query', 'execute_update_sql', 'execute_raw_sql', 'enable_profile_sharing', 'stop_recording_delete', 'resume_session_send', 'start_session_and_send_email', 'start_profile_update'])
+  for (const q of ['select "a--b" from t; drop table x', 'select "-- x"; delete from x', 'select $$ -- $$; drop table x', 'select 5--1; delete from x', "-- it's old\nDELETE FROM x WHERE n='a'", 'pragma user_version=5', 'replace into t values (1)', 'update "x" set a=1', 'with a as (select 1) delete from x', 'call wipe()', 'begin; insert into t values (1); commit']) { assert.equal(mcp('execute_sql', { query: q }), 'external', q); assert.equal(mcp('run_query', { query: q }), 'external', q) }
+  for (const q of ['how do I create a table in x', 'grant application status', 'update status of the orders', 'delete old rows from x?', "select 'drop table x'", 'select "a--b" from t', '-- drop table\nselect 1']) assert.equal(mcp('run_query', { query: q }), null, q)
+  assert.equal((R.auditRule('mcp__deploy__deploy_status', {}) || {}).kind || null, null); assert.equal(mcp('start_trace'), null); assert.equal(mcp('execute_sql', { query: 'select "a--b" from t' }), null)
+  each(audit, null, ['gh api graphql -f query="query { node(id: \\"${ID}\\") { id } }"', "gh api graphql -f query=\"$(cat <<'EOF'\nquery { x }\nEOF\n)\""]); each(audit, 'external', ["gh api graphql -f query=\"$(cat <<'EOF'\nmutation { x }\nEOF\n)\"", 'gh api graphql -f query="$Q"'])
+})
+await t('auto-approve: options through a variable or rev-parse are not; what prints a path or a commit is', () => {
+  for (const c of ['sort $(git rev-parse -- -oout) a', 'git grep $(git rev-parse -Ovim) x', 'X=-oout; sort $X a', 'X="-delete"; find . $X', 'sort -$(printf oout) a', 'sort --compress-program=sh a', 'find . $(echo -delete)']) assert.notEqual(auto(c), 'approve', c)
+  each(auto, 'approve', ['git -C "$(pwd)" status', 'find "$(pwd)" -name x', 'tree $(pwd)', 'git show $(git log -1 --format=%h)', 'rg foo $(git diff --name-only)', 'file $(which node)', 'git diff $(git branch --show-current)', 'git diff $(git -C /w/repo merge-base a b)', 'date -d "$(git log -1 --format=%cd)"', 'F=a.txt; sort $F', 'X=5; sed -n "${X}p" f'])
+})
+await t('$(which git) is git; what tar prints, a folder in -d, and which Copy-Item word is the target', () => {
+  assert.equal(kind('$(which git) push'), 'push'); assert.equal(kind('$(command -v rm) -rf /etc/x'), 'rm'); assert.equal(kind('timeout $T git push'), 'push'); assert.equal(kind('ls $(which git)'), null)
+  assert.equal(kind('cd ~/.local/bin && tar xOf /tmp/a.tgz f'), null); assert.equal(kind('cd ~/.local/bin && unzip a.zip -dtools'), 'install'); assert.equal(kind('Copy-Item a ~/.local/bin/t -Exclude a', 'PowerShell'), 'install')
+  const heavy = (c) => (R.leadHeavy(c) || {}).kind || null; each(heavy, 'tests', ['node --watch-path src --test', 'node --stack-size 4 --test', 'node --title x --test']); each(heavy, null, ['node scripts/deploy --test', 'node --title x --test a.test.mjs'])
+  const pick = (command) => (R.pickaxeAllRule('Bash', { command }) || {}).kind || null; each(pick, null, ['git log --all -S foo a.lua', 'git log --all -S foo a.csv', 'git log --all -S foo .env']); each(pick, 'pickaxe', ['git log --all -S foo v1.2.x', 'git log --all -S foo release/2.x', 'git log --all -S foo v1.2'])
+})
+await t('small readers, again: folders with a dot, user names, sort keys, ports', async () => {
+  const J = await import('../mods/chatdeck/bin/jev.mjs'), E = await import('../mods/chatdeck/bin/evidence.mjs')
+  for (const x of ['my.app/log.js', 'conf.d/log.js', 'https://x.io/log.js']) assert.equal(J.taskOverlap(['lib/log.js'], x), 0, x); assert.equal(J.taskOverlap(['lib/log.js'], 'cmds.js/log.js'), 1)
+  for (const x of ['ssh deployer ssh://deployer@host/x', 'curl https://h/x?sort_key=name', 'curl https://h/x?monkey=1', 'curl http://[::1]:3000/a@b', 'curl http://127.0.0.1:5173#/a@b']) assert.equal(E.redact(x), x); assert.ok(!/s3cr3t/.test(E.redact('curl https://h/x?api_key=s3cr3t https://u:s3cr3t@h')))
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

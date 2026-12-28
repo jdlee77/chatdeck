@@ -27,7 +27,7 @@ function parse(tool, ti, ctx) {
   for (const raw of withChecks(throughTeamFunctions(simpleCommands(text), text))) {
     F.enter(raw); const w = stripWrappers(raw); if (w.length) F.cd(w); const cur = F.cur; if (!w.length) { cmds.push({ raw, w, cur, name: '' }); continue }
     const name = base(w[0])
-    cmds.push({ raw, w, cur, name, args: w.slice(1) })
+    cmds.push({ raw, w, cur, name, args: w.slice(1), sub })
   }
   const abs = (c, p) => { const e = expand(sub(p), home, env); if (/\$|`/.test(e)) return null; return isAbsolute(e) ? resolve(e) : c.cur ? resolve(c.cur, e) : null }
   // every reading of p when it holds a literal for-loop variable (T180 a): [abs or null, ...]
@@ -42,13 +42,24 @@ const RO = new Set(['ls', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg',
 const GIT_RO = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'ls-tree', 'blame', 'describe', 'shortlog', 'cat-file', 'merge-base', 'rev-list', 'grep', 'reflog', 'name-rev', 'whatchanged', 'check-ignore'])
 /** A sed script with a command that writes a file (w) or runs a program (e), also as a flag of s///. */
 const sedWrites = (a) => /(?:^|[;{}\n])\s*(?:(?:\d+|\$|\/(?:\\.|[^/])*\/)(?:,(?:[+~]?\d+|\$|\/(?:\\.|[^/])*\/))?\s*!?\s*)?[wWe](?:\s|$)/.test(a) || /(?:^|[;{}\n\s\d$/!])s([^\w\s\\])(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[gpiImM\d]*[ew]/.test(a)
+/** A $( ) that prints a path, a commit, a branch or a date and nothing else. git rev-parse prints an option it doesn't know as it is, so only known ones count. */
+function plainOutput(a) {
+  const m = /^(?:\$\(\s*([^;&|`$()<>]*)\)|`\s*([^;&|`$()<>]*)`)/.exec(a), [prog, ...rest] = (m ? m[1] || m[2] || '' : '').replace(/["']/g, '').trim().split(/\s+/)
+  if (prog === 'pwd') return true
+  if (prog === 'which') return rest.length === 1 && /^\w/.test(rest[0])
+  if (prog !== 'git') return false
+  if (rest[0] === '-C') rest.splice(0, 2)
+  const sub = rest.shift()
+  return /^(merge-base|rev-parse|rev-list|describe|ls-files|branch|log|diff)$/.test(sub) && rest.every((x) => !x.startsWith('-') || /^-(?:n|\d+|n\d+|-|-name-only|-show-toplevel|-show-current|-short(=\d+)?|-abbrev-ref|-verify|-git-dir|-cached|-staged|-tags|-always|-abbrev=\d+|-max-count=\d+|-(?:format|pretty)=(?:format:)?%[hHca][dDiIst]?)$/.test(x))
+    && !(rest.includes('--') && sub === 'rev-parse') && (sub !== 'log' || rest.some((x) => /^--(format|pretty)=/.test(x))) && (sub !== 'diff' || rest.includes('--name-only')) && (sub !== 'branch' || rest.join() === '--show-current')
+}
 export function readOnlyCmd(c) {
-  const { w, name, args = [] } = c
+  const { w, name } = c, args = (c.args || []).map((a) => (c.sub ? c.sub(a) : a)) // X=-delete; find . $X
   // Which program runs is only known once a $( ) or variable in its place is; $(cat .env) before the command counts as that too.
   if (c.raw.slice(0, c.raw.length - w.length).some((x) => /^(\$\(|`)/.test(x)) || /[$`]/.test(w[0] || '')) return false
   if (!w.length) return true
   // What a $( ) prints may be an option, and these have some that write or run. What git prints of commits and files is none.
-  if (/^(sed|sort|find|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(name) && args.some((a) => /^(\$\(|`)/.test(a) && !/^\$\(\s*git (merge-base|rev-parse|rev-list|describe|ls-files)\b[^;&|`]*\)/.test(a))) return false
+  if (/^(sed|sort|find|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(name) && args.some((a) => /^-[^\s=]*(\$\(|`)/.test(a) || (/^(\$\(|`)/.test(a) && !plainOutput(a)))) return false
   for (let i = 0; i < c.raw.length; i++) { // a redirect into a file writes it (2>&1, >&2 and /dev/null do not)
     const m = redirectAt(c.raw, i); if (!m) continue
     const t = m[1] || c.raw[i + 1] || ''
@@ -56,7 +67,7 @@ export function readOnlyCmd(c) {
     return false
   }
   if (name === 'find') return !args.some((a) => /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls)$/.test(a))
-  if (name === 'sort') return !args.some((a) => /^-[a-zA-Z]*o/.test(a) || a.startsWith('--o'))
+  if (name === 'sort') return !args.some((a) => /^-[a-zA-Z]*o/.test(a) || a.startsWith('--o') || a.startsWith('--co'))
   if (name === 'uniq') return args.filter((a, i) => !a.startsWith('-') && !/^-[fsw]$/.test(args[i - 1] || '')).length < 2 // the second file is written
   if (name === 'xxd') return !args.some((a) => /^-r/.test(a)) && args.filter((a, i) => !a.startsWith('-') && !/^-[a-z]*[clogs]$/.test(args[i - 1] || '')).length < 2
   if (name === 'date') return !args.some((a) => /^(-s|--set)/.test(a) || /^\d{8,}/.test(a))

@@ -169,4 +169,9 @@ await t('a team deleted during a look does not come back', () => {
   const x = world(); const code = `import { rmSync } from 'node:fs'; const K = await import(${JSON.stringify(join(BIN, 'teamkit.mjs'))}); rmSync(K.dirOf('chatdeck'), { recursive: true }); K.appendLog('chatdeck', { kind: 'watch' }); for (const f of [() => K.addFyi('chatdeck', { to: 'x' }), () => K.addTask('chatdeck', { title: 'x' }, 'y'), () => K.writeJson(K.teamFile('chatdeck', 'watch-state.json'), {})]) { try { f(); console.log('no error') } catch (e) { console.log(e.code) } }`
   const r = spawnSync('node', ['--input-type=module', '-e', code], { encoding: 'utf8', env: x.w.env }); assert.deepEqual(r.stdout.trim().split('\n'), ['BOARD', 'BOARD', 'BOARD'], r.stderr); assert.ok(!existsSync(x.w.dir))
 })
+await t('after Stop team a request waits for the one asked to come back too; after ten minutes without it the asker hears', () => {
+  const mk = (min) => { const x = world(['ann', 'bob']); x.J('requests.json', [{ id: 'R1', from: 'ann', to: 'bob', text: 'q?', status: 'open', at: ago(30) }]); x.kill('bob'); x.row({ t: ago(min + 1), kind: 'stop', from: 'you', to: 'bob', text: 'closed (Stop team): kept as ended' }); x.row({ t: ago(min), kind: 'resume', from: 'you', to: 'ann', text: 'resumed' }); x.look(); return x }
+  let x = mk(1); assert.equal(x.R('requests.json')[0].status, 'open'); assert.equal(x.sends('ann', /will not be answered/), 0)
+  x = mk(12); assert.equal(x.R('requests.json')[0].status, 'closed'); assert.equal(x.sends('ann', /will not be answered/), 1)
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

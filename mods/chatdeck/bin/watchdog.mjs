@@ -38,6 +38,7 @@ import { sweepSelftestLeaks, answerGroups, answerBatchText, askerOf, closeReques
 import { relayOutcomes, relayedRequests, relayEnvelope, RELAY_MS, RELAY_LOOKBACK_MS } from './relay.mjs'
 import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, workFolderOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
 import { isLimit, RATE, NOT_LIMIT } from './usagelimit.mjs'
+import { byTeamStop } from '../lib/resumable.js'
 
 const argv = process.argv.slice(2)
 // --all: one watchdog for every team (Chatdeck starts this one); --team <id>: just that team (one look with --once,
@@ -155,12 +156,12 @@ function roster() {
       x = terminalNow(t.address); if (x === null || (x && x.state !== 'live')) continue // it ended since the list was made
       if (!x || !x.labels) {
         silentSince ||= Date.now()
-        const q = mute.get(t.address) || { since: Date.now(), said: false }; mute.set(t.address, q)
+        const k = id + ' ' + t.address, q = mute.get(k) || { since: Date.now(), said: false }; mute.set(k, q)
         if (!q.said && Date.now() - q.since > 5 * MIN) { q.said = true; say('team', 'Herdr has not answered about the terminal ' + (t.name || t.address) + ' for 5 minutes, so the team is not looked after. If that terminal hangs, end it in Herdr.') }
         return null
       }
     }
-    mute.delete(t.address)
+    mute.delete(id + ' ' + t.address)
     const L = labelsOf(x)
     if (L.team !== id) continue
     const st = x.status && typeof x.status === 'object' ? x.status : { state: x.status || t.status }
@@ -456,6 +457,10 @@ function tick() {
     if (!m) {
       const asker = ms.find((y) => y.name === r.from)
       if (!asker || resuming || (S.resumeQueue || []).includes(r.to)) continue // told when it is back; the one asked may be on its way back too
+      // After Stop team the members come back one by one: only ten minutes after the last one did is somebody missing.
+      let rows = []; try { rows = readLog(id) } catch {}
+      const at = rows.findLastIndex((e) => e.kind === 'stop' && e.to === r.to)
+      if (at >= 0 && byTeamStop(rows[at]) && t - Date.parse(rows.slice(at).filter((e) => e.kind === 'resume' || e.kind === 'stop').pop().t) < 10 * MIN) continue
       if (tell('req:' + r.id, r.from, asker.address, '<team-message from="watchdog">' + r.to + ' is not running, so ' + r.id + ' ("' + String(r.text || '').slice(0, 120) + '") will not be answered. Ask the lead (team report) or someone else.</team-message>', r.id + ': ' + r.to + ' is not running, told ' + r.from)) { S.reminded[r.id] = true; if (!DRY) closeRequest(id, r.id, { status: 'closed', by: 'watchdog', why: r.to + ' is not running' }) }
       continue
     }

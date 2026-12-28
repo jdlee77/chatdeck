@@ -26,7 +26,7 @@ export function codeStamp(files) {
   return { stamp, at }
 }
 // Everything the watchdog and the helper load, also by way of another file: one left out of the list changes without them starting again.
-const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs', 'release.mjs', 'usagelimit.mjs']
+const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs', 'release.mjs', 'usagelimit.mjs', '../lib/resumable.js']
 export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs', 'safefile.mjs', 'hcguard.mjs', 'closing.mjs', 'wip.mjs', ...WATCH_ALSO])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
 export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'safefile.mjs', 'hcguard.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs', 'approvals.mjs', 'autoapprove.mjs', 'autoapproveio.mjs', 'policy.mjs', 'qshape.mjs', 'questions.mjs', 'release.mjs', 'rules.mjs', 'links.mjs', 'wip.mjs', 'artifacts.mjs', 'known.mjs']
@@ -489,9 +489,10 @@ export function taskText(t, tasks = null) {
 
 // ---- Structured done (A6) ----------------------------------------------------------------------
 // task done stores done: { summary, commit, files, tests, unverified, risks }; only the parts given are kept.
-export function doneRecord({ summary, commit, files, tests, unverified, risks } = {}) {
+export function doneRecord({ summary, commit, others, files, tests, unverified, risks } = {}) {
   const d = { summary: String(summary || '').trim() }
   if (commit) d.commit = String(commit).trim()
+  if (others && others.length) d.others = others // the commits before that one, when it was reported with several
   if (files) d.files = String(files).split(',').map((x) => x.trim()).filter(Boolean)
   if (tests) d.tests = String(tests).trim()
   if (unverified) d.unverified = String(unverified).trim()
@@ -501,7 +502,7 @@ export function doneRecord({ summary, commit, files, tests, unverified, risks } 
 // The lines the lead's report prints: always the same five, so the lead can scan them ("not given" when a part is missing).
 export function doneLines(d = {}) {
   const files = d.files && d.files.length ? d.files.join(', ') : null
-  return ['Commit: ' + (d.commit || 'not given'), 'Files: ' + (files || 'not given'), 'Tests: ' + (d.tests || 'not given'), 'Unverified: ' + (d.unverified || 'none given'), 'Risks: ' + (d.risks || 'none given')]
+  return ['Commit: ' + (d.commit ? d.commit + (d.others && d.others.length ? ' and ' + d.others.length + ' before it' : '') : 'not given'), 'Files: ' + (files || 'not given'), 'Tests: ' + (d.tests || 'not given'), 'Unverified: ' + (d.unverified || 'none given'), 'Risks: ' + (d.risks || 'none given')]
 }
 
 // ---- Asks (A4): the person's requests, numbered A1, A2... (not the R<n> requests of team send --expect) -------

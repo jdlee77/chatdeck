@@ -427,7 +427,7 @@ export class Chat extends View {
     if (at < 0) { this.notice = { kind: "fail", text: "The chat changed in the meantime, so nothing was rewound. Try again." }; cx.notify(); return; }
     let skip = want ? items.slice(at + 1).filter((x) => x.k === "user" && rewindKey(x.text).startsWith(want)).length : 0;
     const pick = { both: (l) => /code/i.test(l) && /conversation/i.test(l), chat: (l) => /conversation/i.test(l) && !/code/i.test(l), code: (l) => /code/i.test(l) && !/conversation/i.test(l) }[mode];
-    rewinding.set(addr, Date.now());
+    const since = Date.now(); rewinding.set(addr, since);
     cx.spawn(async (cx) => {
       const here = () => this.addr === addr; // another chat may be shown by the time it ends
       const fail = (why) => { if (here()) this.notice = { kind: "fail", text: why + " Finish it in the terminal (shown on the right)." }; if (here()) setView(addr, "split"); else patchS("views", addr, "split"); cx.notify(); };
@@ -463,7 +463,7 @@ export class Chat extends View {
         if (then) then(here());
         this.lastLoad = 0;
       } catch (e) { fail("The rewind didn't finish."); }
-      finally { rewinding.delete(addr); }
+      finally { if (rewinding.get(addr) === since) rewinding.delete(addr); }
       cx.notify();
     });
   }

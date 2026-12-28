@@ -57,7 +57,8 @@ export function parseDecision(line) {
     rest = rest.slice(sep[0].length)
   }
   if (!all && !kinds.size) return null
-  const ONCE = /^[\s.:;,!(-]*(?:(?:just|only)\s+)?once\b(?!\s+(?:the|it|it's|ci|qa|we|you|that|this|these|those|all|i|they|everything|everyone|reviews?|tests?|checks?|[\w-]+\s+(?:is|are|has|have|pass(?:es)?|lands?|merges?|finish(?:es)?))\b)/i, once = ONCE.test(rest) || ONCE.test(after)   // R9: "allow push once", "allow push (once)", "allow push -- once": open for exactly one use
+  // "once CI is green" says when, "once this week" and "once the 0.1.23 release" say how often: only a clause with its verb is a condition. Unsure means one use.
+  const ONCE = /^[\s.:;,!(-]*(?:(?:just|only)\s+)?once\b(?!\s+(?!(?:for|to|in|on|at|and|or|now|please|with|then|per|of)\b)(?:(?:it|ci|that|everything)'s|(?:[\w'.#-]+\s+){1,6}?(?:is|are|has|have|pass(?:es)?|lands?|merges|finishe?s|succeeds?|approves?))\b)/i, once = ONCE.test(rest) || ONCE.test(after)   // R9: "allow push once", "allow push (once)", "allow push -- once": open for exactly one use
   return { verb: m[1].toLowerCase(), kinds: all ? [...KINDS] : KINDS.filter((x) => kinds.has(x)), once: m[1].toLowerCase() === 'allow' && once, note: rest.replace(ONCE, '').replace(/^[\s.:;,!()-]+|[\s)]+$/g, '').trim() }
 }
 
@@ -343,7 +344,7 @@ export function ghCall(args) {
   const o = optionsOf(args, 'RXfFHqtpBbTlmLaMrnsjSuwcCD', 'repo hostname method field raw-field header jq template input cache preview'), pos = o.rest
   if (pos[0] !== 'api') return { pos, writes: null }
   const m = String(o.get('X', 'method') || '').toUpperCase(), fields = o.all('f', 'F', 'field', 'raw-field')
-  if (pos[1] === 'graphql' && !m && !o.has('input')) return { pos, writes: fields.some((x) => /\bmutation\b|^query=\s*[@$]|^query=[\s\S]*(?:\$\(|\$\{|`)/i.test(x)) ? 'mutation' : null } // a query is sent as POST, and only reads
+  if (pos[1] === 'graphql' && !m && !o.has('input')) return { pos, writes: fields.some((x) => /\bmutation\b|^query=\s*[@$`]/i.test(x) && !/^query=\$\(\s*cat\s*<<(?![\s\S]*\bmutation\b)/i.test(x) || /^query=(?!\s*(?:query\b|\{))[\s\S]*(?:\$\(|\$\{|`)/i.test(x) && !/^query=\$\(\s*cat\s*<</.test(x)) ? 'mutation' : null } // a query is sent as POST, and only reads
   return { pos, writes: m ? (m === 'GET' || m === 'HEAD' ? null : m) : fields.length || o.has('input') ? 'POST' : null }
 }
 /** Whether sed or perl edits its files in place. */
@@ -370,6 +371,8 @@ export const stripWrappers = (w, keep = '') => { // keep: a wrapper that is look
   // sudo, env A=1, timeout 60, command, nohup, time, and the shell keyword in front of a command (do rm x; then rm x; { rm x) (T180), xargs-less: the real command and its arguments
   // $(cat .env | xargs) in front may stand for NAME=value or nothing: the command is what comes after it.
   const whole = (x) => (x.startsWith('$(') && substEnd(x, 2) === x.length - 1) || /^`[^`]*`$/.test(x)
+  // $(which git) push is git push.
+  w = w.map((x) => (/^(?:\$\(|`)\s*(?:which|command -v|type -p)\s+([\w./-]+)\s*[)`]$/.exec(x) || [])[1] || x)
   let i = 0
   while (i < w.length) {
     if (whole(w[i])) { i++; continue }
@@ -380,7 +383,7 @@ export const stripWrappers = (w, keep = '') => { // keep: a wrapper that is look
       const o = w[i++]; if (o === '--') break
       if (o.startsWith('--') ? opt[1].split(' ').includes(o.slice(2)) : opt[0].includes(o[1]) && o.length === 2) i++
     }
-    if (/^g?timeout$/.test(name) && /^[\d.]+[smhd]?$/.test(w[i] || '')) i++
+    if (/^g?timeout$/.test(name) && /^([\d.]+[smhd]?|\$\{?\w+\}?)$/.test(w[i] || '')) i++
   }
   return w.slice(i)
 }
@@ -613,14 +616,14 @@ function baseRules(tool, ti, ctx) {
     // Writes under the installed Chatdeck or ~/.local/bin: the target of cp/mv/install/ln is the last argument; the others write to every path they get.
     const ti0 = args.findIndex((a) => /^(-t|--target-directory)$/.test(a)), intoDir = args.find((a) => a.startsWith('--target-directory=')), into = ti0 >= 0 ? args[ti0 + 1] : intoDir ? intoDir.slice(19) : null
     const writes = !pass.other ? [] : ['rm', 'rmdir', 'touch', 'mkdir', 'chmod', 'chown', 'tee', 'truncate', 'Set-Content', 'Add-Content', 'Out-File', 'Remove-Item', 'New-Item', 'Move-Item'].includes(cmd) ? paths
-      : cmd === 'Copy-Item' ? [((k) => (k >= 0 ? args[k + 1] : paths.filter((p) => !/^-(ea|ev|wa|ia|ErrorAction|ErrorVariable|WarningAction|InformationAction|Filter|Include|Exclude|Credential|ToSession|FromSession|Path|LiteralPath)$/i.test(args[args.indexOf(p) - 1] || '')).pop()))(args.findIndex((a) => /^-dest/i.test(a)))]
+      : cmd === 'Copy-Item' ? [((k) => (k >= 0 ? args[k + 1] : args.filter((p, j) => paths.includes(p) && !/^-(ea|ev|wa|ia|ErrorAction|ErrorVariable|WarningAction|InformationAction|Filter|Include|Exclude|Credential|ToSession|FromSession|Path|LiteralPath)$/i.test(args[j - 1] || '')).pop()))(args.findIndex((a) => /^-dest/i.test(a)))]
       : cmd === 'mv' ? [...(into ? [into] : []), ...paths] // what is moved away is gone from there
       : ['cp', 'install', 'ln', 'rsync'].includes(cmd) ? (into && cmd !== 'rsync' ? [into] : paths.slice(-1))
       : inPlace(cmd, args) ? inPlaceFiles(args, paths)
       : cmd === 'curl' ? curlCall(args).saves : cmd === 'wget' ? wgetCall(args).saves
       : cmd === 'dd' ? args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3))
-      : cmd === 'tar' && args.some((a, k) => /^-[a-zA-Z]*x/.test(a) || a === '--extract' || a === '--get' || (k === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a))) ? orHere(args.map((a, k) => (/^(-C|--directory)$/.test(args[k - 1] || '') ? a : (/^(?:-C|--directory=)(.+)$/.exec(a) || [])[1])))
-      : cmd === 'unzip' && !args.some((a) => /^-[a-zA-Z]*[lptvzZ]/.test(a)) ? orHere(args.map((a, k) => (args[k - 1] === '-d' ? a : (/^-d(.+)$/.exec(a) || [])[1])))
+      : cmd === 'tar' && args.some((a, k) => /^-[a-zA-Z]*x/.test(a) || a === '--extract' || a === '--get' || (k === 0 && /^[a-zA-Z]*x[a-zA-Z]*$/.test(a))) && !args.some((a, k) => a === '--to-stdout' || /^-[a-zA-Z]*O/.test(a) || (k === 0 && /^[a-zA-Z]*O[a-zA-Z]*$/.test(a))) ? orHere(args.map((a, k) => (/^(-C|--directory)$/.test(args[k - 1] || '') ? a : (/^(?:-C|--directory=)(.+)$/.exec(a) || [])[1])))
+      : cmd === 'unzip' && !args.some((a) => /^-[a-ce-zA-Z]*[lptvzZ]/.test(a)) ? orHere(args.map((a, k) => (args[k - 1] === '-d' ? a : (/^-d(.+)$/.exec(a) || [])[1])))
       : cmd === 'git' ? gitWrites(args)
       : []
     const redirects = []
@@ -666,8 +669,8 @@ export function leadHeavy(text) {
     const rt = /^(node|bun|deno)$/.test(b) ? rest.findIndex((x) => /^run-tests\.mjs$/.test(wbase(x))) : -1
     if (rt >= 0 && !rest.slice(0, rt).some((x) => x === '--check' || x === '-c') && plain(rest.slice(rt + 1).filter((x, i, l) => l[i - 1] !== '--jobs')).length !== 1) return { kind: 'tests', what: 'the whole test suite' }
     // Only a --test of node's own, before the first file: after it, it is the script's.
-    const takes = /^(-r|-C|--(import|require|loader|experimental-loader|conditions|env-file|test-name-pattern|test-skip-pattern|test-reporter|test-reporter-destination|test-concurrency|test-timeout|test-shard))$/
-    let k = 0, own = false; if (b === 'node') while (k < rest.length && rest[k].startsWith('-') && rest[k] !== '--') { if (rest[k] === '--test') own = true; k += takes.test(rest[k]) ? 2 : 1 }
+    const takes = /^(-r|-C|--(import|require|loader|experimental-loader|conditions|env-file|test-name-pattern|test-skip-pattern|test-reporter|test-reporter-destination|test-concurrency|test-timeout|test-shard|test-coverage-include|test-coverage-exclude|watch-path))$/
+    let k = 0, own = false; if (b === 'node') while (k < rest.length && rest[k] !== '--' && (rest[k].startsWith('-') || !/[\\/]|\.\w+$/.test(rest[k]))) { if (rest[k] === '--test') own = true; k += takes.test(rest[k]) ? 2 : 1 } // a bare word before it is the value of an option
     if (own) { const one = plain(rest.slice(k).filter((x, i, l) => !takes.test(l[i - 1] || ''))); if (one.length === 1 && /\.\w+$/.test(one[0]) && !/[*?[]/.test(one[0])) continue; return { kind: 'tests', what: 'node --test' } }
     if (/^python[\d.]*$/.test(b) && rest[0] === '-m' && rest[1] === 'pytest') { b = 'pytest'; rest = rest.slice(2) }
     if (b === 'pytest') { const py = rest.filter((a) => /\.py(::.*)?$/.test(a) && !a.startsWith('-')); if (py.length === 1 && !rest.some((a) => !a.startsWith('-') && a !== py[0] && /\/|^tests?$|^\.$/.test(a))) continue } // one file is a spot check
@@ -757,9 +760,12 @@ const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 const NOUN_TOO = new Set(['link', 'mark', 'comment', 'post', 'share', 'set', 'schedule', 'update', 'merge', 'reply', 'move', 'patch', 'push', 'fork', 'trigger', 'deploy', 'execute', 'apply'])
 // run_report and run_query ask for something; run_workflow does something. SQL that only selects reads.
+const SQL_BEGINS_WRITE = /^\(*\s*(?:insert\s+(?:or\s+\w+\s+)?into|replace\s+into|delete\s+from|merge\s+into|update\s+\S+(?:\s+(?:as\s+)?\w+)?\s+set|truncate\s|(?:create|alter|drop)\s+(?:or\s+replace\s+)?(?:\w+\s+){0,2}?(?:table|index|view|database|schema|function|procedure|trigger|sequence|type|extension|user|role|policy|column)\s|grant\s[^;]*\bto\s|revoke\s[^;]*\bfrom\s|call\s+[\w."]+\s*\(|vacuum\b|do\s+x|copy\s+\S+\s+from|pragma\s+[\w.]+\s*=)/i
+/** Does SQL text change something? Statement by statement, by how each begins: a question in words may name a table to create. */
+const sqlWrites = (q) => q.split(';').some((s) => SQL_BEGINS_WRITE.test(s.trim()) || (/^\(*\s*(?:with|explain)\b/i.test(s.trim()) && SQL_WRITES.test(s)))
 const ASKS = /^(quer(y|ies)|reports?|search|tests?|checks?|audits?|lint|sql)$/, SQL_READS = /^\s*(?:--[^\n]*\n\s*)*\(*\s*(?:select|with|show|explain|describe|desc|pragma|values)\b/i
 const SQL_WRITES = /\b(?:insert\s+into|delete\s+from|merge\s+into|update\s+[\w".]+\s+set|truncate\s|(?<!show\s+)(?:create|alter|drop)\s+\w|grant\s|revoke\s)/i
-const sqlOf = (ti) => { const q = ti && (ti.query ?? ti.sql ?? ti.statement ?? ti.sql_query); return typeof q === 'string' ? q.replace(/'(?:[^']|'')*'/g, "''").replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ') : '' }
+const sqlOf = (ti) => { const q = ti && (ti.query ?? ti.sql ?? ti.statement ?? ti.sql_query); return typeof q === 'string' ? q.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\$(\w*)\$[\s\S]*?\$\1\$|\/\*[\s\S]*?\*\/|--(?=\s|$)[^\n]*/g, (m) => (/^(\/\*|--)/.test(m) ? ' ' : "x")) : '' } // one pass: a -- in quotes is no comment, a quote in a comment no string
 /** Whether an MCP tool's name only reads: a reading verb first, and no changing one after it, except as the thing read (get_link, list_comments, get_merge_status). */
 export function mcpReads(name) {
   const ws = wordsOf(name), i = ws.findIndex((w) => READ_VERBS.has(w) || WRITE_VERBS.has(w))
@@ -786,12 +792,17 @@ export function auditRule(tool, ti, allowed = new Set()) {
     if (DOWNLOAD_WORDS.test(name) || (ws.includes('file') && ws.some((w) => ['get', 'fetch', 'read', 'content', 'contents'].includes(w)))) return hit('download', tool + ' fetches a file or attachment')
     // The first verb says what it does: get_link and list_marks read. "get_or_create" does both.
     const server = wordsOf(tool.split('__')[1] || ''), first = ws.findIndex((w) => !server.includes(w)), lead = ws[first], next = ws[first + 1] || ''
-    if (lead === 'execute' || lead === 'run') { const q = sqlOf(ti); if (SQL_WRITES.test(q) && (ws.includes('sql') || /^quer/.test(next))) return hit('external', tool + ' changes the database'); if ((ASKS.test(next) || ASKS.test(ws[ws.length - 1])) && !SQL_WRITES.test(q) && (next !== 'sql' || SQL_READS.test(q))) return null }
+    if (lead === 'execute' || lead === 'run') {
+      const q = sqlOf(ti), more = ws.slice(first + 1), sql = more.includes('sql'), writes = sqlWrites(q) || (sql && SQL_WRITES.test(q))
+      if (writes && (sql || more.some((x) => /^quer/.test(x)))) return hit('external', tool + ' changes the database')
+      // run_accessibility_audit asks; run_delete_query does not. What an execute_sql gets must be seen to read.
+      if ((ASKS.test(next) || (ASKS.test(more[more.length - 1] || '') && !more.some((x) => WRITE_VERBS.has(x)))) && !writes && (!sql || SQL_READS.test(q))) return null
+    }
     const verb = ws.find((w) => READ_VERBS.has(w) || WRITE_VERBS.has(w))
     if (verb && mcpReads(name)) return null
     // deploy_status and run_details ask about one; start_trace and resume_session change nothing outside.
-    if (/^(run|deploy|trigger|execute|apply)$/.test(lead) && /^(status|details?|list|history|logs?|info)$/.test(next) && ws.length === first + 2) return null
-    if (FIRST_VERBS.has(lead) && /^(trace|tracing|profil\w*|recording|session)$/.test(next)) return null
+    if (ws.length <= Math.max(first, 0) + 2 && /^(run|deploy|trigger|execute|apply)$/.test(ws[ws.length - 2] || '') && /^(status|details?|list|history|logs?|info)$/.test(ws[ws.length - 1])) return null
+    if (FIRST_VERBS.has(lead) && /^(trace|tracing|profil\w*|recording|session)$/.test(next) && ws.length === first + 2) return null
     if (ws.some((w) => WRITE_VERBS.has(w)) || next && FIRST_VERBS.has(lead) || lead === 'log' && /^(time|work|hours)$/.test(next)) return hit('external', tool + ' changes an external system')
     return null
   }
@@ -934,7 +945,7 @@ export function pickaxeAllRule(tool, ti) {
     const rest = args.slice(i + 1), dd = rest.indexOf('--')
     const opts = dd >= 0 ? rest.slice(0, dd) : rest, paths = dd >= 0 ? rest.slice(dd + 1) : []
     // A path may also stand without the --: a word with the ending of a file or a slash at its end (v1.2.x and release/2.x are branches), and not the value of an option or a branch.
-    if (dd < 0) paths.push(...opts.filter((a, k) => !a.startsWith('-') && !/^(-[SGnL]|--(since|until|after|before|author|committer|grep|format|pretty|glob|branches|remotes|date|max-count|skip))$/.test(opts[k - 1] || '') && (/\/$|^\.\.?\//.test(a) || CODE_EXT.test(a) || /\.(?:jsonc?|ya?ml|toml|txt|sh|ps1|lock|xml|svg|c|cc|cpp|h|hpp|mm?|vue|svelte|astro|gradle|cfg|ini|conf)$/i.test(a)) && !/\.\./.test(a.replace(/^(\.\.\/)+/, ''))))
+    if (dd < 0) paths.push(...opts.filter((a, k) => !a.startsWith('-') && !/^(-[SGnL]|--(since|until|after|before|author|committer|grep|format|pretty|glob|branches|remotes|date|max-count|skip))$/.test(opts[k - 1] || '') && /(\.[A-Za-z]\w*|\/)$|^\.\.?\//.test(a) && !/(^|\/)v?\d+(\.\w+)*$/.test(a) && !/\.\./.test(a.replace(/^(\.\.\/)+/, ''))))
     const pick = opts.some((a) => /^-[SG]/.test(a) || /^--pickaxe/.test(a))
     const every = opts.some((a) => /^--(all|branches|remotes|tags|glob)(=|$)/.test(a) || a === '--reflog')
     if (pick && every && !paths.length) return { kind: 'pickaxe', action: 'deny', message: 'Not run: git log -S/-G over every branch (--all/--branches/--glob) with no path filter reads the whole history of every ref; memguard killed two such runs at 4 GB. Search one branch with a path filter (git log -S<text> <branch> -- <path>), or search the files with rg / git grep <text> <branch>.' }

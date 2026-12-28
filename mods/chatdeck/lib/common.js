@@ -603,7 +603,9 @@ export async function answerDialog(addr, picked, shown) {
 // True once the terminal took every key.
 const took = async (addr, ...k) => (await keysTo(addr, ...k))?.code === 0;
 async function pressOption(addr, o) {
-  const ok = await pressKeys(addr, o); if (ok) approvals.answered(addr, o); return ok; // recorded only once the terminal took it
+  approvals.hold(addr, true);
+  try { const ok = await pressKeys(addr, o); if (ok) approvals.answered(addr, o); return ok; } // recorded only once the terminal took it
+  finally { approvals.hold(addr, false); }
 }
 async function pressKeys(addr, o) {
   if (o.key) return took(addr, o.key);

@@ -75,7 +75,7 @@ DEFAULTS = {
 AGENT_RE = re.compile(r'(^|/)claude(\s|$)|/\.claude/shell-snapshots/|(^|/)\d+\.\d+\.\d+(\s|$)')
 VERSION_NAME = re.compile(r'^\d+\.\d+\.\d+$')
 SECRET_RE = re.compile(r'(?i)((?:token|key|secret|passw(?:or)?d|auth(?:orization)?|bearer|cookie)[\w-]*[=:\s]+)(?:(?:bearer|basic|token)\s+)?\S+')
-URL_LOGIN_RE = re.compile(r'(://)[^\s/@]*:[^\s/@]+@')
+URL_LOGIN_RE = re.compile(r'(://)(?:[^\s/@\[]*:(?!\d{1,5}[/?#])[^\s@]+|(?=[^\s/@]*\d)[^\s/@:]{8,})@')
 KEY_RE = re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abp]-[A-Za-z0-9-]{10,})')
 
 libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
@@ -99,6 +99,18 @@ def lock_file(path):
                 f.write(mine)
             return lock
         except FileExistsError:
+            try:  # one whose holder has ended is taken away, as safefile.mjs does
+                with open(lock) as f:
+                    was = f.read()
+                try:
+                    os.kill(int(was.split()[0]), 0)
+                except ProcessLookupError:
+                    with open(lock) as f:
+                        if f.read() == was:
+                            os.unlink(lock)
+                    continue
+            except (OSError, ValueError, IndexError):
+                pass
             if time.time() - t0 > 30:
                 sys.exit('memguard: another program is changing %s, so nothing was changed. If it stays busy, delete %s' % (path, lock))
             time.sleep(0.05)

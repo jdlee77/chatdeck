@@ -24,7 +24,7 @@ export function gitPosition(cwd, task) {
 }
 /** Is every commit of the task reachable from `ref` in `repo`? A task with no commits cannot be placed. */
 export function inRef(repo, task, ref) {
-  const cs = task.commits && task.commits.length ? task.commits : task.done && task.done.commit ? [task.done.commit] : []
+  const cs = task.commits && task.commits.length ? task.commits : task.done && task.done.commit ? [...(task.done.others || []), task.done.commit] : []
   if (!cs.length) return false
   return cs.every((c) => git(repo, ['merge-base', '--is-ancestor', c, ref]).code === 0)
 }
@@ -40,7 +40,7 @@ export function netStands(repo, task, ref) {
   const cs = task.done && task.done.commit ? [task.done.commit] : task.commits && task.commits.length ? [task.commits[task.commits.length - 1]] : []
   if (!cs.length || git(repo, ['cat-file', '-e', cs[0] + '^{commit}']).code !== 0) return { stands: true, kept: 0, total: 0 }
   // The done commit alone can be a one-line fixup of a larger task (T186: 0 of 1 lines): start at the task's earliest checkpoint commit still in the repo.
-  const early = (task.progress || []).map((p) => p.commit).filter((c) => c && git(repo, ['cat-file', '-e', c + '^{commit}']).code === 0 && git(repo, ['merge-base', '--is-ancestor', c, cs[0]]).code === 0)
+  const early = [...(task.done && task.done.others || []), ...(task.progress || []).map((p) => p.commit)].filter((c) => c && git(repo, ['cat-file', '-e', c + '^{commit}']).code === 0 && git(repo, ['merge-base', '--is-ancestor', c, cs[0]]).code === 0)
   const first = early.length ? early[0] : cs[0], last = cs[cs.length - 1]
   const from = git(repo, ['rev-parse', '--verify', '--quiet', first + '^']).code === 0 ? first + '^' : EMPTY_TREE
   const d = git(repo, ['diff', '--unified=0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', from, last])

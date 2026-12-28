@@ -49,7 +49,7 @@ export function snapshot(cwd, { team, task, why = 'snapshot', member = '', spare
     let take = []; const left = []
     for (const f of fresh) { let st = null; try { st = lstatSync(join(cwd, f)) } catch { continue } (st.isDirectory() || st.size > MAX_FILE ? left : take).push(f) } // a folder here is a repository of its own
     // Uncommitted work inside a submodule is in no snapshot of this repository.
-    for (const l of nul(git(cwd, ['status', '--porcelain=v2', '-z']).out)) if (/^1 \S\S S[C.](M|\.U) /.test(l)) left.push(l.split(' ').slice(8).join(' '))
+    for (const l of nul(git(cwd, ['status', '--porcelain=v2', '-z']).out)) if (/^1 \S\S S(?:.M.|..U) /.test(l)) left.push(l.split(' ').slice(8).join(' '))
     const add = (list) => { const p = join(tmp, 'paths'); writeFileSync(p, list.join('\0')); return git(cwd, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=' + p, '--pathspec-file-nul'], { env }).code === 0 }
     if (take.length && !add(take)) take = take.filter((f) => add([f]) || (left.push(f), false)) // one that can't be read must not keep the others out
     const tree = git(cwd, ['write-tree'], { env }); if (tree.code !== 0) return { skipped: 'write-tree failed: ' + tree.err, failed: true }
@@ -60,7 +60,7 @@ export function snapshot(cwd, { team, task, why = 'snapshot', member = '', spare
     const prev = list(cwd, { team, task })
     if (prev.length && git(cwd, ['rev-parse', prev[prev.length - 1].sha + '^{tree}']).out === tree.out && prev[prev.length - 1].parent === sha0) return { skipped: 'same as snapshot #' + prev[prev.length - 1].n, n: prev[prev.length - 1].n, leftOut: left, took: take, ...also }
     const n = (prev.length ? prev[prev.length - 1].n : 0) + 1
-    const msg = 'chatdeck wip ' + team + ' ' + (task || '-') + ' #' + n + '\nat: ' + new Date().toISOString() + '\nwhy: ' + why + '\nmember: ' + member + (left.length ? '\nleft-out (over ' + MAX_FILE + ' bytes): ' + left.join(', ') : '') + (missed.length ? '\nmissed (git would not take them): ' + missed.join(', ') : '') + '\n'
+    const msg = 'chatdeck wip ' + team + ' ' + (task || '-') + ' #' + n + '\nat: ' + new Date().toISOString() + '\nwhy: ' + why + '\nmember: ' + member + (left.length ? '\nleft-out (over ' + MAX_FILE + ' bytes, not readable, or work inside a submodule): ' + left.join(', ') : '') + (missed.length ? '\nmissed (git would not take them): ' + missed.join(', ') : '') + '\n'
     const c = git(cwd, ['commit-tree', tree.out, '-p', sha0, '-m', msg]); if (c.code !== 0) return { skipped: 'commit-tree failed: ' + c.err, failed: true }
     const ref = refBase(team, task) + n
     if (git(cwd, ['update-ref', ref, c.out]).code !== 0) return { skipped: 'update-ref failed', failed: true }
@@ -101,7 +101,7 @@ export function restore(cwd, { team, task, n, force = false, member = '' }) {
   if (diff.code !== 0) return { ok: false, error: 'could not read snapshot #' + snap.n + ': ' + diff.err.split('\n')[0] }
   if (!diff.out.length) return { ok: true, n: snap.n, note: 'snapshot #' + snap.n + ' holds no changes', ...(before && before.n ? { snapshotBefore: before.n } : {}) }
   if (before && before.n) { // its content is saved in the snapshot above: only what that holds is removed, never a file it left out
-    git(cwd, ['reset', '-q', 'HEAD']); git(cwd, ['reset', '--hard', '-q', 'HEAD'])
+    git(cwd, ['reset', '-q', 'HEAD']); git(cwd, ['-c', 'submodule.recurse=false', 'reset', '--hard', '-q', 'HEAD']) // work inside a submodule is in no snapshot: it stays
     for (const f of before.took || []) { rmSync(join(cwd, f), { force: true }); for (let d = dirname(f); d !== '.'; d = dirname(d)) { try { rmdirSync(join(cwd, d)) } catch { break } } }
   }
   const patch = diff.out
@@ -115,7 +115,7 @@ export function restore(cwd, { team, task, n, force = false, member = '' }) {
     git(cwd, ['reset', '-q']); how = 'applied with a three-way merge (HEAD had moved)'
   }
   const kept = (before && before.leftOut) || []
-  return { ok: true, n: snap.n, note: 'snapshot #' + snap.n + ' ' + how + (kept.length ? '. Left in place, in no snapshot (over ' + MAX_FILE / 1048576 + ' MB, or not readable): ' + kept.join(', ') : ''), ...(before && before.n ? { snapshotBefore: before.n } : {}) }
+  return { ok: true, n: snap.n, note: 'snapshot #' + snap.n + ' ' + how + (kept.length ? '. Left in place, in no snapshot (over ' + MAX_FILE / 1048576 + ' MB, not readable, or work inside a submodule): ' + kept.join(', ') : ''), ...(before && before.n ? { snapshotBefore: before.n } : {}) }
 }
 /** What a snapshot saved, for a sentence: '' when all of it is safe, else what isn't. */
 export const lostNote = (s) => !s ? 'no snapshot could be made' : s.failed || s.skipped === 'no commit yet' ? 'no snapshot could be made (' + s.skipped + ')' : s.missed ? 'the snapshot lacks ' + s.missed.join(', ') + ' (git would not take them)' : s.leftOut && s.leftOut.length ? 'the snapshot leaves out ' + s.leftOut.join(', ') : ''

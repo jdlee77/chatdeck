@@ -238,6 +238,10 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: audit teams: GraphQL whose text can't be read, SQL that writes through `run_query`, and `gsutil rsync -u` are refused; status tools, `tee /dev/stderr` and SQL with a comment are not.
 - Fixed: the lead may run a script with a `--test` option of its own, and one test file with loader options.
 - Fixed: marking tasks installed or released no longer takes many seconds after a large file was added, and `team check` is fast again in large repositories.
+- `team decided "allow ..."` answers whether the permission is for one use or lasts until it is forbidden. "Once" followed by a clause ("once CI is green") says when; anything else ("once this week") means one use.
+- Fixed: a task handed over while in Doing starts from its new owner's folder and time, so its report shows that member's changes.
+- Fixed: `team task done --commit` with several commits or a range keeps each of them, so installed, released and reverted are told right.
+- Fixed: restoring a snapshot leaves changes inside a submodule alone, also with `submodule.recurse`.
 
 ## 0.1.24 (2026-12-19)
 

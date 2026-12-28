@@ -29,10 +29,9 @@ import { publishOf, publishCheck, draftOf, designLint, designWarning, isDesignRo
 const TEAM_JS = join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs').replace(/\\/g, '/')
 // A file of notes on what was asked when. One that can't be read is started anew: nothing in it is worth keeping, and without it the same thing is asked at every step.
 const changeNotes = (team, file, fn) => {
-  try { return changeTeamFile(team, file, {}, fn) } catch (e) {
-    try { JSON.parse(readFileSync(teamFile(team, file), 'utf8')); throw e } catch (x) { if (!(x instanceof SyntaxError)) throw e }
-    rmSync(teamFile(team, file), { force: true }); return changeTeamFile(team, file, {}, fn)
-  }
+  let bad = false; try { const v = JSON.parse(readFileSync(teamFile(team, file), 'utf8')); bad = !v || typeof v !== 'object' || Array.isArray(v) } catch (e) { bad = e instanceof SyntaxError }
+  if (bad) rmSync(teamFile(team, file), { force: true })
+  return changeTeamFile(team, file, {}, fn)
 }
 const teamCmdText = (args) => 'node "' + TEAM_JS + '" ' + args
 
@@ -58,7 +57,8 @@ export function runGate(args, input = {}, env = process.env, cwd = process.cwd()
 }
 
 const SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i, SETTINGS_NAMED = /(^|[\s"'`(=,>])\.claude[\\/]settings(\.local)?\.json\b|[\\/]\.claude[\\/]settings(\.local)?\.json\b/i
-const ONLY_READS = /^(cat|bat|head|tail|less|more|grep|egrep|fgrep|rg|jq|yq|wc|diff|cmp|ls|stat|file|sort|uniq|cut|echo|printf|test|\[\[?|type|get-content|select-string|test-path|write-output|write-host|team|gh|hc)$/, WRITERS = /(^|[\s'"(;&|])(rm|unlink|shred|tee|mv|cp|ln|install|rsync|truncate|dd)\s/
+// Programs that run the command in their words (a shell's -c is read as commands of its own). Any other program may have "rm" and the file's name in its text.
+const RUNNERS = /^(busybox|toybox|flock|parallel|su|runuser|pkexec|script|watch|strace|ltrace|unshare|nsenter|chrt|taskset|setpriv|systemd-run|cmd|powershell|pwsh|start-process|invoke-expression|iex)$/, WRITERS = /(^|[\s'"(;&|])(rm|unlink|shred|tee|mv|cp|ln|install|rsync|truncate|dd|remove-item|set-content|copy-item|move-item)(\s|$)/i
 /** A command's words without its redirects: a redirect with a space before its file (2> /dev/null, < in) is two of them. */
 const plainWords = (w) => w.filter((x, i) => !redirectAt(w, i) && !/^\d?<{1,3}/.test(x) && !(i > 0 && (/^\d?<{1,3}$/.test(w[i - 1]) || (redirectAt(w, i - 1) || [])[1] === '')))
 /** Does a shell line write Claude Code's settings? Command by command, by the file each one writes: reading them next to an rm of something else is no change. */
@@ -70,24 +70,35 @@ function writesSettings(line, start, env) {
   // The file a word names. One that can't be told (a variable set elsewhere, a pattern) counts when the line names the settings.
   const is = (p) => p != null && wordsOf(p).some((x) => { const f = F.dir(F.cur, x); return SETTINGS_FILE.test(x) || (f ? SETTINGS_FILE.test(f) : false) || (/[$`*?{\[]/.test(x) && named && mayLead(x)) })
   // A pattern that begins in a folder no settings file is under (/tmp/x*.log) can't be one.
-  const mayLead = (x) => { const lit = x.split(/[$`*?{\[]/)[0]; if (!isAbsolute(lit)) return true; for (const from of [F.cur, start, homedir()]) for (let d = from; d; d = dirname(d)) { if (join(d, '.claude', 'settings.local.json').startsWith(lit)) return true; if (dirname(d) === d) break } return lit.includes('.claude') }
+  const mayLead = (x) => { const lit = x.split(/[$`*?{\[]/)[0]; 
+    // Nor can one that ends otherwise: *.log, src/*.js. What a variable or $( ) at the end holds isn't known.
+    const end = /\$\(|`/.test(x) ? '' : x.replace(/\$\{[^}]*\}|\$\w+/g, '*').split(/[*?{}\[\]]/).pop()
+    if (end && !['/.claude/settings.json', '/.claude/settings.local.json'].some((n) => n.endsWith(end))) return false
+    if (!isAbsolute(lit)) return true; for (const from of [F.cur, start, homedir()]) for (let d = from; d; d = dirname(d)) { if (join(d, '.claude', 'settings.local.json').startsWith(lit)) return true; if (dirname(d) === d) break } return lit.includes('.claude') }
   return simpleCommands(line).some((raw) => {
     F.enter(raw); let w = stripWrappers(raw); if (F.cd(w)) return false
-    const piped = named && /(^|\/)xargs$/.test(w[0] || ''); if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) i += /^(-[nIPLadsE]|--(max-args|replace|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1; w = w.slice(i) } // it gets the names from the pipe
+    const piped = named && /(^|\/)xargs$/.test(w[0] || ''); let slot = null // where xargs -I puts the name
+    if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) { if (/^-I/.test(w[i])) slot = w[i].slice(2) || w[i + 1]; i += /^(-[0rtxp]*[nIPLadsE]|--(max-args|replace|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1 } w = stripWrappers(w.slice(i)) } // it gets the names from the pipe
     if (raw.some((_x, i) => { const m = redirectAt(raw, i), to = m && (m[1] || raw[i + 1] || ''); return m && !/^(&(\d+|-)|\/dev\/null|\$null)$/i.test(to) && is(to) })) return true
     const prog = (w[0] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase(), args = plainWords(w).slice(1), files = args.filter((x) => !x.startsWith('-'))
     if (/^(rm|unlink|shred|tee|mv|truncate|set-content|add-content|clear-content|out-file|new-item|remove-item|move-item|rename-item)$/.test(prog)) return piped || files.some(is)
     if (/^(cp|ln|install|rsync|copy-item)$/.test(prog)) { // the last one is written, or the folder named with -t
       const t = args.indexOf('-t'), dest = args.find((x) => x.startsWith('--target-directory=')), at = args.findIndex((x) => /^-destination$/i.test(x)), to = dest ? dest.slice(19) : t >= 0 ? args[t + 1] : at >= 0 ? args[at + 1] : files[files.length - 1]
-      return piped || is(to) || files.some((x) => x !== to && /^settings(\.local)?\.json$/i.test(basename(x)) && is(String(to) + '/' + basename(x)))
+      return (piped && (slot == null ? !dest && t < 0 : String(to).includes(slot))) || is(to) || files.some((x) => x !== to && /^settings(\.local)?\.json$/i.test(basename(x)) && is(String(to) + '/' + basename(x)))
     }
     if (/^g?sed$/.test(prog)) return args.some((x) => /^-[a-z]*i|^--in-place/i.test(x)) && (piped || files.some(is))
     if (/^(perl|ruby)$/.test(prog)) return args.some((x) => /^-[a-zA-Z0-9]*i/.test(x)) && (piped || files.some(is))
     if (prog === 'dd') return args.some((x) => x.startsWith('of=') && is(x.slice(3)))
     if (prog === 'find') return args.some((x) => /^-(delete|exec|execdir|ok)$/.test(x)) && files.some(is)
-    if (prog === 'git') { const at = args.findIndex((x, i) => !x.startsWith('-') && !/^-[Cc]$/.test(args[i - 1] || '')); return /^(rm|mv|restore|checkout)$/.test(args[at] || '') && (piped || args.slice(at + 1).some((x) => !x.startsWith('-') && is(x))) }
-    // One that runs another command (busybox rm, su -c 'cp ...', flock, parallel): by the words in it. One that only reads or prints may name them.
-    if (!ONLY_READS.test(prog) && !(prog === 'node' && /team\.mjs$/.test(w[1] || '')) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
+    if (prog === 'git') {
+      let at = 0, dir = F.cur; while (at < args.length && args[at].startsWith('-')) { if (args[at] === '-C') dir = F.dir(dir, args[at + 1] || '.'); at += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(args[at]) ? 2 : 1 }
+      const v = args[at] || '', rest = args.slice(at + 1), short = (l) => rest.some((x) => new RegExp('^-[a-zA-Z]*' + l).test(x))
+      if (!/^(rm|mv|restore|checkout)$/.test(v) || rest.some((x) => /^(--help|--dry-run)$/.test(x)) || (/^(rm|mv)$/.test(v) && short('n'))) return false
+      if ((v === 'rm' && rest.includes('--cached')) || (v === 'restore' && (rest.includes('--staged') || short('S')) && !rest.includes('--worktree') && !short('W'))) return false // only what the next commit holds
+      return piped || rest.some((x) => !x.startsWith('-') && (is(x) || (dir && wordsOf(x).some((y) => SETTINGS_FILE.test(F.dir(dir, y) || '')))))
+    }
+    // One that runs another command (busybox rm, su -c 'cp ...', flock, parallel): by the words in it.
+    if ((RUNNERS.test(prog) || (/^[gmn]?awk$/.test(prog) && w.some((x) => /\bsystem\s*\(/.test(x)))) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
     return /^[gmn]?awk$/.test(prog) && w.some((x) => />/.test(x) && SETTINGS_NAMED.test(x)) // awk writes by itself: print > "file"
   })
 }
@@ -463,7 +474,7 @@ function gitGuard() {
     let i = 1, dir = F.cur; while (i < w.length && w[i].startsWith('-')) { if (w[i] === '-C') dir = F.dir(dir, w[i + 1] || '.'); i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(w[i]) ? 2 : 1 }
     if (w[i] !== 'checkout' && w[i] !== 'switch') continue
     // Restoring files (checkout -- path, checkout <ref> -- path) changes no branch.
-    if (w[i] === 'checkout' && w.slice(i + 1, -1).includes('--')) continue
+    if (w[i] === 'checkout' && (plainWords(w).slice(i + 1, -1).includes('--') || w.some((x) => x.startsWith('--pathspec-from-file')))) continue
     if (w.slice(i + 1).some((x) => /^(--help|-h|-p|--patch)$/.test(x))) continue
     // So does git checkout with a file: ".", two words or more (a branch and files of it), or one that names a file here and no branch or commit.
     const rest = plainWords(w).slice(i + 1).filter((x, j, all) => all[j - 1] !== '--conflict' && x !== '--'), plain = rest.filter((x) => !x.startsWith('-') && x !== '&')
@@ -557,6 +568,7 @@ const noFile = (raw) => raw.some((_x, i) => { const m = redirectAt(raw, i); retu
 const readsOnly = (raw) => { const w = stripWrappers(raw); return readOnlyCmd({ raw, w, name: String(w[0] || '').replace(/^.*[\\/]/, ''), args: w.slice(1) }) }
 const teamOnly = (c) => { const cmds = simpleCommands(c).map((raw) => ({ raw, w: stripWrappers(raw) })).filter((x) => x.w.length); let any = false
   return cmds.every(({ raw, w }) => {
+    if (raw.slice(0, raw.length - w.length).some((x) => /^(\$\(|`)/.test(x))) return false // $(echo rm) team x runs rm
     const js = w[0] === 'node' && /(^|[\\/])team\.mjs$/.test(w[1] || ''), prog = w[0].replace(/^.*[\\/]/, '').toLowerCase()
     if (js || /^(team(\.cmd)?|hc(\.exe)?)$/.test(prog)) { let i = js ? 2 : 1; if (w[i] === '--team') i += 2; if (!prog.startsWith('hc') && /^(check|install-dev|ship|release)$/i.test(w[i] || '')) return false; any = true; return !noFile(raw) }
     // The rest only reads (no redirect into a file, no sort -o), or takes the text apart: awk, and python -c or node -e that open and run nothing.
