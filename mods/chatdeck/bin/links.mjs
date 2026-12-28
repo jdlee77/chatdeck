@@ -7,6 +7,7 @@
 //   team send lead --team <other> "<msg>" [--expect] [--re R<n>]   held as an FYI for the other lead's next turn (no wake)
 //   team peek <other> [board|decisions|specs|requests]             read only those parts of the other team's folder
 // Without one, both are refused, and the gate (crossTeamRead below) refuses any session's direct read of another team's folder.
+import { changeFile } from './safefile.mjs'
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { join, resolve, isAbsolute, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -20,11 +21,6 @@ export const linksFile = (home) => join(home, 'chatdeck-data', 'links.json')
 export function readLinks(home) {
   try { const a = JSON.parse(readFileSync(linksFile(home), 'utf8')); return Array.isArray(a) ? a.filter((l) => l && validTeamId(l.a) && validTeamId(l.b)) : [] } catch { return [] }
 }
-function writeLinks(home, all) {
-  mkdirSync(join(home, 'chatdeck-data'), { recursive: true })
-  const f = linksFile(home), tmp = f + '.tmp'
-  writeFileSync(tmp, JSON.stringify(all, null, 2)); renameSync(tmp, f)
-}
 const pair = (x, y) => (x < y ? [x, y] : [y, x])
 export function isLinked(home, x, y) {
   if (!validTeamId(x) || !validTeamId(y) || x === y) return false
@@ -37,16 +33,13 @@ export function linksOf(home, id) {
 }
 /** Adds the pair; { added: true } or { added: false } when it was there already. */
 export function addLink(home, x, y, by = 'you') {
-  const [a, b] = pair(x, y), all = readLinks(home)
-  if (all.some((l) => l.a === a && l.b === b)) return { added: false, a, b }
-  all.push({ a, b, by, at: new Date().toISOString() }); writeLinks(home, all)
-  return { added: true, a, b }
+  const [a, b] = pair(x, y)
+  return changeFile(linksFile(home), [], (all) => { if (all.some((l) => l && l.a === a && l.b === b)) return null; all.push({ a, b, by, at: new Date().toISOString() }); return { added: true, a, b } }) || { added: false, a, b }
 }
-export function removeLink(home, x, y) {
-  const [a, b] = pair(x, y), all = readLinks(home), left = all.filter((l) => !(l.a === a && l.b === b))
-  if (left.length === all.length) return { removed: false, a, b }
-  writeLinks(home, left); return { removed: true, a, b }
-}
+const drop = (home, gone) => changeFile(linksFile(home), [], (all) => { const out = all.filter((l) => l && gone(l)); if (!out.length) return null; for (const l of out) all.splice(all.indexOf(l), 1); return out })
+export function removeLink(home, x, y) { const [a, b] = pair(x, y); return { removed: Boolean(drop(home, (l) => l.a === a && l.b === b)), a, b } }
+/** Takes a deleted team's links away; what they were. */
+export const dropTeamLinks = (home, id) => drop(home, (l) => l.a === id || l.b === id)
 
 /** Why a caller may not link teams, or null when it may: only the person, never a team session or any Claude Code session. */
 export function linkRefusal(env, inTeamSession) {

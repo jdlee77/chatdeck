@@ -8,6 +8,9 @@ import { homedir, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { appendLogLine, archiveLog as archiveLogIn, readLogSince } from './logarchive.mjs'
 import { asShaped } from './qshape.mjs'
+import { writeWhole, withLock } from './safefile.mjs'
+import { terminalNow } from './hcguard.mjs'
+export { writeWhole, terminalNow }
 
 export const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 export const ROOT = join(HOME, 'chatdeck-data', 'teams')
@@ -22,9 +25,9 @@ export function codeStamp(files) {
   const stamp = files.map((f) => { try { const s = statSync(new URL(f, import.meta.url)); at = Math.max(at, s.mtimeMs); return s.size + '@' + Math.round(s.mtimeMs) } catch { return '-' } }).join(' ')
   return { stamp, at }
 }
-export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs'])
+export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs', 'safefile.mjs', 'hcguard.mjs', 'closing.mjs', 'wip.mjs'])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
-export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
+export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'safefile.mjs', 'hcguard.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs']
 export const helperCode = () => codeStamp(HELPER_FILES)
 
 // A call that does not answer in HC_TIMEOUT_MS is killed and counts as failed: a stuck hc must not freeze the watchdog
@@ -49,12 +52,6 @@ export const labelsOf = (t) => (t && (t.labels || (t.terminal && t.terminal.labe
 export function readJson(path, fallback) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return fallback } }
 // Written whole to a side file first, so a reader never sees half a file.
 export function writeJson(path, v) { mkdirSync(dirname(path), { recursive: true }); writeWhole(path, JSON.stringify(v, null, 2)) }
-/** Writes a file in one step (a reader never sees half of it), through a link to it and with the permissions it had. The temp name is this process's own: two writers never share one. */
-export function writeWhole(path, text) {
-  let to = path, mode = null; try { to = realpathSync(path); mode = statSync(to).mode & 0o777 } catch {}
-  const tmp = to + '.' + process.pid + '.tmp'
-  try { writeFileSync(tmp, text, mode === null ? {} : { mode }); if (mode !== null) try { chmodSync(tmp, mode) } catch {} ; renameSync(tmp, to) } catch (e) { try { rmSync(tmp, { force: true }) } catch {} throw e }
-}
 export const teamFile = (id, name) => join(dirOf(id), name)
 export function appendLog(id, entry) { appendLogLine(dirOf(id), { t: now(), ...entry }) }
 export const readLog = (id) => readLogSince(dirOf(id)) // a damaged line is skipped, the rest is read
@@ -201,17 +198,6 @@ export function saveBoard(id, b) { writeJson(teamFile(id, 'board.json'), b) }
 // ---- One change to the board at a time ------------------------------------------------------------
 // A change reads the whole board, edits it and writes it all back. Members, the lead, the gate and the watchdog do that at the same moment, and without a
 // lock the later write takes back the earlier one. So every change runs in withBoardLock, and reads the board there with boardToChange.
-const LOCK_STEP_MS = 5, LOCK_GONE_MS = 10000, LOCK_GIVE_UP_MS = 30000
-const heldLocks = new Set()
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const lockText = (f) => { try { return readFileSync(f, 'utf8') } catch { return null } }
-const holderGone = (text) => { const pid = parseInt(text, 10); if (!(pid > 0)) return false; try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
-// Takes away a lock whose holder is gone. Only one waiter at a time, and only the lock it looked at: never one that somebody took since.
-function breakLock(lock, holder) {
-  const guard = lock + '.break'
-  try { writeFileSync(guard, '', { flag: 'wx' }) } catch { try { if (Date.now() - statSync(guard).mtimeMs > LOCK_GONE_MS) rmSync(guard, { force: true }) } catch {} return }
-  try { if (lockText(lock) === holder) rmSync(lock, { force: true }) } catch {} finally { try { rmSync(guard, { force: true }) } catch {} }
-}
 /**
  * Runs fn while no other process changes the team's board. Inside another withBoardLock of the same team it just runs. A lock whose program is gone is taken
  * over at once, one that nobody lets go of after 10 s (a change takes milliseconds). When it can't get its turn it throws: a change is never made without the lock.
@@ -219,24 +205,9 @@ function breakLock(lock, holder) {
  */
 export function withBoardLock(id, fn) {
   const lock = teamFile(id, 'board.lock')
-  if (heldLocks.has(lock) || !existsSync(dirOf(id))) return fn() // no team folder: there is no board to protect, and it must not come back
-  const mine = process.pid + ' ' + randomUUID()
-  for (let waited = 0, seen = null, since = 0; ; waited += LOCK_STEP_MS) {
-    try { writeFileSync(lock, mine, { flag: 'wx' }); break } catch (e) { if (e.code !== 'EEXIST' && !(process.platform === 'win32' && ['EPERM', 'EBUSY'].includes(e.code))) throw e } // Windows: a lock that is just being removed
-    const holder = lockText(lock)
-    if (holder !== seen) { seen = holder; since = waited }
-    if (holder !== null && (holderGone(holder) || waited - since >= LOCK_GONE_MS)) breakLock(lock, holder)
-    if (waited >= LOCK_GIVE_UP_MS) throw boardError('The task board is busy, so nothing was changed. Try again. If it stays busy, delete ' + lock)
-    pause(LOCK_STEP_MS)
-  }
-  heldLocks.add(lock)
-  try { return fn() } finally {
-    heldLocks.delete(lock)
-    for (let i = 0; i < 20 && lockText(lock) === mine; i++) { try { rmSync(lock, { force: true }) } catch { pause(LOCK_STEP_MS) } }
-  }
+  if (!existsSync(dirOf(id))) return fn() // no team folder: there is no board to protect, and it must not come back
+  return withLock(lock, fn, () => boardError('The task board is busy, so nothing was changed. Try again. If it stays busy, delete ' + lock))
 }
-// A command that ends in the middle (a refusal exits at once) lets go of the board too.
-process.on('exit', () => { for (const l of heldLocks) if (parseInt(lockText(l), 10) === process.pid) { try { rmSync(l, { force: true }) } catch {} } })
 const boardError = (m) => Object.assign(new Error(m), { code: 'BOARD' })
 /** The board, to change it: like boardOf, but a board that is there and can't be read is an error. Taken for empty, it would be saved as empty. */
 export function boardToChange(id) {

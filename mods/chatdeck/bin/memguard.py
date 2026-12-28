@@ -550,8 +550,12 @@ def set_option(spec):
     try:
         with open(CONFIG) as f:
             cfg = json.load(f)
-    except Exception:
+    except FileNotFoundError:
         cfg = {}
+    except Exception as e:
+        sys.exit('memguard: %s can\'t be read (%s), so nothing was changed. Repair it, or move it away to start anew' % (CONFIG, e))
+    if not isinstance(cfg, dict):
+        sys.exit('memguard: %s does not hold settings, so nothing was changed' % CONFIG)
     node = cfg
     parts = key.split('.')
     for k in parts[:-1]:

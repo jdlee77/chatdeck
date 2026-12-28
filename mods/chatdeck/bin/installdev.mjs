@@ -74,9 +74,9 @@ export function exportTree(repo, ref, dest) {
   mkdirSync(dest, { recursive: true })
   const tarFile = join(dest, '..', 'tree-' + process.pid + '.tar')
   const a = spawnSync('git', ['-C', repo, 'archive', '--format=tar', '-o', tarFile, ref], { encoding: 'utf8' })
-  if (a.status) throw new Error('git archive failed: ' + tail(a.stderr))
+  if (a.status !== 0) throw new Error('git archive failed: ' + tail(a.stderr || String(a.error || 'it was stopped')))
   const x = spawnSync('tar', ['-xf', tarFile, '-C', dest], { encoding: 'utf8' }); rmSync(tarFile, { force: true })
-  if (x.status) throw new Error('tar failed: ' + tail(x.stderr))
+  if (x.status !== 0) throw new Error('tar failed: ' + tail(x.stderr || String(x.error || 'it was stopped'))) // null: it never ran, or was killed
 }
 
 /** Every scripts/test-*.mjs of the exported tree: [{ name, ok, tail }]. Each runs in its own app home, so none touches the install. */
@@ -253,8 +253,8 @@ export function installDev(repo, branch, home, opts = {}) {
     return res(true, null, { files: kinds, backup: bak.dir, head })
   } catch (e) {
     if (!bak) return res(false, 'could not back up (' + String(e.message).slice(0, 160) + '); nothing was touched')
+    if (J) J.forget('files', 'dry run', 'backup', 'copy', 'check')   // from here on the install is not the branch's: a rerun looks at it, backs up and copies again
     let back = null; try { rollback(home, bak, newDirs); back = modsOf(kinds).map((m) => ({ mod: m, ...(existsSync(join(home, 'mods', m, 'mod.json')) ? checkMod(join(home, 'mods', m), { ...process.env, HERDR_APP_HOME: home }) : { ok: true, out: '' }) })) } catch (e2) { step('rollback', false, String(e2.message).slice(0, 200)); return res(false, 'FAILED and the rollback failed: restore by hand from ' + bak.dir, { files: kinds, backup: bak.dir }) }
-    if (J) J.forget('files', 'dry run', 'backup', 'copy', 'check')   // the install is back as it was: a rerun looks at it, backs up and copies again
     step('rollback', back.every((b) => b.ok), 'restored from ' + bak.dir + '; herdr-app check afterwards: ' + back.map((b) => b.mod + (b.ok ? ' ok' : ' FAILED')).join(', '))
     return res(false, String(e.message).slice(0, 200) + '. The install was put back from the backup', { files: kinds, backup: bak.dir, rolledBack: true })
   }

@@ -119,6 +119,13 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `git add -u` before a commit no longer makes the denylist check look at untracked files.
 - Fixed: Enter or typing just after picking another chat no longer sends the first chat's text there, and that chat's own draft stays. How a chat command ended is shown when you return to its chat. A double click on an answer no longer says "Not answered".
 - Fixed: `team accept` says when the helper could not be ended. A chat command that runs `team check` finds its team. Adding a task no longer blocks Add, or shows its error, in another team.
+- Fixed: **`team task restore --force` can no longer delete changes a snapshot doesn't hold.** When git refused one changed file (`core.safecrlf`, a missing git-lfs), the snapshot silently lacked every changed file. The others are saved now, the snapshot names what it lacks, and restore then touches nothing. A restore over lines that changed since says which files hold conflict markers.
+- Fixed: a repository git can't read the state of no longer counts as clean.
+- Fixed: **self-heal no longer throws a fix away when one call to Herdr or git fails**, or when the branch it started from is gone. It leaves the folder of a session that wouldn't end, and an item dismissed during a check stays dismissed.
+- Fixed: `team install-dev` fails when `tar` can't run instead of installing without tests, and after a failed rollback a rerun starts from the beginning.
+- Fixed: **a settings file with a typo is no longer saved over as if it were empty.** Changing developer mode, standing rules, standing authorizations, team links, billing projects, self-heal, memory guard or stats markers is refused, with the file to repair.
+- Fixed: two programs changing one of those files at once no longer lose a change, a file that is a link stays a link, and auto-approval verdicts are no longer lost while their log is trimmed.
+- Fixed: one damaged line no longer empties the list of uses of a standing authorization. `team aw project set` without a name no longer clears the project.
 
 ## 0.1.24 (2026-12-19)
 

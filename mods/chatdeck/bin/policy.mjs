@@ -1,6 +1,7 @@
 // Standing authorizations: chatdeck-data/policy.json. A policy lets the gate (bin/gaterules.mjs) and team install-dev go ahead on one narrow kind of action
 // without asking each time. It is scoped (a team, a path prefix or a branch pattern), expires, can be revoked, and every use is logged.
 // It can only relax "install" and "rm". push, pr, merge and release are never covered by a policy: only the person's say-so in the conversation (team decided "allow push").
+import { changeFile } from './safefile.mjs'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
 import { join, dirname, resolve, sep, basename } from 'node:path'
 import { homedir } from 'node:os'
@@ -19,7 +20,10 @@ const DEFAULT_HOURS = 24
 export const policyFile = (home) => join(home, 'chatdeck-data', 'policy.json')
 export const usesFile = (home) => join(home, 'chatdeck-data', 'policy-uses.jsonl')
 export function readPolicies(file) { try { const j = JSON.parse(readFileSync(file, 'utf8')); return Array.isArray(j) ? j : Array.isArray(j.policies) ? j.policies : [] } catch { return [] } }
-function save(file, all) { mkdirSync(dirname(file), { recursive: true }); const tmp = file + '.tmp'; writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 }); renameSync(tmp, file) }
+// The file is a list, or { policies: [...] } from an older version.
+const change = (file, fn) => { const old = !Array.isArray(readSafe(file)); return old ? changeFile(file, {}, (o) => fn(o.policies = Array.isArray(o.policies) ? o.policies : [])) : changeFile(file, [], fn) }
+const readSafe = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return [] } }
+const addTo = (file, p) => change(file, (all) => { const rec = { id: 'P' + (all.reduce((m, x) => Math.max(m, Number(String(x.id).slice(1)) || 0), 0) + 1), ...p }; all.push(rec); return rec })
 
 /** "30m", "2h", "7d" or an ISO date/time → ISO string, or null when it is not one. */
 export function parseWhen(s, now = Date.now()) {
@@ -64,16 +68,14 @@ export function addPolicy(file, opts) {
   if (!expires) throw new Error('--expires must look like 30m, 12h, 7d or a date')
   if (Date.parse(expires) <= now) throw new Error('--expires is in the past')
   if (Date.parse(expires) > now + MAX_DAYS * 86400e3) throw new Error('a standing authorization lasts at most ' + MAX_DAYS + ' days: renew it when it ends')
-  const all = readPolicies(file), n = all.reduce((m, p) => Math.max(m, Number(String(p.id).slice(1)) || 0), 0) + 1
-  const p = { id: 'P' + n, kind, scope: { ...(opts.team ? { team: opts.team } : {}), ...(dataFile ? { dataFile } : {}), ...(path ? { path: expandPath(path, home) } : {}), ...(branch ? { branch } : {}) }, conditions, by: opts.by || 'unknown', at: new Date(now).toISOString(), expires, ...(opts.note ? { note: String(opts.note).slice(0, 200) } : {}) }
-  all.push(p); save(file, all); return p
+  const p = { kind, scope: { ...(opts.team ? { team: opts.team } : {}), ...(dataFile ? { dataFile } : {}), ...(path ? { path: expandPath(path, home) } : {}), ...(branch ? { branch } : {}) }, conditions, by: opts.by || 'unknown', at: new Date(now).toISOString(), expires, ...(opts.note ? { note: String(opts.note).slice(0, 200) } : {}) }
+  return addTo(file, p)
 }
 export function revokePolicy(file, id, by, now = Date.now()) {
-  const all = readPolicies(file), p = all.find((x) => x.id.toLowerCase() === String(id).toLowerCase())
-  if (!p) throw new Error('no policy ' + id)
-  if (p.revoked) return p
-  p.revoked = { at: new Date(now).toISOString(), by: by || 'unknown' }; save(file, all); return p
+  return change(file, (all) => { const p = all.find((x) => x.id.toLowerCase() === String(id).toLowerCase()); if (!p) throw new Error('no policy ' + id); if (!p.revoked) p.revoked = { at: new Date(now).toISOString(), by: by || 'unknown' }; return p })
 }
+/** A deleted team's authorizations end: a new team of the same name doesn't get them. */
+export const revokeTeam = (file, team, now = Date.now()) => change(file, (all) => { const mine = all.filter((p) => (p.scope || {}).team === team && stateOf(p, now) === 'active'); if (!mine.length) return null; for (const p of mine) p.revoked = { at: new Date(now).toISOString(), by: 'team delete' }; return mine.map((p) => p.id) })
 export const stateOf = (p, now = Date.now()) => p.revoked ? 'revoked' : Date.parse(p.expires) <= now ? 'expired' : 'active'
 
 /** Why a write to a data file must NOT ride on a data-file policy, or null when it may. Only a lead session (info.lead), and only the Write/Edit/MultiEdit tools, whose resulting
@@ -130,7 +132,7 @@ export function covers(policies, info, now = Date.now(), home = homedir()) {
 export function logUse(home, rec) {
   try { mkdirSync(join(home, 'chatdeck-data'), { recursive: true }); appendFileSync(usesFile(home), JSON.stringify({ at: new Date().toISOString(), ...rec }) + '\n', { mode: 0o600 }) } catch {}
 }
-export function usesOf(home) { try { return readFileSync(usesFile(home), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
+export function usesOf(home) { try { return readFileSync(usesFile(home), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) } catch { return [] } } // a damaged line is skipped
 
 export function listText(policies, uses, { all = false, now = Date.now() } = {}) {
   const shown = policies.filter((p) => all || stateOf(p, now) === 'active')
@@ -157,7 +159,6 @@ function addTrustPolicy(file, opts) {
   const expires = opts.expires ? parseWhen(opts.expires, now) : new Date(now + 30 * 86400e3).toISOString()
   if (!expires || Date.parse(expires) <= now) throw new Error('--expires must look like 12h or 7d, in the future')
   if (Date.parse(expires) > now + MAX_DAYS * 86400e3) throw new Error('a standing authorization lasts at most ' + MAX_DAYS + ' days: renew it when it ends')
-  const all = readPolicies(file), n = all.reduce((m, p) => Math.max(m, Number(String(p.id).slice(1)) || 0), 0) + 1
-  const p = { id: 'P' + n, kind: 'trust', scope: opts.team ? { team: opts.team } : {}, conditions: [], by: opts.by || 'unknown', at: new Date(now).toISOString(), expires, ...(opts.note ? { note: String(opts.note).slice(0, 300) } : {}) }
-  all.push(p); save(file, all); return p
+  const p = { kind: 'trust', scope: opts.team ? { team: opts.team } : {}, conditions: [], by: opts.by || 'unknown', at: new Date(now).toISOString(), expires, ...(opts.note ? { note: String(opts.note).slice(0, 300) } : {}) }
+  return addTo(file, p)
 }
