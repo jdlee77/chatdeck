@@ -1,5 +1,6 @@
 // What the main page says at a glance: what needs you, one line for each section while it is closed, and which teams are in the universe. It works on what /data gives and draws nothing.
 import { STATUSES, some, countWord, noShift, shiftLine, workerLook, left } from '/looks.mjs'
+import { CHATS } from '/phonerules.mjs'
 
 /** The states of all of them together in words, what is idle only when nothing else is: "1 needs you, 3 working". */
 function together(groups, none) {
@@ -9,12 +10,14 @@ function together(groups, none) {
 /** What a team wants from you, or null. */
 export const wants = (x) => (x.questions.length ? some(x.questions.length, 'question') + ' for you' : x.counts.blocked ? countWord(x.counts.blocked, 'blocked') : null)
 export const teamLink = (x) => (x.members.length ? 'team/' + encodeURIComponent(x.id) : null)
+/** The conversation in that space that waits for you, when the page may open it. */
+const blockedChat = (d, x) => { const c = d.chats?.find((y) => y.space === x.name && y.status === 'blocked'); return c ? 'talk/' + CHATS + '/' + c.id : null }
 /** What needs you, most pressing first: [{ name, what, go }]. go: the address a tap leads to, or null. */
 export function needs(d) {
   const { teams, spaces } = d.now, wait = d.nights.filter((n) => n.state === 'waiting'), trouble = ['cut', 'refused'].includes(d.shift?.phase)
   return [
     ...teams.filter(wants).map((x) => ({ name: x.name, what: wants(x), go: teamLink(x) })),
-    ...spaces.filter((x) => x.counts.blocked).map((x) => ({ name: x.name, what: some(x.counts.blocked, 'conversation') + (x.counts.blocked === 1 ? ' needs' : ' need') + ' you', go: null })),
+    ...spaces.filter((x) => x.counts.blocked).map((x) => ({ name: x.name, what: some(x.counts.blocked, 'conversation') + (x.counts.blocked === 1 ? ' needs' : ' need') + ' you', go: blockedChat(d, x) })),
     ...(trouble ? [{ name: 'Night Shift', what: noShift(d.shift), go: null }] : []),
     ...(wait.length === 1 ? [{ name: wait[0].project, what: 'Morning Briefing to review', go: 'briefing-' + wait[0].id }] : wait.length ? [{ name: 'Morning Briefings', what: wait.length + ' to review', go: 'open-nights' }] : [])]
 }

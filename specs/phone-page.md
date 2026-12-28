@@ -1,6 +1,6 @@
 # Phone page (spec)
 
-A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows, unless you allow answering a team's questions.
+A page to glance at from your phone: is anything working, does anything need you, how is the Night Shift going. It only shows, unless you allow answering a team's questions or writing to agents.
 Agreed 2026-12-27, with the four choices at the end as written. All five phases are built. Tried on Windows with a real phone; not on a Mac.
 The team map was agreed on the same day; it comes in three phases of its own, further down.
 
@@ -28,7 +28,7 @@ Night Shift and Morning Briefings, each opened and closed with a tap. A closed o
 
 It refreshes every 10 seconds while open and says how old the information is.
 
-**Never on it, unless you allow reading** (below): messages and replies of team members. **Never on it at all:** what is said or asked in an ordinary conversation, code, commands, file names, folder paths, and **conversation titles**, because Claude
+**Never on it, unless you allow reading** (below): messages and replies of team members. **Never on it, unless you allow Full control:** what is said or asked in an ordinary conversation, code, commands, file names, folder paths, and **conversation titles**, because Claude
 often makes those from what you typed. A conversation is only counted.
 
 **Two exceptions:** a team's open questions (above) and the briefings. A briefing is shown whole, so it can name files, branches and refused commands, and contain questions the team
@@ -51,17 +51,29 @@ the conversations are isn't made.
 Off until you choose **Read and answer** in the same place.
 
 - Open a team, tap **Answer** at a question, and pick a choice, or write your own when the question takes one answer. You see it once more before you send it.
-- **The PIN once more** before the first answer each time the page is opened. Wrong ones count toward the same lockout. What proves it is only in that page's memory, so opening the page again or Lock ends it.
 - It goes in as an answer in Coordination does (`team answer`), with a mark that it came from the phone. The lead is told that it gives no permission.
 - **Never from the phone:** a question that reads like a permission. The list of words is in `bin/qshape.mjs`: allow, approve, push, merge, release, publish, install, delete and the like, in the question, its details or a choice.
   The same goes for what you type. `team answer` checks it again itself. It goes by words, so an innocent question with such a word waits for the computer too, and one that hides what it asks for can slip through.
 - Only a question that is still open, once, and only of a team that is on the page.
-- **The list:** what was answered from the phone is written down on the computer before it is sent (`phone/answered.jsonl`); the window shows the last five. When it isn't certain that an answer arrived, both say so.
+- **The list:** what was answered from the phone is written down on the computer before it is sent (`phone/sent.jsonl`); the window shows the last five. When it isn't certain that an answer arrived, both say so.
+
+## Full control: writing to agents
+
+Off until you choose **Full control** in the same place. The other parts of Full control are still a plan, see below.
+
+- Open a team member, or an ordinary conversation under **Now**. The box to write in is under the conversation. What is typed for each agent is kept until the page is closed or locked.
+- **It goes the way a message typed in Chatdeck goes:** at once, or in the same queue when the agent is working. The page shows what is being sent, what waits and what failed. `bin/phonesend.mjs` checks a message and leaves it in a folder;
+  Chatdeck takes it within a second and looks at the level once more. What it doesn't take within 15 seconds is taken back, so nothing is sent late.
+- **Skills with `/`:** the list of `bin/slash.mjs`, asked in the agent's own folder, with Chatdeck's own texts. Chatdeck's commands that run something (Install, Release, the summary card) aren't in it yet.
+- **Two warnings,** which the computer decides on, not the page. For an agent that isn't the lead: once for each agent. For a message that reads like it lets something out, in or away: each time, with a slider that has to be pulled to its end.
+  The words are those of `bin/qshape.mjs`; for a skill, what its description says counts too. What an agent does by itself afterwards isn't covered.
+- **It shows what the chat on the computer shows:** code, steps with their command and output, and ordinary conversations. What looks like a password or a key is hidden there too.
+- Every message is in the list on the computer.
+- A question of Claude Code itself, such as a permission prompt or a menu like `/model` opens, can't be answered from the phone yet. The page says when an agent waits for one.
 
 ## What it can't do
 
-There is no Start, Stop, Keep or Discard, no new instruction to an agent, and no setting. The page's program has no code for them, so a mistake in the page can't cause one. The one thing it can change is in
-`bin/phoneanswer.mjs`.
+There is no Start, Stop, Keep or Discard, and no setting. The page's program has no code for them, so a mistake in the page can't cause one. What it can change is in `bin/phoneanswer.mjs` and `bin/phonesend.mjs`. An agent can do more than the page, when Full control lets you ask it.
 
 ## Who can reach it
 
@@ -99,14 +111,18 @@ No part is written twice, and each does one job:
 | Part | Its one job |
 |---|---|
 | `bin/phoneview.mjs` | Picks what may be shown, field by field. A new field in Chatdeck stays off the page until it is added here. |
-| `bin/phoneanswer.mjs` | Gives an answer to a team, and writes it in the list first. The only part that changes anything. |
+| `bin/phoneanswer.mjs` | Gives an answer to a team. |
+| `bin/phonesend.mjs` | Checks a message to an agent, says which warnings it needs, and hands it to Chatdeck. |
+| `lib/phonedo.js` | In Chatdeck: takes that message and sends it with the same code as the chat's own box. |
+| `bin/phonelog.mjs` | The list of what was sent from the phone, written before it is sent. |
+| `bin/phonerules.mjs` | The levels and the numbers: tries, times, lengths. |
 | `bin/phonedata.mjs` | Where the data comes from: Chatdeck's records. Reads only. |
 | `lib/phonenow.js` | In Chatdeck: the counts for Now and the team maps, written only while the page is on. While reading is allowed, also which file has whose conversation; that list stays on the computer. |
 | `bin/hide.mjs` | Takes passwords and keys out of a text. `team check` hides the same keys with it. |
-| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer, `phone/answer.js` the steps of an answer. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
+| `phone/` | The page in the browser; `phone/universe.js` is the universe, `phone/space.js` its camera, `phone/drawer.js` the drawer, `phone/answer.js` the steps of an answer, `phone/write.js` the box to write in, `phone/slide.js` the slider. Only draws, and what was written is always shown as text. `phone/home.js` works out what needs you, the lines of the closed sections and which teams are in the universe. |
 | `bin/teammap.mjs` | Where everything goes on a team's map, and what its lines mean. Coordination, Night View and the page all use it. |
 | `bin/phonelock.mjs` | PIN, lockout, sign-ins. Knows nothing about what is shown. |
-| `bin/phone.mjs` | The small web server: the page, the PIN, the picked data, and an answer handed on when that is allowed. |
+| `bin/phone.mjs` | The small web server: the page, the PIN, the picked data, and an answer or a message handed on when that is allowed. |
 | `bin/phonerun.mjs` | Runs that server with the real data while Chatdeck is open. |
 | `bin/phonedesk.mjs` | What the window asks for: look, on, new PIN, off. |
 | `bin/qr.mjs` | The code to scan. |
@@ -146,7 +162,7 @@ Each phase is shown working before the next starts.
    needs you glows red. It draws only when touched or when something changed, and not while the screen is off. Where members go stays in `bin/teammap.mjs`. Built; seen with made-up teams, not yet on a real phone.
 3. **Read what agents say.** Built, see above. Tried with a real conversation on Linux.
 4. **Answer a team's questions,** with a confirmation. Built, see above. Tried with a real team's question on Linux up to the answer being recorded; that the lead gets it was only tested with a stand-in for Herdr. Not yet on a real phone.
-5. **Full control.** A plan, not built: see below. It comes in phases of its own.
+5. **Full control.** In phases of its own, see below. The first is built.
 
 The choices, which keep holding for the three levels that are built:
 
@@ -155,8 +171,8 @@ The choices, which keep holding for the three levels that are built:
    common kinds, not every one.
 3. **Team members only.** Ordinary conversations stay counts.
 4. **Never from the phone:** approving a release or a permission, merging, deleting, changing settings or the PIN.
-5. **Answering asks for the PIN again** before the first answer each time the page is opened. The computer keeps a list of what was answered from the phone.
-6. **No new instructions to agents** from the phone. To be decided after using answers for a while.
+5. **The PIN** opens the page, and nothing asks for it again after that. (Until 2026-12-28 the first answer did.) The computer keeps a list of what was answered from the phone.
+6. **No new instructions to agents** from the phone, except with Full control.
 
 Tests: a made-up secret in a title, message, question and path never reaches the page; every address refuses without a PIN and without the right
 account; the lockout holds after a restart; no request changes a file outside the page's own.
@@ -167,32 +183,27 @@ within a minute after Chatdeck freezes or crashes. On Windows, a real phone
 opens it over HTTPS. When Herdr is closed there, the
 page stops and `tailscale serve status` says nothing is shared. A crash and a forced end were only tried on Linux.
 
-## Full control: a plan, nothing of it is built
+## Full control: agreed 2026-12-28
 
-Asked for on 2026-12-28, in the place of a chat with leads only.
-
-**Decided:**
+In the place of a chat with leads only.
 
 1. A fourth level, **Full control**, under **What the phone may do** in the Phone page window. Off until it is chosen. Status only, Read, and Read and answer stay as they are.
 2. You can write to **any agent**. For one that isn't a lead, the page warns first: its lead doesn't know what you said, so the two can work against each other.
 3. **Skills with `/`:** the same list as in that agent's chat on the computer, from the same code.
 4. **Push, merge, release, install, delete and approving a permission are possible,** each after a warning that says what will happen and a slider to confirm.
 5. **Text, files and photos,** reading the replies, and the controls you have at the computer.
-
-**Still to be agreed,** with what is proposed:
-
-1. **What it shows.** Everything the chat on the computer shows, for ordinary conversations too: code, commands and their output. What looks like a password or key stays hidden; that catches the common kinds, not every one.
-2. **What needs the slider.** Buttons that can't be taken back or let something out: allowing a permission, a release, stopping or deleting a team, discarding a night. And a message that reads like it asks for such a thing. A button is known for
+6. **What it shows.** Everything the chat on the computer shows, for ordinary conversations too: code, commands and their output. What looks like a password or key stays hidden; that catches the common kinds, not every one.
+7. **What needs the slider.** Buttons that can't be taken back or let something out: allowing a permission, a release, stopping or deleting a team, discarding a night. And a message that reads like it asks for such a thing. A button is known for
    certain; a message goes by its words, so one can slip through, and what an agent does by itself afterwards isn't covered. The agents' own permission rules keep working as they do at the computer.
-3. **What stays at the computer.** Choosing Full control, changing the PIN, and whose Tailscale account it is. From the phone you can only go down a level or switch the page off. Otherwise someone who has the phone could give themselves more.
-4. **The PIN** once more before the first thing you do each time the page is opened, as with answers. After that the slider is enough. Everything done from the phone is in the list on the computer.
-5. **Files and photos:** up to 25 MB each. They go to a folder of Chatdeck's own on the computer, not into the project, and the agent is told where. They are deleted after 7 days.
+8. **What stays at the computer.** Choosing Full control, changing the PIN, and whose Tailscale account it is. From the phone you can only go down a level or switch the page off. Otherwise someone who has the phone could give themselves more.
+9. **The PIN** isn't asked for again once the page is open. The page still locks after 15 minutes without a tap. Everything done from the phone is in the list on the computer.
+10. **Files and photos:** up to 25 MB each. They go to a folder of Chatdeck's own on the computer, not into the project, and the agent is told where. They are deleted after 7 days.
 
 **The risk:** agents can run commands, so whoever has the unlocked phone and the PIN can do what your account on that computer can.
 
 **The phases,** each shown working before the next starts:
 
-1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list.
+1. **Chat:** text to any agent, skills with `/`, the warning, the slider and the list. Built; tried on Linux with a real Chatdeck and running conversations, not yet on a real phone.
 2. **The controls of a conversation:** its permission prompts and questions, stop, what is queued, model and effort.
 3. **Files and photos.**
 4. **Teams and Night Shift:** start, pause and stop a team, tasks and members; start and stop a shift, keep and discard.

@@ -2,7 +2,9 @@
 /** box: the drawer; grip: its handle, a button. top(): how many pixels at the top of the screen stay free. onSize(px): how much of the screen it takes, or half when it is high. */
 export function drawer(box, grip, { top, onSize }) {
   let size = 'low', held = null, dragged = false
-  const px = (s) => ({ low: grip.offsetHeight + 1, half: Math.round(innerHeight * 0.5), high: Math.max(innerHeight - top(), 160) })[s]
+  // What is free above the keyboard of the phone, unless the page is zoomed in.
+  const eye = globalThis.visualViewport, zoomed = () => eye && eye.scale > 1.01, seen = () => (eye && !zoomed() ? eye.height : innerHeight)
+  const px = (s) => ({ low: grip.offsetHeight + 1, half: Math.round(Math.min(innerHeight * 0.5, seen())), high: Math.max(seen() - top(), 160) })[s]
   function set(s = size) { size = s; box.style.height = px(s) + 'px'; box.dataset.size = s; grip.ariaExpanded = String(s !== 'low'); onSize(px(s === 'high' ? 'half' : s)) }
   grip.addEventListener('pointerdown', (e) => { dragged = false; held = { y: e.clientY, h: box.offsetHeight, last: e.clientY, at: e.timeStamp, speed: 0 }; grip.setPointerCapture(e.pointerId) })
   grip.addEventListener('pointermove', (e) => {
@@ -17,6 +19,7 @@ export function drawer(box, grip, { top, onSize }) {
   }
   grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop)
   grip.addEventListener('click', () => { if (dragged) { dragged = false; return } set(size === 'low' ? 'half' : 'low') })
-  addEventListener('resize', () => { if (box.dataset.size) set() })
-  return { set, size: () => size, /** The page isn't a drawer now. */ off(low) { if (low) size = 'low'; box.style.height = ''; delete box.dataset.size } }
+  const fit = () => { if (!box.dataset.size || zoomed()) return; box.style.bottom = eye ? Math.max(0, innerHeight - eye.height - eye.offsetTop) + 'px' : ''; set() }
+  addEventListener('resize', fit); eye?.addEventListener('resize', fit); eye?.addEventListener('scroll', fit)
+  return { set, size: () => size, /** The page isn't a drawer now. */ off(low) { if (low) size = 'low'; box.style.height = box.style.bottom = ''; delete box.dataset.size } }
 }

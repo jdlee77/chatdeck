@@ -10,6 +10,7 @@ import { openSkills } from "./skills.js";
 import { pollNight } from "./night.js";
 import { openNight, openNightView } from "./nightkit.js";
 import { tellPhone } from "./phonenow.js";
+import { doForPhone } from "./phonedo.js";
 import { openPhone } from "./phone.js";
 import { pollReset } from "./nightlists.js";
 import { pollTools, isHub, openHub, openToolPop } from "./tools.js";
@@ -27,7 +28,7 @@ export function openSearch() {
 function watch(view, cx) {
   view.lastTitle = null;
   cx.spawn(async () => { try { await offerSetup(); } catch {} });
-  cx.timer.every(1000, (cx) => { useCx(cx); dispatchQueues(); awTick(cx); });
+  cx.timer.every(1000, (cx) => { useCx(cx); dispatchQueues(); awTick(cx); cx.spawn(async () => { try { await doForPhone(); } catch {} }); }); // the last one: what the phone page asks for
   // Night Shift (lib/night.js): the time left in the sidebar, and the Morning Briefing when a shift has ended.
   cx.spawn(async () => { try { await pollNight(true); } catch {} });
   cx.timer.every(5000, (cx) => { if (onScreen()) cx.spawn(async () => { try { await pollNight(); } catch {} }); });

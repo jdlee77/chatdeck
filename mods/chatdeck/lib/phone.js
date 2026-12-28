@@ -45,7 +45,8 @@ export function qrView(rows, px = 5) {
 /** What each level is called, and what it means. */
 const MAY = { status: ["Status only", "Names, states, task titles, a team's questions and the briefings. No conversations."],
   read: ["Read", "Also what team members say, in their conversations and to each other. Files, commands and their output are left out, and so is what looks like a password or key: the common kinds, not every one. Your ordinary conversations stay on this computer."],
-  answer: ["Read and answer", "Also answer a team's questions, after the PIN once more. Anything that looks like a permission stays here: to push, merge, release, install or delete. So do ordinary conversations and new instructions."] };
+  answer: ["Read and answer", "Also answer a team's questions. Anything that looks like a permission stays here: to push, merge, release, install or delete. So do ordinary conversations and new instructions."],
+  full: ["Full control", "Also write to any agent, skills with / included, and read all that the chat here shows: code, commands and ordinary conversations. Agents can run commands, so whoever has your phone and the PIN can do what you can do on this computer."] };
 export class Phone extends View {
   init(_p, cx) {
     this.p = props() ?? {}; this.st = undefined; this.busy = false; this.msg = null; this.edit = false;
@@ -68,7 +69,7 @@ export class Phone extends View {
   render() {
     const t = theme(), s = this.st, body = v_flex().id("ph-body"), text = (x) => say(t, x), close = btn(t, "ph-close", "Close", () => closeOverlay(this.p.overlay));
     const row = (name, r) => { body.child(mark(t, Boolean(r.ok), name, r.note)); if (r.link) body.child(h_flex().pl(136).child(btn(t, "ph-link-" + name.toLowerCase(), r.link[0], (_e, cx) => cx.open_url(r.link[1])))); };
-    body.child(text("A page for your phone that shows what is working, what needs you and how the Night Shift goes, with the Morning Briefings. Nothing can be started, stopped or merged there."));
+    body.child(text("A page for your phone that shows what is working, what needs you and how the Night Shift goes, with the Morning Briefings. What else it may do, you choose here."));
     if (!s) { body.child(text(s === undefined ? "Looking…" : "Chatdeck couldn't check this. Is Node.js installed?")); return frame(t, "phone", "Phone page", body, [close]); }
     row("Tailscale", tailscaleRow(s.tailscale.state));
     if (this.msg) body.child(div().text_size(13).text_color(t.foreground).child(this.msg));
@@ -84,7 +85,7 @@ export class Phone extends View {
       }
       body.child(text("Last opened: " + (!s.lock.last ? "not yet" : ago(s.lock.last) === "now" ? "just now" : ago(s.lock.last) + " ago") + ". Wrong PINs in the last day: " + s.lock.wrong + "."))
         .child(text("It works while this computer is awake and Chatdeck is open."));
-      if (s.answered?.length && !this.edit) body.child(heading(t, "Answered from the phone")).children(s.answered.map((x) => small(t, (ago(x.t) === "now" ? "Just now" : ago(x.t) + " ago") + ", " + x.team + ", " + x.q + " → " + x.answer + (x.failed ? " (may not have arrived)" : ""))));
+      if (s.sent?.length && !this.edit) body.child(heading(t, "Sent from the phone")).children(s.sent.map((x) => small(t, (ago(x.t) === "now" ? "Just now" : ago(x.t) + " ago") + ", " + x.to + (x.about ? ", " + x.about + " → " : ": ") + (x.said.length > 160 ? x.said.slice(0, 160) + "…" : x.said) + (x.failed ? " (may not have arrived)" : ""))));
       buttons.push(btn(t, "ph-off", "Switch off", (_e, cx) => this.act(cx, async () => { this.edit = false; const r = await ask("off"); if (!r?.ok) this.msg = "That didn't work. The page is still on."; })));
       if (!this.edit) buttons.push(btn(t, "ph-edit", "Change PIN", (_e, cx) => { this.edit = true; this.msg = null; cx.notify(); }));
     } else if (s.lock.why === "off" && s.lock.wrong >= RULES.perDay) body.child(text("The page switched itself off after " + RULES.perDay + " wrong PINs in a day. If that wasn't you, look at which devices are in your Tailscale network. A new PIN switches it on again."));

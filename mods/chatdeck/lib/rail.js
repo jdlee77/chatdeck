@@ -371,7 +371,7 @@ export class Rail extends View {
       .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
       .child(footRow("report-row", "report", "Reports", () => openReport(), "What Claude used by week and project, and what came of it."))
       .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
-      .child(footRow("phone-row", "phone", "Phone page", () => openPhone(), "See from your phone what is going on here. It only shows.", S("phoneOn", false) ? "On" : null))
+      .child(footRow("phone-row", "phone", "Phone page", () => openPhone(), "See from your phone what is going on here, and answer or write when you allow it.", S("phoneOn", false) ? "On" : null))
       .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
       .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
 

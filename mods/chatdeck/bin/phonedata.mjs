@@ -8,7 +8,7 @@ import { dataHome, readJson } from './store.mjs'
 import { shiftNow, viewOf } from './nightview.mjs'
 import { readTranscript } from './transcript.mjs'
 import { isBetween } from './teammap.mjs'
-import { levelOf } from './phonerules.mjs'
+import { levelOf, CHATS } from './phonerules.mjs'
 import { asShaped } from './qshape.mjs'
 import { shiftFolders, reviewOf, toShow, SHOWN } from './nightmorning.mjs'
 
@@ -23,12 +23,13 @@ export const padFile = (env = process.env) => join(home(env), 'pad.json')
 export const nowFile = (env = process.env) => join(home(env), 'now.json')
 /** What the phone may do: { level }, chosen in the window. */
 export const mayFile = (env = process.env) => join(home(env), 'may.json')
-/** Written by lib/phonenow.js while reading is allowed: { team: { member: the file with its conversation } }. It never leaves the computer. */
+/** Written by lib/phonenow.js while reading is allowed: { team: { member: { path: the file with its conversation } } }. With Full control also { addr, folder } of each, and the ordinary conversations
+ *  under CHATS: { id: { path, addr, folder, name, app, space, status } }. Files, folders and addresses never leave the computer. */
 export const talkFile = (env = process.env) => join(home(env), 'talk.json')
-/** What was answered from the phone, one line each, written by bin/phoneanswer.mjs before it is sent: { t, team, id, q, answer }, and { t, failed } when it may not have arrived. */
-export const answeredFile = (env = process.env) => join(home(env), 'answered.jsonl')
-/** The newest of them. */
-export function answeredLately(env = process.env, n = 5) { const all = lines(answeredFile(env)), bad = new Set(all.filter((x) => x.failed).map((x) => x.t)); return all.filter((x) => x.id).slice(-n).reverse().map((x) => ({ ...x, failed: bad.has(x.t) })) }
+/** Written by lib/phonedo.js with Full control: what still waits to be sent to each address. */
+const waitingFile = (env) => join(home(env), 'waiting.json')
+/** Where the page's program leaves what Chatdeck is to do (lib/phonedo.js), with the answers in done/. */
+export const doFolder = (env = process.env) => join(home(env), 'do')
 const TURNS = '20', MESSAGES = 60
 const RECENT = 12 * 3600e3, ASK_GIT = 60000
 const idOf = (dir) => createHash('sha256').update(dir).digest('hex').slice(0, 16)
@@ -57,12 +58,24 @@ export function phoneData(env = process.env, clock = Date.now) {
   const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null)
   /** Members of a team that is on the page now, or null. */
   const inTeam = (id, ...who) => { const x = (readJson(nowFile(env)) || now)?.teams?.find((y) => y.id === id); return x && who.every((w) => x.members?.some((m) => m.name === w)) ? x : null }
+  /** An agent whose conversation may be opened. */
+  function agent(id, name) {
+    const x = own(own(readJson(talkFile(env)), id), name); if (!x) return null
+    if (id === CHATS) return { ...x, to: x.name, who: { name: x.app, role: 'lead' }, names: [] }
+    const tm = inTeam(id, name); return tm && { ...x, to: name + ' in ' + tm.name, who: tm.members.find((m) => m.name === name), names: tm.members.map((m) => m.name) }
+  }
   return {
     may: () => levelOf(readJson(mayFile(env))?.level),
-    /** A member's conversation, as the chat in Chatdeck reads it and with the same cache. have: the size of the log the asker has seen. */
+    /** The ordinary conversations. */
+    chats: () => Object.entries(own(readJson(talkFile(env)), CHATS) ?? {}).map(([id, x]) => ({ id, ...x })),
+    /** Whom a message is for: { addr, folder, to: as the list on the computer tells it, worker: whether a lead is over it }, or null. */
+    agent(id, who) { const x = agent(id, who); return x?.addr ? { addr: x.addr, folder: x.folder, to: x.to, worker: x.who.role !== 'lead' } : null },
+    /** What still waits to be sent to it. */
+    waiting(id, who) { const x = agent(id, who); return (x && own(readJson(waitingFile(env)), x.addr)) || null },
+    /** A conversation, as the chat in Chatdeck reads it and with the same cache. have: the size of the log the asker has seen. */
     talk(id, who, have) {
-      const x = inTeam(id, who), file = x && own(own(readJson(talkFile(env)), id), who); if (!file) return null
-      return { talk: !existsSync(file) ? { size: 0, items: [] } : JSON.parse(readTranscript([file, '--turns', TURNS, '--cache', join(dataHome(env), 'cache'), ...(have ? ['--have', String(have)] : [])])), who: x.members.find((m) => m.name === who), names: x.members.map((m) => m.name) }
+      const x = agent(id, who), file = x?.path; if (!x) return null
+      return { talk: !file || !existsSync(file) ? { size: 0, items: [] } : JSON.parse(readTranscript([file, '--turns', TURNS, '--cache', join(dataHome(env), 'cache'), ...(have ? ['--have', String(have)] : [])])), who: x.who, names: x.names }
     },
     /** What two members wrote to each other. */
     between(id, a, b, have) {

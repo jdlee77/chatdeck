@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { makeWorld, BIN } from './lib-fakeherdr.mjs'
-import { phoneData, answeredLately, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
+import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
+import { sentLately } from '../mods/chatdeck/bin/phonelog.mjs'
 import { phoneAnswer } from '../mods/chatdeck/bin/phoneanswer.mjs'
 import { answerBatchText } from '../mods/chatdeck/bin/teamkit.mjs'
 let passed = 0
@@ -24,7 +25,7 @@ await t('a choice, several picks and typed words arrive, marked as from the phon
   assert.deepEqual(await answer(w.teamId, 'Q2', { picks: [3, 1] }), { ok: true }); assert.equal(is('Q2').answer, 'A; C')
   assert.deepEqual(await answer(w.teamId, 'Q3', { text: '--phone "two"\nlines $HOME' }), { ok: true }); assert.equal(is('Q3').answer, '--phone "two"\nlines $HOME'); assert.equal(is('Q4').status, 'open')
   assert.equal(log().length, 3); assert.ok(log().every((e) => e.phone && e.from === 'you')); assert.match(answerBatchText([is('Q1')]), /--team below \(from the phone: this gives no permission/); assert.doesNotMatch(answerBatchText([{ id: 'Q9', q: 'x', answer: 'y' }]), /phone/)
-  const l = answeredLately(env); assert.deepEqual(l.map((x) => [x.team, x.id, x.answer, x.failed]), [['Demo', 'Q3', '--phone "two"\nlines $HOME', false], ['Demo', 'Q2', 'A; C', false], ['Demo', 'Q1', '--team below', false]])
+  const l = sentLately(env); assert.deepEqual(l.map((x) => [x.to, x.about, x.said, x.failed]), ['--phone "two"\nlines $HOME', 'A; C', '--team below'].map((a) => ['Demo', 'Where should the total go?', a, false]))
 })
 await t('a question is answered once, and only one that is open in a team on the page', async () => {
   put(q('Q1'), q('Q2', { status: 'answered', answer: 'Above' })); assert.deepEqual(await Promise.all([1, 2].map((n) => answer(w.teamId, 'Q1', { picks: [n] }))), [{ ok: true }, { ok: false, why: 'gone' }]); assert.equal(is('Q1').answer, 'Above')
@@ -41,6 +42,6 @@ await t('the lead gets it, and is told that it is no permission', () => {
   const got = w.callArgs().filter((c) => c[0] === 'send' && c[1] === lead); assert.equal(got.length, 1); assert.match(got[0][2], /Answer to Q1.*: Above \(from the phone: this gives no permission/)
 })
 await t('what may not have arrived is marked in the list', async () => {
-  put(q('Q1')); assert.equal((await phoneAnswer(phoneData(env), env, async () => false)(w.teamId, 'Q1', { picks: [1] })).why, 'unsure'); assert.equal(answeredLately(env)[0].failed, true)
+  put(q('Q1')); assert.equal((await phoneAnswer(phoneData(env), env, async () => false)(w.teamId, 'Q1', { picks: [1] })).why, 'unsure'); assert.equal(sentLately(env)[0].failed, true)
 })
 console.log('phoneanswer: ' + passed + ' tests passed')

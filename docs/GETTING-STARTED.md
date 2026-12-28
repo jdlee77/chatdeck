@@ -385,7 +385,7 @@ Your phone reaches it through [Tailscale](https://tailscale.com/download), a sep
 
 The page opens on a map of every team at work, a running Night Shift too. Drag with one finger to turn it, pinch to zoom, and move it with two fingers. **Center** brings everything back into view. A team with a red glow needs you.
 
-The rest is in the drawer at the bottom. Tap its handle, or drag it up. **Needs you** comes first: teams with questions, conversations that wait and a briefing to review. Tap a line with an arrow to go there. A waiting conversation has no arrow: you open that one on the computer.
+The rest is in the drawer at the bottom. Tap its handle, or drag it up. **Needs you** comes first: teams with questions, conversations that wait and a briefing to review. Tap a line with an arrow to go there. A waiting conversation has an arrow only with **Full control** (below); else you open it on the computer.
 
 Below it, tap **Now**, **Teams**, **Night Shift** or **Morning Briefings** to open or close it. A closed one says in one line how it is, and your phone remembers which are open.
 
@@ -401,9 +401,22 @@ When a team waits for you, the page says so and shows its questions with the cho
 
 1. On the phone, open the team and tap **Answer** at the question.
 2. Pick a choice or write your own, and tap **Next**.
-3. Check it, enter your PIN (only for the first answer each time you open the page), and tap **Send**.
+3. Check it, and tap **Send**.
 
-A question that sounds like a permission, such as to push, merge, release, install or delete, can only be answered on the computer. The Phone page window there shows what you last answered from the phone.
+A question that sounds like a permission, such as to push, merge, release, install or delete, can only be answered on the computer. The Phone page window there shows what you last sent from the phone.
+
+### Write to your agents
+
+This is off at first. On the computer, open **Phone page** and choose **Full control**. **Agents can run commands, so whoever has your unlocked phone and the PIN can then do what you can do on that computer.**
+
+1. On the phone, open an agent: a member of a team, or an ordinary conversation under **Now**.
+2. Write in the box at the bottom. Type `/` for its skills and commands, and tap one.
+3. Tap **Send**. When the agent is busy, your message waits until its turn ends, as on the computer.
+
+- **Not the lead?** The page warns you once for each agent. The lead doesn't know what you tell a team member, so the two can work against each other. **Write to the lead instead** takes your text along.
+- **Push, merge, release, install or delete?** The page warns you, and you pull a slider to send it. It goes by words, so it sometimes asks for no good reason, and it can miss one.
+- With Full control you also see code, and a tap on a step shows the command and its output. Common kinds of passwords and keys stay hidden.
+- Permission prompts, Stop, files and photos are still only on the computer.
 
 ### Good to know
 
@@ -411,7 +424,7 @@ A question that sounds like a permission, such as to push, merge, release, insta
 - The page asks for the PIN again after 15 minutes without a tap, and after 12 hours in any case. **Lock** does it right away.
 - After 5 wrong PINs it locks for 15 minutes. After 15 in a day it switches itself off; choose a new PIN on the computer to switch it on again.
 - **Change PIN** and **Switch off** are in the same window. Both sign every phone out. If you lose your phone, do one of them, and remove the phone at Tailscale.
-- It never shows your ordinary conversations, only how many there are. What team members say is shown only when you allow reading. The titles of tasks are always shown. A Morning Briefing and a team's questions are shown as written, so they can name files and commands.
+- It shows your ordinary conversations only with Full control, else just how many there are. What team members say is shown only when you allow reading. The titles of tasks are always shown. A Morning Briefing and a team's questions are shown as written, so they can name files and commands.
 
 ## Updating
 

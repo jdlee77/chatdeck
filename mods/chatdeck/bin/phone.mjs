@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // The phone page's small web server (specs/phone-page.md). It shows, and nothing here starts, stops, keeps or
-// changes anything. What it can be told: a PIN and "lock", for bin/phonelock.mjs, and, only when the computer allows that, the answer to a team's question, for bin/phoneanswer.mjs.
+// changes anything. What it can be told: a PIN and "lock", for bin/phonelock.mjs, and, only when the computer allows that, the answer to a team's question, for
+// bin/phoneanswer.mjs, and a message to an agent, for bin/phonesend.mjs.
 // bin/phonerun.mjs runs it with the person's own data. To see it with made-up data:  node phone.mjs sample [work|over|quiet]
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
-import { pickNow, pickShift, pickNights, pickBriefing, pickTalk, pickBetween } from './phoneview.mjs'
+import { pickNow, pickShift, pickNights, pickBriefing, pickTalk, pickBetween, pickStep, pickChats, pickWaiting, pickCommands } from './phoneview.mjs'
 import { phoneLock, memoryStore } from './phonelock.mjs'
-import { RULES, LEVELS } from './phonerules.mjs'
+import { RULES, CHATS, allows } from './phonerules.mjs'
 import { sample, SAMPLES } from './phonesample.mjs'
 import { isMain } from './program.mjs'
 
 const JS = 'text/javascript; charset=utf-8'
 // Every file that can be asked for. An address is looked up here and never turned into a path.
-const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
+const FILES = { '/': ['../phone/index.html', 'text/html; charset=utf-8'], '/page.css': ['../phone/page.css', 'text/css; charset=utf-8'], '/page.js': ['../phone/page.js', JS], '/brief.js': ['../phone/brief.js', JS], '/universe.js': ['../phone/universe.js', JS], '/space.js': ['../phone/space.js', JS], '/drawer.js': ['../phone/drawer.js', JS], '/answer.js': ['../phone/answer.js', JS], '/home.js': ['../phone/home.js', JS], '/el.js': ['../phone/el.js', JS], '/write.js': ['../phone/write.js', JS], '/slide.js': ['../phone/slide.js', JS], '/phonerules.mjs': ['./phonerules.mjs', JS], '/slash.mjs': ['./slash.mjs', JS], '/commands.mjs': ['./commands.mjs', JS], '/looks.mjs': ['./looks.mjs', JS], '/teammap.mjs': ['./teammap.mjs', JS] }
 // Nothing from elsewhere, nothing kept by the browser, not inside another page.
 const SAFE = { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' }
 const COOKIE = 'chatdeck-phone', cookie = (key, seconds, safe) => COOKIE + '=' + key + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (safe ? '; Secure' : '')
@@ -25,7 +26,8 @@ async function sent(req, most = 200) {
   try { const x = JSON.parse(b); return x && typeof x === 'object' ? x : null } catch { return null }
 }
 
-/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have) } (bin/phonedata.mjs), and answer(team, question, given) (bin/phoneanswer.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
+/** source: { data(): { made, now, shift, nights }, briefing(id), may(), talk(team, who, have), between(team, a, b, have), chats(), agent(team, who), waiting(team, who) } (bin/phonedata.mjs), answer(team, question, given) (bin/phoneanswer.mjs), and
+ * send(team, who, given) and commands(folder) (bin/phonesend.mjs). What goes out is picked by bin/phoneview.mjs. lock: bin/phonelock.mjs. hosts: the names it answers to.
  * owner: the Tailscale account that is let in. Tailscale says who asks, and takes away what a visitor claims about that. Without one, only this computer can come (sample). */
 export function phoneServer({ source, lock, hosts, owner = null }) {
   return http.createServer(async (req, res) => {
@@ -40,24 +42,27 @@ export function phoneServer({ source, lock, hosts, owner = null }) {
         if (path === '/lock') { lock.leave(key); return json({ ok: true }, { 'set-cookie': cookie('', 0, owner) }) }
         const { key: made, ...answer } = lock.enter(x.pin); return json(answer, made && { 'set-cookie': cookie(made, RULES.longest / 1000, owner) })
       }
-      if (req.method === 'POST' && (path === '/again' || path === '/answer')) {
+      if (req.method === 'POST' && (path === '/answer' || path === '/send')) {
         if (!lock.inside(key, true)) return no(401, 'The PIN first.')
-        if (source.may() !== 'answer') return no(403, 'Answering is off.')
-        const x = await sent(req, 8 * RULES.answer); if (!x) return no(400, 'Not like that.')
-        if (path === '/again') { const { ok, why, pass, left, ms } = lock.again(key, x.pin); return json({ ok, why, pass, left, ms }) }
-        if (!lock.passed(key, x.pass)) return json({ ok: false, why: 'pin' })
-        const { ok, why } = await source.answer(String(x.team), String(x.q), { picks: x.picks, text: x.text }); return json({ ok, why })
+        if (!allows(source.may(), path === '/send' ? 'full' : 'answer')) return no(403, 'That is off.')
+        const x = await sent(req, 8 * RULES.message); if (!x) return no(400, 'Not like that.')
+        const { ok, why, warn } = path === '/send' ? await source.send(String(x.team), String(x.who), { text: x.text, seen: x.seen }) : await source.answer(String(x.team), String(x.q), { picks: x.picks, text: x.text }); return json({ ok, why, warn })
       }
       if (req.method !== 'GET') return no(405, 'This page only shows.')
       const file = Object.hasOwn(FILES, path) && FILES[path]
       if (file) return send(200, file[1], readFileSync(new URL(file[0], import.meta.url), 'utf8'))
       if (!lock.inside(key, said.has('tapped'))) return no(401, 'The PIN first.') // before anything is read, and the same for every other address
-      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, may: source.may(), now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
+      const may = source.may(), full = allows(may, 'full')
+      if (path === '/data') { const d = source.data(); return json({ made: d.made === true, idle: RULES.idle, may, chats: full ? pickChats(source.chats()) : [], now: pickNow(d.now), shift: pickShift(d.shift), nights: pickNights(d.nights) }) }
       const [, what, ...names] = path.split('/').map(plain)
       if (what === 'talk' || what === 'between') {
-        if (source.may() === LEVELS[0]) return no(403, 'Reading is off.') // before anything is read
+        if (!allows(may, names[0] === CHATS ? 'full' : 'read')) return no(403, 'Reading is off.') // before anything is read
         const have = Number(said.get('have')) || 0, x = names.length === (what === 'talk' ? 2 : 3) && names.every(Boolean) ? source[what](...names, have) : null
-        const out = x && (what === 'talk' ? pickTalk(x.talk, x.who, x.names) : pickBetween(x)); return out ? json(out) : no(404, 'There is nothing here.')
+        const out = x && (what === 'talk' ? pickTalk(x.talk, x.who, x.names, full) : pickBetween(x, full)); return out ? json(what === 'talk' && full ? { ...out, waiting: pickWaiting(source.waiting(...names)) } : out) : no(404, 'There is nothing here.')
+      }
+      if (what === 'step' || what === 'commands') {
+        if (!full) return no(403, 'That is off.')
+        const [team, who, id] = names, x = who && (id ? source.talk(team, who, 0) : source.agent(team, who)), out = x && (what === 'step' ? pickStep(x.talk, id) : !id && pickCommands(await source.commands(x.folder))); return out ? json(out) : no(404, 'There is nothing here.')
       }
       const id = (/^\/briefing\/([\w-]{1,80})$/.exec(path) || [])[1], n = id && source.briefing(id)
       return n ? json(pickBriefing(n)) : no(404, 'There is nothing here.')

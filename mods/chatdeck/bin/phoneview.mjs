@@ -42,26 +42,35 @@ export const pickNights = (l) => list(l).map((n) => ({ id: text(n.id), project: 
 export const pickBriefing = (n) => (n ? { id: text(n.id), text: text(n.text) || 'There is no briefing for this night.' } : null)
 
 // ---- what agents say (only when the computer allows reading) ----
-// What was written, without blocks of code: those hold files, commands and their output. What looks like a password or a key is hidden, before and after the blocks are taken out.
+// With Full control (all) it is what the chat on the computer shows, passwords and keys hidden the same way. Else: what was written, without blocks of code: those hold files, commands and their output. What looks like a password or a key is hidden, before and after the blocks are taken out.
 const FENCE = /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))|$)/gm, NOTE = /<(system-reminder|local-command-[\w-]+)>[\s\S]*?(?:<\/\1>|$)/g
 const NO_CODE = '*(code, not shown here)*'
-const words = (x) => hide(hide(text(x) ?? '').replace(NOTE, '').replace(FENCE, NO_CODE)).trim()
-/** A step, by its kind in bin/transcript.mjs. Never what it was about. */
+const whole = (x) => hide(hide(text(x) ?? '').replace(NOTE, '')).trim(), words = (x) => hide(whole(x).replace(FENCE, NO_CODE)).trim()
+/** A step, by its kind in bin/transcript.mjs. Never what it was about, except with Full control. */
 const STEP = { read: 'Read or looked something up', edit: 'Edited a file', run: 'Ran a command', agent: 'Started a helper', plan: 'Updated its plan', ask: 'Asked a question', tool: 'Used a tool' }
 const nameIn = (from, names) => { const l = String(from || '').toLowerCase().split(/\s+/); return names.find((n) => l.includes(n.toLowerCase())) ?? (l.includes('you') ? 'You' : 'Chatdeck') }
-/** A member's conversation: { mark, earlier, items: [{ from, at, text } | { step, n }] }, or { same: true }. t: from bin/transcript.mjs; who: the member; names: everybody in the team. Tool calls are only counted by kind. */
-export function pickTalk(t, who, names = []) {
+/** A member's conversation: { mark, earlier, items: [{ from, at, text } | { step, n } | with all: { step, n: 1, id, bad }] }, or { same: true }. t: from bin/transcript.mjs; who: the member; names: everybody in the team. Without all, tool calls are only counted by kind. */
+export function pickTalk(t, who, names = [], all = false) {
   if (t?.same === true) return { same: true }
   if (!t || t.error || !Array.isArray(t.items)) return null
-  const out = [], say = (from, at, x) => { const said = words(x); if (said) out.push({ from, at: Date.parse(at) || null, text: said }) }
+  const out = [], say = (from, at, x) => { const said = (all ? whole : words)(x); if (said) out.push({ from, at: Date.parse(at) || null, text: said }) }
   const step = (s) => { const last = out.at(-1); if (last?.step === s) last.n++; else out.push({ step: s, n: 1 }) }
   for (const it of t.items) {
     if (it.k === 'text') say(who.name, it.ts, it.text)
     else if (it.k === 'user') for (const s of parseRelay(it.text) || [{ kind: 'text', body: it.text }]) say(s.kind === 'text' ? (who.role === 'lead' ? 'You' : 'Instructions') : nameIn(s.from, names), it.ts, s.body)
+    else if (it.k === 'tool' && all) out.push({ step: hide([it.verb, it.what].filter(Boolean).join(' ')), n: 1, id: text(it.id), bad: it.error === true })
     else if (it.k === 'tool') step(STEP[it.icon] || STEP.tool)
     else if (it.k === 'compact') out.push({ step: 'Summed up what came before, to make room', n: 1 })
   }
   return { mark: num(t.size), earlier: t.earlier === true, items: out }
 }
+/** One step whole, with Full control: what it was given and what came out. id: from pickTalk. */
+export function pickStep(t, id) { const it = list(t?.items).find((x) => x.k === 'tool' && x.id === id); return it ? { detail: whole(it.detail), result: whole(it.result), bad: it.error === true } : null }
+/** The ordinary conversations, with Full control: no file, folder or address. */
+export const pickChats = (l) => list(l).map((c) => ({ id: text(c.id), name: text(c.name) || 'No name', app: text(c.app), space: text(c.space), status: STATUSES.includes(c.status) ? c.status : 'idle' }))
+/** What still waits to be sent. */
+export const pickWaiting = (w) => ({ sending: w?.sending ? whole(w.sending) : null, queue: list(w?.queue).map((x) => ({ text: whole(x.text), failed: text(x.failed) })) })
+/** An agent's commands and skills. text: one of Chatdeck's own, which puts this in the box. */
+export const pickCommands = (r) => (r?.ok ? { ok: true, rows: list(r.rows).map((c) => ({ name: text(c.name), what: text(c.what), hint: text(c.hint), also: list(c.also).filter(text), text: text(c.own?.text) })) } : { ok: false, why: text(r?.why) })
 /** The messages between two members, from the team's log. */
-export const pickBetween = (t) => (t?.same === true ? { same: true } : !t ? null : { mark: num(t.size), earlier: t.earlier === true, items: list(t.items).map((e) => ({ from: text(e.from), at: Date.parse(e.t) || null, text: words(e.text) })).filter((x) => x.text) })
+export const pickBetween = (t, all = false) => (t?.same === true ? { same: true } : !t ? null : { mark: num(t.size), earlier: t.earlier === true, items: list(t.items).map((e) => ({ from: text(e.from), at: Date.parse(e.t) || null, text: (all ? whole : words)(e.text) })).filter((x) => x.text) })
