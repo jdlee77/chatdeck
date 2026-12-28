@@ -44,22 +44,25 @@ const GIT_RO = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files'
 const sedWrites = (a) => /(?:^|[;{}\n])\s*(?:(?:\d+|\$|\/(?:\\.|[^/])*\/)(?:,(?:[+~]?\d+|\$|\/(?:\\.|[^/])*\/))?\s*!?\s*)?[wWe](?:\s|$)/.test(a) || /(?:^|[;{}\n\s\d$/!])s([^\w\s\\])(?:\\.|(?!\1).)*\1(?:\\.|(?!\1).)*\1[gpiImM\d]*[ew]/.test(a)
 /** A $( ) that prints a path, a commit, a branch or a date and nothing else. git rev-parse prints an option it doesn't know as it is, so only known ones count. */
 function plainOutput(a) {
-  const m = /^(?:\$\(\s*([^;&|`$()<>]*)\)|`\s*([^;&|`$()<>]*)`)/.exec(a), [prog, ...rest] = (m ? m[1] || m[2] || '' : '').replace(/["']/g, '').trim().split(/\s+/)
+  const m = /^(?:\$\(\s*([^;&|`$()<>]*)\)|`\s*([^;&|`$()<>]*)`)/.exec(a.replace(/\s2>\s?\/dev\/null/, '')), [prog, ...rest] = (m ? m[1] || m[2] || '' : '').replace(/["']/g, '').trim().split(/\s+/)
   if (prog === 'pwd') return true
   if (prog === 'which') return rest.length === 1 && /^\w/.test(rest[0])
   if (prog !== 'git') return false
   if (rest[0] === '-C') rest.splice(0, 2)
-  const sub = rest.shift()
-  return /^(merge-base|rev-parse|rev-list|describe|ls-files|branch|log|diff)$/.test(sub) && rest.every((x) => !x.startsWith('-') || /^-(?:n|\d+|n\d+|-|-name-only|-show-toplevel|-show-current|-short(=\d+)?|-abbrev-ref|-verify|-git-dir|-cached|-staged|-tags|-always|-abbrev=\d+|-max-count=\d+|-(?:format|pretty)=(?:format:)?%[hHca][dDiIst]?)$/.test(x))
-    && !(rest.includes('--') && sub === 'rev-parse') && (sub !== 'log' || rest.some((x) => /^--(format|pretty)=/.test(x))) && (sub !== 'diff' || rest.includes('--name-only')) && (sub !== 'branch' || rest.join() === '--show-current')
+  const sub = rest.shift(), opts = rest.filter((x) => x.startsWith('-'))
+  if (sub === 'rev-parse') return opts.every((x) => /^(-q|--(quiet|show-toplevel|short(=\d+)?|abbrev-ref|verify|git-dir|git-common-dir))$/.test(x))
+  if (sub === 'log') return opts.some((x) => /^--(format|pretty)=/.test(x)) && rest.every((x) => !x.includes('%') || /^--(?:format|pretty)=(?:format:)?%[hHca][dDiIst]?$/.test(x)) // %s prints any text
+  if (sub === 'diff') return rest.includes('--name-only')
+  if (sub === 'branch') return rest.join() === '--show-current'
+  return /^(merge-base|rev-list|describe|ls-files)$/.test(sub)
 }
 export function readOnlyCmd(c) {
-  const { w, name } = c, args = (c.args || []).map((a) => (c.sub ? c.sub(a) : a)) // X=-delete; find . $X
+  const { w, name } = c, args = (c.args || []).flatMap((a) => (!c.sub ? [a] : /^\$\{?\w+\}?$/.test(a) ? c.sub(a).split(/\s+/).filter(Boolean) : [c.sub(a)])) // X="-name x -delete"; find . $X
   // Which program runs is only known once a $( ) or variable in its place is; $(cat .env) before the command counts as that too.
   if (c.raw.slice(0, c.raw.length - w.length).some((x) => /^(\$\(|`)/.test(x)) || /[$`]/.test(w[0] || '')) return false
   if (!w.length) return true
   // What a $( ) prints may be an option, and these have some that write or run. What git prints of commits and files is none.
-  if (/^(sed|sort|find|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(name) && args.some((a) => /^-[^\s=]*(\$\(|`)/.test(a) || (/^(\$\(|`)/.test(a) && !plainOutput(a)))) return false
+  if (/^(sed|sort|find|git|rg|uniq|xxd|tree|less|more|date|file|hostname)$/.test(name) && args.some((a) => (/^-[^\s=]*(\$\(|`)/.test(a) && !(name === 'sort' && /^-t/.test(a))) || (/^(\$\(|`)/.test(a) && !plainOutput(a)))) return false
   for (let i = 0; i < c.raw.length; i++) { // a redirect into a file writes it (2>&1, >&2 and /dev/null do not)
     const m = redirectAt(c.raw, i); if (!m) continue
     const t = m[1] || c.raw[i + 1] || ''

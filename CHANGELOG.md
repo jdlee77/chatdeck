@@ -242,6 +242,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a task handed over while in Doing starts from its new owner's folder and time, so its report shows that member's changes.
 - Fixed: `team task done --commit` with several commits or a range keeps each of them, so installed, released and reverted are told right.
 - Fixed: restoring a snapshot leaves changes inside a submodule alone, also with `submodule.recurse`.
+- Fixed: `team start <new> --task T1` on a task in somebody else's Doing starts from the new member's folder, and a task given back goes on from where its owner began.
 
 ## 0.1.24 (2026-12-19)
 

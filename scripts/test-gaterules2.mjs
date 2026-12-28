@@ -117,7 +117,7 @@ await t('small readers: file mentions, headings, secrets, test files, a large ad
 })
 await t('once: how often, or when; unsure means one use', () => {
   for (const x of ['allow push once this week', 'allow push once this time', 'allow push once the 0.1.23 release', 'allow push once this release', 'allow push once all', 'allow push once tests: x', 'allow push once for the fix that is ready', 'allow push once', 'allow push once approved']) assert.ok(R.parseDecision(x).once, x)
-  for (const x of ['allow push once CI is green', "allow push once it's green", 'allow push -- once the 0.1.25 release is out', 'allow push once Tom has said so', 'allow push once the tests pass']) assert.ok(!R.parseDecision(x).once, x)
+  for (const x of ['allow push once CI is green', "allow push once it's green", 'allow push -- once the 0.1.25 release is out', 'allow push once the tests pass']) assert.ok(!R.parseDecision(x).once, x)
 })
 await t('audit teams: a writing word in a query tool, SQL behind quotes and comments, questions in words', () => {
   each((n) => mcp(n, { text: 'x' }), 'external', ['execute_write_query', 'run_delete_query', 'run_insert_query', 'execute_update_sql', 'execute_raw_sql', 'enable_profile_sharing', 'stop_recording_delete', 'resume_session_send', 'start_session_and_send_email', 'start_profile_update'])
@@ -140,5 +140,24 @@ await t('small readers, again: folders with a dot, user names, sort keys, ports'
   const J = await import('../mods/chatdeck/bin/jev.mjs'), E = await import('../mods/chatdeck/bin/evidence.mjs')
   for (const x of ['my.app/log.js', 'conf.d/log.js', 'https://x.io/log.js']) assert.equal(J.taskOverlap(['lib/log.js'], x), 0, x); assert.equal(J.taskOverlap(['lib/log.js'], 'cmds.js/log.js'), 1)
   for (const x of ['ssh deployer ssh://deployer@host/x', 'curl https://h/x?sort_key=name', 'curl https://h/x?monkey=1', 'curl http://[::1]:3000/a@b', 'curl http://127.0.0.1:5173#/a@b']) assert.equal(E.redact(x), x); assert.ok(!/s3cr3t/.test(E.redact('curl https://h/x?api_key=s3cr3t https://u:s3cr3t@h')))
+})
+await t('once and a sentence after it; a named program only where it is the command; SQL line by line; options in a variable', async () => {
+  for (const x of ['allow push once - tests are green', 'allow push once today. CI is green', 'allow push once 0.1.23. The person has checked it', 'allow push once more because the fix is in', 'allow push once today since the release is due', 'allow push once this week, CI is green']) assert.ok(R.parseDecision(x).once, x); for (const x of ['allow push once PR #12 is merged and up', 'allow push once the re-run has passed']) assert.ok(!R.parseDecision(x).once, x)
+  for (const c of ['rm -rf $(which foo)', 'rm -r $(command -v foo)']) assert.equal(kind(c), 'rm', c); assert.equal(kind('sudo $(which git) push'), 'push'); assert.equal(kind('timeout ${T}s git push'), 'push')
+  for (const q of ['--old rows\nDELETE FROM users', 'BEGIN\nDELETE FROM x\nEND', 'use db\ndelete from x', 'insert ignore into t values (1)']) assert.equal(mcp('run_query', { query: q }), 'external', q); each((n) => mcp(n), null, ['run_link_check', 'run_deploy_checks', 'run_post_deploy_tests', 'run_update_check']); assert.equal(mcp('run_update_query', { q: 1 }), 'external')
+  for (const c of ['OPTS="-name *.tmp -delete"; find . $OPTS', 'ARGS="-u -o out"; sort $ARGS a']) assert.notEqual(auto(c), 'approve', c); each(auto, 'approve', ['OPTS="-name *.tmp"; find . $OPTS', 'git show $(git rev-list --max-parents=0 HEAD)', 'git diff $(git merge-base --fork-point main HEAD)', 'rg foo $(git ls-files --others --exclude-standard)'])
+  const heavy = (c) => (R.leadHeavy(c) || {}).kind || null; each(heavy, null, ['node . --test', 'node server --test', 'node -e "1" --test']); each(heavy, 'tests', ['node --stack-size 4 --test', 'node --test'])
+  const pick = (command) => (R.pickaxeAllRule('Bash', { command }) || {}).kind || null; each(pick, null, ['git log --all -S foo docs/adr/0001.md', 'git log --all -S foo migrations/001.sql']); each(pick, 'pickaxe', ['git log --all -S foo origin/release-v2.x', 'git log --all -S foo 1.2.x'])
+  const J = await import('../mods/chatdeck/bin/jev.mjs'), E = await import('../mods/chatdeck/bin/evidence.mjs'); assert.equal(J.taskOverlap(['a.yml', 'b.yml'], 'a.yml/b.yml'), 2); for (const k of ['client_key', 'license_key', 'signing_key', 'key']) assert.ok(!/s3cr3t/.test(E.redact('curl https://h/x?' + k + '=s3cr3t')), k)
+})
+await t('once: any opening that is not a known condition is one use', () => {
+  for (const x of ['if CI is green', 'if the tests pass', 'when CI is green', 'after CI is green', 'because the branch is ready', 'so the fix is out', 'again the build has failed', 'a day is enough', 'Tom has said so', 'the fix, which is ready']) assert.ok(R.parseDecision('allow push once ' + x).once, x)
+  for (const x of ['CI passed', "I'm back", 'the PRs merge', "you're done", 'tests pass', 'the 0.1.25 release is out']) assert.ok(!R.parseDecision('allow push once ' + x).once, x)
+})
+await t('audit teams: SQL on any object, and questions that begin like it', () => {
+  for (const q of ['drop warehouse w', 'create model m as select 1', 'alter system set a=1', 'alter session set a=1', 'create or replace table t (a int)', 'begin update t set a=1; end', 'if 1=1 drop table x', '# note\ndelete from t', 'insert t values (1)', 'delete ds.t where a=1', 'copy into t from s', 'exec sp_x']) assert.equal(mcp('run_query', { query: q }), 'external', q)
+  for (const q of ['create date of the order', 'drop in conversion last week', 'drop rate by country', 'if I create a table, what happens?', 'begin date of the sprint', 'delete old rows from x?']) assert.equal(mcp('run_query', { query: q }), null, q)
+  each((n) => mcp(n), null, ['run_link_check', 'run_schedule_report', 'start_session_recording', 'start_trace_recording']); assert.equal(audit('gh api graphql -f query="$(cat <<EOF\n$Q\nEOF\n)"'), 'external')
+  each(auto, 'approve', ['git diff $(git merge-base main HEAD 2>/dev/null)', 'git show $(git describe --tags --abbrev=0 --match "v*")', 'rg foo $(git ls-files -m)', 'git show $(git rev-parse -q --verify main)', "sort -t\"$(printf '\\t')\" a"]); assert.notEqual(auto('find . $(git log -1 --format=%s)'), 'approve')
 })
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

@@ -58,7 +58,7 @@ export function runGate(args, input = {}, env = process.env, cwd = process.cwd()
 
 const SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i, SETTINGS_NAMED = /(^|[\s"'`(=,>])\.claude[\\/]settings(\.local)?\.json\b|[\\/]\.claude[\\/]settings(\.local)?\.json\b/i
 // Programs that run the command in their words (a shell's -c is read as commands of its own). Any other program may have "rm" and the file's name in its text.
-const RUNNERS = /^(busybox|toybox|flock|parallel|su|runuser|pkexec|script|watch|strace|ltrace|unshare|nsenter|chrt|taskset|setpriv|systemd-run|cmd|powershell|pwsh|start-process|invoke-expression|iex)$/, WRITERS = /(^|[\s'"(;&|])(rm|unlink|shred|tee|mv|cp|ln|install|rsync|truncate|dd|remove-item|set-content|copy-item|move-item)(\s|$)/i
+const RUNNERS = /^(busybox|toybox|flock|parallel|su|runuser|pkexec|script|watch|strace|ltrace|unshare|nsenter|chroot|chrt|taskset|setpriv|systemd-run|fish|cmd|start-process|invoke-expression|iex)$/, WRITERS = /(^|[\s'"(;&|])(rm|unlink|shred|tee|mv|cp|ln|install|rsync|truncate|dd|remove-item|set-content|copy-item|move-item)(\s|$)/i
 /** A command's words without its redirects: a redirect with a space before its file (2> /dev/null, < in) is two of them. */
 const plainWords = (w) => w.filter((x, i) => !redirectAt(w, i) && !/^\d?<{1,3}/.test(x) && !(i > 0 && (/^\d?<{1,3}$/.test(w[i - 1]) || (redirectAt(w, i - 1) || [])[1] === '')))
 /** Does a shell line write Claude Code's settings? Command by command, by the file each one writes: reading them next to an rm of something else is no change. */
@@ -72,13 +72,14 @@ function writesSettings(line, start, env) {
   // A pattern that begins in a folder no settings file is under (/tmp/x*.log) can't be one.
   const mayLead = (x) => { const lit = x.split(/[$`*?{\[]/)[0]; 
     // Nor can one that ends otherwise: *.log, src/*.js. What a variable or $( ) at the end holds isn't known.
-    const end = /\$\(|`/.test(x) ? '' : x.replace(/\$\{[^}]*\}|\$\w+/g, '*').split(/[*?{}\[\]]/).pop()
+    const end = /\$\(|`/.test(x) ? '' : x.replace(/\$\{[^}]*\}|\$\w+/g, '*').split(/[*?{}\[\]]/).pop().replace(/\/{2,}/g, '/')
     if (end && !['/.claude/settings.json', '/.claude/settings.local.json'].some((n) => n.endsWith(end))) return false
-    if (!isAbsolute(lit)) return true; for (const from of [F.cur, start, homedir()]) for (let d = from; d; d = dirname(d)) { if (join(d, '.claude', 'settings.local.json').startsWith(lit)) return true; if (dirname(d) === d) break } return lit.includes('.claude') }
+    if (/^[$`]/.test(x) || (!isAbsolute(lit) && !F.cur)) return true
+    const from0 = isAbsolute(lit) ? lit : /^~[\\/]/.test(lit) ? homedir() + lit.slice(1) : join(F.cur, lit || './'); for (const from of [F.cur, start, homedir()]) for (let d = from; d; d = dirname(d)) { if (join(d, '.claude', 'settings.local.json').startsWith(from0)) return true; if (dirname(d) === d) break } return /[\\/]\.claude([\\/][^\\/]*)?$/.test(from0) }
   return simpleCommands(line).some((raw) => {
     F.enter(raw); let w = stripWrappers(raw); if (F.cd(w)) return false
     const piped = named && /(^|\/)xargs$/.test(w[0] || ''); let slot = null // where xargs -I puts the name
-    if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) { if (/^-I/.test(w[i])) slot = w[i].slice(2) || w[i + 1]; i += /^(-[0rtxp]*[nIPLadsE]|--(max-args|replace|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1 } w = stripWrappers(w.slice(i)) } // it gets the names from the pipe
+    if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) { if (/^-I/.test(w[i])) slot = w[i].slice(2) || w[i + 1]; else if (/^-i/.test(w[i])) slot = w[i].slice(2) || '{}'; i += /^(-[0rtxp]*[nIPLadsE]|--(max-args|replace|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1 } w = stripWrappers(w.slice(i)) } // it gets the names from the pipe
     if (raw.some((_x, i) => { const m = redirectAt(raw, i), to = m && (m[1] || raw[i + 1] || ''); return m && !/^(&(\d+|-)|\/dev\/null|\$null)$/i.test(to) && is(to) })) return true
     const prog = (w[0] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase(), args = plainWords(w).slice(1), files = args.filter((x) => !x.startsWith('-'))
     if (/^(rm|unlink|shred|tee|mv|truncate|set-content|add-content|clear-content|out-file|new-item|remove-item|move-item|rename-item)$/.test(prog)) return piped || files.some(is)
@@ -98,7 +99,7 @@ function writesSettings(line, start, env) {
       return piped || rest.some((x) => !x.startsWith('-') && (is(x) || (dir && wordsOf(x).some((y) => SETTINGS_FILE.test(F.dir(dir, y) || '')))))
     }
     // One that runs another command (busybox rm, su -c 'cp ...', flock, parallel): by the words in it.
-    if ((RUNNERS.test(prog) || (/^[gmn]?awk$/.test(prog) && w.some((x) => /\bsystem\s*\(/.test(x)))) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
+    if ((RUNNERS.test(prog) || (/^(python[\d.]*|node|bun|deno|ruby|perl|php)$/.test(prog) && args.some((x) => /^-[a-zA-Z]*[cepr]$|^--eval$/.test(x))) || (/^[gmn]?awk$/.test(prog) && w.some((x) => /\bsystem\s*\(/.test(x)))) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
     return /^[gmn]?awk$/.test(prog) && w.some((x) => />/.test(x) && SETTINGS_NAMED.test(x)) // awk writes by itself: print > "file"
   })
 }

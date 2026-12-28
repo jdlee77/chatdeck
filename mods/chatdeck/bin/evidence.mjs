@@ -38,7 +38,7 @@ export function redact(line) {
     .replace(/(\b[\w-]*(?:authorization|token|secret|password|api[-_]?key)(?::\s+["']?|["']\s*:\s*["']))(?:(?:bearer|basic|token)\s+)?[^\s"']+/gi, '$1…') // a header or a JSON field: "Authorization: Bearer x"
     .replace(/\b(bearer)\s+[^\s"']+/gi, '$1 …')
     .replace(/(:\/\/)[^\s/@"'[]*:(?!\d{1,5}[/?#])[^\s@"']+@/g, '$1…@').replace(/(:\/\/)(?=[^\s/@]*\d)[^\s/@:"']{8,}@/g, '$1…@') // https://user:password@host, https://token@host
-    .replace(/([?&](?:[\w-]*(?:token|secret|password|signature)|(?:[\w-]*(?:api|access|secret|private|auth)[-_]?)?key|sig)=)[^\s&"'#]+/gi, '$1…')
+    .replace(/([?&](?:[\w-]*(?:token|secret|password|signature)|(?!(?:sort|order|group|partition|primary|foreign|cache|row|public|site|hot|mon|tur)[-_]?key)[\w-]*key|[\w-]*sig)=)[^\s&"'#]+/gi, '$1…')
     .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S*)/g, (m, sp, k) => sp + k + '=…')
     .replace(/(--?[\w-]*(?:token|secret|password|passwd|key|auth(?!or(?!i[sz])))[\w-]*)[= ]+(\S+)/gi, (m, k) => k + ' …')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/g, '…')
