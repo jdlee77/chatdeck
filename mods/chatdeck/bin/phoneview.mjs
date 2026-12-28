@@ -4,6 +4,7 @@ import { STATUSES } from './looks.mjs'
 import { parentOf } from './subtasks.mjs'
 import { parseRelay } from './wrapped.mjs'
 import { hide } from './hide.mjs'
+import { MODELS, LEVELS } from './models.mjs'
 const text = (x) => (typeof x === 'string' ? x : null), num = (x) => (Number.isFinite(x) ? x : null), list = (x) => (Array.isArray(x) ? x : [])
 const counts = (c) => Object.fromEntries(STATUSES.map((s) => [s, num(c?.[s]) ?? 0]))
 const group = (x) => ({ name: text(x?.name) || 'No name', counts: counts(x?.counts) })
@@ -68,8 +69,10 @@ export function pickTalk(t, who, names = [], all = false) {
 export function pickStep(t, id) { const it = list(t?.items).find((x) => x.k === 'tool' && x.id === id); return it ? { detail: whole(it.detail), result: whole(it.result), bad: it.error === true } : null }
 /** The ordinary conversations, with Full control: no file, folder or address. */
 export const pickChats = (l) => list(l).map((c) => ({ id: text(c.id), name: text(c.name) || 'No name', app: text(c.app), space: text(c.space), status: STATUSES.includes(c.status) ? c.status : 'idle' }))
-/** What still waits to be sent. */
-export const pickWaiting = (w) => ({ sending: w?.sending ? whole(w.sending) : null, queue: list(w?.queue).map((x) => ({ text: whole(x.text), failed: text(x.failed) })) })
+/** How an agent stands now, with Full control: what waits to be sent, what it asks on its screen, its model and effort, whether Frugal sets the effort of each turn (auto) and whether Jev picked the model (jev). same: the text is the whole one, so it can be changed on the phone. null: not known. */
+export const pickState = (s) => s && { status: STATUSES.includes(s.status) ? s.status : 'idle', sending: s.sending ? whole(s.sending) : null, queue: list(s.queue).map((x) => ({ id: text(x.id), text: whole(x.text), same: whole(x.text) === x.text, failed: text(x.failed) })),
+  prompt: s.prompt ? { id: text(s.prompt.id), question: whole(s.prompt.question), context: whole(s.prompt.context), raw: s.prompt.raw === true, options: list(s.prompt.options).map((o) => whole(o.label)) } : null,
+  model: s.model ? { name: text(s.model.display_name) ?? text(s.model.id), key: MODELS.find(([x]) => String(s.model.id).toLowerCase().includes(x))?.[0] ?? null } : null, effort: LEVELS.includes(s.effort) ? s.effort : null, auto: s.auto === true, jev: s.picked === 'jev' }
 /** An agent's commands and skills. text: one of Chatdeck's own, which puts this in the box. */
 export const pickCommands = (r) => (r?.ok ? { ok: true, rows: list(r.rows).map((c) => ({ name: text(c.name), what: text(c.what), hint: text(c.hint), also: list(c.also).filter(text), text: text(c.own?.text) })) } : { ok: false, why: text(r?.why) })
 /** The messages between two members, from the team's log. */

@@ -491,6 +491,16 @@ export function sendOrQueue(addr, text) {
   if (!["working", "blocked"].includes(statusOf(addr))) { sendMessage(addr, text); return true; }
   patchS("queue", addr, [...(S("queue", {})[addr] || []), { id: String(Date.now()), text }]); return false;
 }
+/** What you do with a message that waits: op is now, up, remove or edit (it leaves the queue to be typed anew), or all (every one now, as one message). Gives the text, or null when it isn't there any more. */
+export function queueOp(addr, op, id) {
+  const q = [...(S("queue", {})[addr] || [])], i = op === "all" ? 0 : q.findIndex((x) => x.id === id), item = q[i], keep = (l) => patchS("queue", addr, l.length ? l : undefined);
+  if (!item) return null;
+  const send = (text, more) => sendMessage(addr, text, { force: true, interrupt: statusOf(addr) === "working", ...more });
+  if (op === "all") { const text = q.map((x) => x.text).join("\n\n"); keep([]); send(text); return text; }
+  if (op === "up") { if (i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]]; } else q.splice(i, 1);
+  if (op === "now") send(item.text, { id: item.id, typed: item.typed, retry: item.typed }); // typed: already in the terminal, only Enter is needed
+  keep(q); return item.text;
+}
 /** The key the person has for a command, as words ("Ctrl+Shift+P"), or null. */
 export const shortcutOf = (action) => { const k = (keys() ?? []).find((x) => x.section === "global" && x.action === action)?.keys; return k ? k.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("+") : null; };
 /** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
@@ -576,6 +586,13 @@ export function recordApproval(entry) {
 const approvals = tracker((addr, e) => recordApproval({ ...e, ...approvalWho(addr) }));
 export const noteDialog = (addr, d) => approvals.note(addr, d);          // a dialog is on screen for this terminal
 export const resolvedElsewhere = (addr) => approvals.gone(addr);         // it went away without one of our buttons: answered in the terminal, or by auto mode
+const missed = new Map(); // address -> the prompt that couldn't be read, so it is saved once
+/** What the agent asks on its screen now: parseDialog's prompt, or the terminal's own text when that can't be read (never just "waiting for you"; it is saved once, for fixing the parser). */
+export async function readDialog(addr) {
+  const text = await screen(addr); let d = parseDialog(text);
+  if (!d) { d = rawDialog(text); const k = d ? d.question : ""; if (d && looksLikeDialog(text) && missed.get(addr) !== k) { missed.set(addr, k); recordDialogMiss(addr, text, d.question); } }
+  noteDialog(addr, d); return d;
+}
 export async function answerDialog(addr, o) {
   approvals.answered(addr, o);
   if (o.key) return keysTo(addr, o.key);
@@ -614,7 +631,7 @@ export const meterBar = (w, h, pct, track, fill) => div().w(w).h(h).rounded(h / 
 export function pill(t, text, fg, bg) { return div().flex_none().h(22).px(9).rounded_full().flex().items_center().text_size(11.5).text_color(fg).bg(bg).child(text); }
 export function sectionLabel(t, text, color) { return div().text_size(11).text_color(color ?? t.dim).child(text.toUpperCase()); }
 export function kv(t, k, v) { return h_flex().justify_between().gap(12).text_size(12.5).child(div().text_color(t.muted).child(k)).child(div().font_family(mono).text_size(12).text_color(t.foreground).child(String(v))); }
-export const effortName = (e) => e ? e[0].toUpperCase() + e.slice(1) : "Default";
+export { effortName } from "../bin/models.mjs";
 export function fmtTokens(n) { if (n == null) return "?"; if (n >= 1e6) return (n / 1e6).toFixed(1) + "M"; if (n >= 1e3) return Math.round(n / 1e3) + "k"; return String(n); }
 
 // A wait in minutes as "45m", "3h 2m" or "6d 23h".

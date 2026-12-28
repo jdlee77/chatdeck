@@ -2,7 +2,8 @@
 // real thing, things that must not be shown included, and it goes through the same picking (bin/phoneview.mjs).
 import { briefing } from './nightdocs.mjs'
 import { CHATS } from './phonerules.mjs'
-import { warningsFor } from './phonesend.mjs'
+import { phoneActs } from './phonesend.mjs'
+import { phoneAnswer } from './phoneanswer.mjs'
 const H = 3600e3, c = (blocked, working, done, idle) => ({ blocked, working, done, idle })
 const task = (id, title, state, more = {}) => ({ id, title, state, report: { unsure: '' }, tries: [], ...more })
 function doc(project, name, end, tasks, closing) {
@@ -46,11 +47,20 @@ export function sample(kind = 'work', now = Date.now()) {
   const find = (id, ...names) => { const x = data.now.teams.find((y) => y.id === id), l = names.map((n) => x?.members.find((m) => m.name === n)); return l.every(Boolean) && x ? { x, l } : null }
   const chats = [{ id: 'c1', name: 'Show the total in words', space: 'Bill splitter', status: 'working' }, { id: 'c2', name: 'Which licence fits?', space: 'Bill splitter', status: 'blocked' }, { id: 'c3', name: 'Tidy the recipes', space: 'Recipe box', status: 'done' }].map((x) => ({ ...x, app: 'Claude Code', folder: '/never/shown', addr: '@never-shown' }))
   const commands = [{ name: '/compact', what: 'Sum up the conversation so far, to make room', also: [] }, { name: '/clear', what: 'Start with an empty conversation', also: ['reset', 'new'] }, { name: '/grill-with-docs', what: 'Interview you about a plan, and write down what comes out', hint: 'plan', also: [] }, { name: '/tdd', what: 'Build something test-first', also: [] }, { name: '/ship', what: 'Merge the work and publish it', also: [] }, { name: '/cd-catchup', what: 'Catch me up: where things stand, in a few lines', also: [], own: { text: 'Catch me up: what is done, what is in progress, what is blocked or needs me, in a few short lines.' } }]
-  const waits = new Map(), agent = (id, who) => (id === CHATS ? chats.some((x) => x.id === who) && { worker: false } : find(id, who) && { worker: who !== 'lead' }) || null
-  return { data: () => data, may: () => ({ over: 'status', many: 'read', quiet: 'answer' }[kind] ?? 'full'), chats: () => chats, agent, waiting: (id, who) => waits.get(id + '/' + who) ?? null, commands: async () => ({ ok: true, rows: commands }),
-    async send(id, who, { text, seen = [] }) { const x = agent(id, who), warn = x ? warningsFor(x, text, commands).filter((w) => !seen.includes(w)) : []; if (!x) return { ok: false, why: 'gone' }; if (warn.length) return { ok: false, why: 'warn', warn }; const k = id + '/' + who, w = waits.get(k) ?? { sending: null, queue: [] }; w.queue.push({ text }); waits.set(k, w); return { ok: true } },
+  const agent = (id, who) => { const c = id === CHATS && chats.find((x) => x.id === who), f = c ? null : find(id, who); return c || f ? { addr: id + '/' + who, folder: '/never/shown', to: who, worker: !c && who !== 'lead', status: c ? c.status : f.l[0].status } : null }
+  // Chatdeck's part, made up: how each agent stands, and what changes when something is done to it.
+  const stands = new Map(), command = (what, line) => ({ question: 'Do you want to proceed?', context: 'Bash command\n\n  ' + line + '\n  ' + what, options: ['Yes', 'Yes, and don\'t ask again for: ' + line.split(' ').slice(0, 2).join(' ') + ' commands in this folder', 'No, and tell Claude what to do differently (esc)'].map((label) => ({ label })) })
+  const at0 = { [CHATS + '/c2']: { prompt: command('Send the work to GitHub', 'git push origin licence') }, 'checkout/screens': { prompt: { raw: true, question: 'Press Enter to continue', context: 'Something new that Chatdeck has never seen.\npassword: NEVER-SHOWN-4\nPress Enter to continue', options: [] } }, 'checkout/lead': { picked: 'jev' }, [CHATS + '/c1']: { queue: [{ id: 'q1', text: 'Then the numbers up to a thousand.' }, { id: 'q2', text: 'And in French.', failed: 'the agent is waiting on a question' }] } }
+  const standing = (a, status) => { if (!stands.has(a)) stands.set(a, { ok: true, status, sending: null, queue: [], prompt: null, model: { id: 'claude-sonnet-5-6', display_name: 'Sonnet 5.6' }, effort: 'medium', auto: true, ...at0[a] }); return stands.get(a) }
+  const DO = { look: () => {}, send: (s, x) => { s.queue.push({ id: 'n' + s.queue.length + x.text.length, text: x.text }) }, stop: (s) => { s.status = 'idle' }, pick: (s) => { s.prompt = null; s.status = 'working' }, model: (s, x) => { s.model = { id: x.name, display_name: x.name[0].toUpperCase() + x.name.slice(1) } }, effort: (s, x) => { s.effort = x.name },
+    queue: (s, { op, id }) => { const i = s.queue.findIndex((y) => y.id === id); if (op === 'all') s.queue = []; else if (op === 'up') s.queue.splice(i - 1, 0, ...s.queue.splice(i, 1)); else s.queue.splice(i, 1) } }
+  const run = async (x) => { const [id, who] = x.addr.split('/'), s = standing(x.addr, agent(id, who).status); DO[x.do](s, x); return structuredClone(s) }, log = (_, f) => f(), offers = async () => ({ ok: true, rows: commands })
+  let level = { over: 'status', many: 'read', quiet: 'answer' }[kind] ?? 'full'
+  const source = { data: () => data, may: () => level, chats: () => chats, agent, commands: offers, less: async (to, off) => { if (to === 'off') return off(); level = to; return { ok: true } },
     talk(id, who, have) { const c = id === CHATS && chats.find((x) => x.id === who), f = c ? { l: [{ name: c.app, role: 'lead' }], x: { members: [] } } : find(id, who); return f && { talk: have === 1 ? { same: true } : { size: 1, earlier: true, items: items(f.l[0]) }, who: f.l[0], names: f.x.members.map((m) => m.name) } },
     between(id, a, b, have) { const f = find(id, a, b); return f && (have === 1 ? { same: true } : { size: 1, earlier: false, items: [{ from: a, t: at(12), text: 'Which amount do you want to show, with or without the tip?' }, { from: b, t: at(11), text: 'With the tip. The page never adds anything itself.' }, { from: a, t: at(8), text: 'Good, then I send one number. Use `total`.' }] }) },
-    answer: async (id, qid) => { const x = data.now.teams.find((y) => y.id === id), q = x?.questions?.find((y) => y.id === qid); if (!q) return { ok: false, why: 'gone' }; if (q.desk) return { ok: false, why: 'desk' }; x.questions = x.questions.filter((y) => y !== q); return { ok: true } },
+    asked: (id, qid) => { const x = data.now.teams.find((y) => y.id === id), q = x?.questions?.find((y) => y.id === qid); return q ? { team: x.name, q: { ...q, style: q.many ? 'checklist' : 'card', options: q.options.map((o) => o.name) } } : null },
     briefing: (id) => data.nights.find((n) => n.id === id) }
+  const taken = async (id, qid) => { const x = data.now.teams.find((y) => y.id === id); x.questions = x.questions.filter((y) => y.id !== qid); return true }
+  return { ...source, ...phoneActs(source, offers, {}, run, log), answer: phoneAnswer(source, {}, taken, log) }
 }

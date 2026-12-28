@@ -26,8 +26,6 @@ export const mayFile = (env = process.env) => join(home(env), 'may.json')
 /** Written by lib/phonenow.js while reading is allowed: { team: { member: { path: the file with its conversation } } }. With Full control also { addr, folder } of each, and the ordinary conversations
  *  under CHATS: { id: { path, addr, folder, name, app, space, status } }. Files, folders and addresses never leave the computer. */
 export const talkFile = (env = process.env) => join(home(env), 'talk.json')
-/** Written by lib/phonedo.js with Full control: what still waits to be sent to each address. */
-const waitingFile = (env) => join(home(env), 'waiting.json')
 /** Where the page's program leaves what Chatdeck is to do (lib/phonedo.js), with the answers in done/. */
 export const doFolder = (env = process.env) => join(home(env), 'do')
 const TURNS = '20', MESSAGES = 60
@@ -70,8 +68,6 @@ export function phoneData(env = process.env, clock = Date.now) {
     chats: () => Object.entries(own(readJson(talkFile(env)), CHATS) ?? {}).map(([id, x]) => ({ id, ...x })),
     /** Whom a message is for: { addr, folder, to: as the list on the computer tells it, worker: whether a lead is over it }, or null. */
     agent(id, who) { const x = agent(id, who); return x?.addr ? { addr: x.addr, folder: x.folder, to: x.to, worker: x.who.role !== 'lead' } : null },
-    /** What still waits to be sent to it. */
-    waiting(id, who) { const x = agent(id, who); return (x && own(readJson(waitingFile(env)), x.addr)) || null },
     /** A conversation, as the chat in Chatdeck reads it and with the same cache. have: the size of the log the asker has seen. */
     talk(id, who, have) {
       const x = agent(id, who), file = x?.path; if (!x) return null

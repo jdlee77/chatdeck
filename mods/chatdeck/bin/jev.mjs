@@ -1,6 +1,7 @@
 // Jev client shared by the Chatdeck scripts (same API and rules as the Frugal plugin).
 export const JEV_URL = 'https://api.typesafe.ai/v1/systemone'
-export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+import { LEVELS } from './models.mjs'
+export { LEVELS }
 // Mechanical work: the steps are known and only have to be carried out. Smaller model, lowest effort. Ambiguous work (unclear cause, a design choice, a spec that
 // has to be interpreted) is the opposite: the larger model. When unsure which it is, the smaller model for mechanical work and the larger for ambiguous.
 export const MECHANICAL_WORK = 'running a named script or command, re-running tests, changelog or version edits, installing or verifying, renames, formatting'

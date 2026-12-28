@@ -12,10 +12,11 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { hc, hcJson, labelsOf, SESSIONS } from './teamkit.mjs'
+import { MODELS } from './models.mjs'
 
 const [addr, alias] = process.argv.slice(2)
-const MODELS = ['haiku', 'sonnet', 'opus', 'fable']
-if (!addr || !MODELS.includes(alias)) { console.error('usage: setmodel.mjs <terminal> <' + MODELS.join('|') + '>'); process.exit(2) }
+const NAMES = MODELS.map(([x]) => x)
+if (!addr || !NAMES.includes(alias)) { console.error('usage: setmodel.mjs <terminal> <' + NAMES.join('|') + '>'); process.exit(2) }
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const SETTINGS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json')

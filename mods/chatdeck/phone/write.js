@@ -2,12 +2,10 @@
 // computer decides what needs a warning (bin/phonesend.mjs). What is typed for each agent stays in this page's memory only.
 import { el } from '/el.js'
 import { slider } from '/slide.js'
+import { WARN, WENT } from '/acts.js'
 import { matching, typing } from '/slash.mjs'
 import { RULES } from '/phonerules.mjs'
 
-const WARN = { worker: (x) => x.name + ' isn\'t the lead. The lead doesn\'t know what you write here, so the two can work against each other.',
-  power: () => 'This reads like it lets something out, in or away: push, merge, release, install or delete. The agent may do it right away, and some of that can\'t be taken back.' }
-const WENT = { gone: 'This conversation isn\'t there any more.', unfit: 'That is too long to send.', off: 'Writing is switched off on the computer.', closed: 'Not sent: Chatdeck on the computer didn\'t take it. Try again.', unsure: 'It isn\'t certain that this arrived. Look at the conversation before you send it again.' }
 /** box: where it is drawn. send(to, { text, seen }) and commands(to) ask the computer; null: the page is shut. sent(): something was sent. lead(to): goes to the lead of that agent's team and gives its key, or null. */
 export function writer(box, { send, commands, sent, lead }) {
   let to = null, all = new Map() // for each agent: { text, seen: the warnings that were said, warn: what is being said now, busy, why, list }
@@ -44,6 +42,8 @@ export function writer(box, { send, commands, sent, lead }) {
   return {
     /** Whose box it is: { key, team, who, name }, or null for none. */
     to(x) { if (x?.key === to?.key) return; to = x; draw() },
+    /** Puts a text into the box, before what is typed there. */
+    put(text) { const m = my(); m.text = [text, m.text].filter(Boolean).join('\n'); m.warn = null; draw(); field.focus() },
     /** Nothing of what was typed stays. */
     clear() { all = new Map(); to = null; draw() },
   }

@@ -1,22 +1,19 @@
-// A message from the phone page to an agent (specs/phone-page.md, Full control). This program checks it and hands it to Chatdeck, which sends it the
-// way one typed at the computer goes (lib/phonedo.js). What was sent is written down first.
-import { randomUUID } from 'node:crypto'
+// What the phone page does to an agent (specs/phone-page.md, Full control): write to it, stop it, answer what it asks on its screen, see to the messages that wait,
+// change its model or effort. This program checks it and hands it to Chatdeck, which does it the way the same button at the computer does (lib/phonedo.js). What is
+// done is written down first.
+import { randomUUID, createHash } from 'node:crypto'
 import { rmSync, unlinkSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { asksPower } from './qshape.mjs'
 import { doFolder } from './phonedata.mjs'
 import { logged } from './phonelog.mjs'
+import { MODELS, LEVELS, effortName } from './models.mjs'
 import { RULES, typedText } from './phonerules.mjs'
+import { warningsFor, promptWarnings, promptKey, unsaid } from './phonewarn.mjs'
 import { isCommand, ownRows } from './slash.mjs'
 import { list } from './slashio.mjs'
 import { listAll } from './commandsio.mjs'
 import { readJson, writeJson } from './store.mjs'
 
-/** What the page has to say first: 'worker' (its lead doesn't know what you tell it), 'power' (it reads like it lets something out, in or away). commands: those the agent has; what the called one does counts too. PURE. */
-export function warningsFor({ worker }, text, commands = []) {
-  const called = isCommand(text) && commands.find((c) => c.name === text.split(/\s/)[0])
-  return [worker && 'worker', asksPower([text, called?.what].filter(Boolean).join('\n')) && 'power'].filter(Boolean)
-}
 /** The commands and skills of agents, as the list in the chat has them: { ok, rows } or { ok: false, why }. Chatdeck's own ones are there when they are a text to send. */
 export function phoneCommands(ask = list, own = listAll, clock = Date.now) {
   const known = new Map() // folder: { at, answer }
@@ -27,8 +24,8 @@ export function phoneCommands(ask = list, own = listAll, clock = Date.now) {
     return { ok: true, rows: [...r.rows, ...ownRows(own().filter((c) => c.kind === 'prompt'))] }
   }
 }
-/** Gives it to Chatdeck and waits for its answer. When Chatdeck doesn't take it, it is taken back, so it can't be sent later. */
-const handOver = (env, wait = RULES.handOver) => async (x) => {
+/** Gives it to Chatdeck and waits for its answer. When Chatdeck doesn't take it, it is taken back, so it can't be done later. */
+const handOver = (env) => async (x, wait = RULES.handOver) => {
   const name = randomUUID() + '.json', out = join(doFolder(env), name), back = join(doFolder(env), 'done', name), end = Date.now() + wait
   mkdirSync(join(doFolder(env), 'done'), { recursive: true }); writeJson(out, { ...x, at: Date.now() }, { mode: 0o600 })
   const answer = () => { const r = readJson(back); if (r) rmSync(back, { force: true }); return r }
@@ -38,13 +35,41 @@ const handOver = (env, wait = RULES.handOver) => async (x) => {
     await new Promise((ok) => setTimeout(ok, 150))
   }
 }
-/** source: bin/phonedata.mjs. Gives send(team, who, { text, seen: [the warnings that were said] }): { ok: true } or { ok: false, why: 'gone' | 'unfit' | 'warn' (warn: which) | 'off' | 'closed' | 'unsure' }. */
-export function phoneSend(source, commands, env = process.env, run = handOver(env)) {
-  return async (team, who, given) => {
-    const x = source.agent(team, who); if (!x) return { ok: false, why: 'gone' }
-    const text = typedText(given?.text, RULES.message); if (!text) return { ok: false, why: 'unfit' }
-    const r = isCommand(text) ? await commands(x.folder) : null, seen = Array.isArray(given.seen) ? given.seen : [], warn = warningsFor(x, text, r?.rows)
-    if (warn.some((w) => !seen.includes(w))) return { ok: false, why: 'warn', warn }
-    return logged(env, { to: x.to, said: text }, () => run({ addr: x.addr, text }))
+const QUEUE = { now: 'Send now', all: 'Send all now', up: 'Move up', remove: 'Remove' }
+/** source: bin/phonedata.mjs. run(x, wait): gives it to Chatdeck. log: bin/phonelog.mjs.
+ *  act(team, who, { do, seen: [the warnings that were said], … }): { ok: true } or { ok: false, why: 'gone' | 'unfit' | 'changed' | 'warn' (warn: which) | 'asks' | 'off' | 'closed' | 'unsure' }.
+ *  state(team, who): how it stands now, as lib/phonedo.js tells it, its prompt with an id; or null. */
+export function phoneActs(source, commands, env = process.env, run = handOver(env), log = (x, f) => logged(env, x, f)) {
+  const last = new Map(), no = (why) => ({ ok: false, why }) // address: what state() gave last
+  /** What each asks of Chatdeck, how the list on the computer tells it, and what has to be said first. */
+  const plan = {
+    async send(x, given) {
+      const text = typedText(given.text, RULES.message); if (!text) return no('unfit')
+      const r = isCommand(text) ? await commands(x.folder) : null; return { go: { text }, said: text, warn: warningsFor(x, text, r?.rows) }
+    },
+    stop: () => ({ go: {}, said: 'Stop' }),
+    queue(x, { op, id }) {
+      if (!Object.hasOwn(QUEUE, op)) return no('unfit')
+      const q = last.get(x.addr)?.queue ?? [], it = op === 'all' ? q[0] : q.find((y) => y.id === id); return it ? { go: { op, id }, said: QUEUE[op] + (op === 'all' ? '' : ': ' + it.text) } : no('changed')
+    },
+    pick(x, { prompt, n }) {
+      const d = last.get(x.addr)?.prompt; if (!d || d.id !== prompt) return no('changed')
+      if (d.raw ? !['enter', 'esc'].includes(n) : !Number.isInteger(n) || !d.options[n]) return no('unfit')
+      return { go: { seen: d, n }, about: d.question || 'What it asks', said: d.raw ? { enter: 'Enter', esc: 'Esc' }[n] : d.options[n].label, warn: promptWarnings(d, n) }
+    },
+    model(x, { name }) { const m = MODELS.find(([y]) => y === name); return m ? { go: { name }, said: 'Model: ' + m[1] } : no('unfit') },
+    effort: (x, { name }) => (LEVELS.includes(name) ? { go: { name }, said: 'Effort: ' + effortName(name) } : no('unfit')),
+  }
+  return {
+    async act(team, who, given) {
+      const x = source.agent(team, who); if (!x) return no('gone'); if (!Object.hasOwn(plan, given?.do)) return no('unfit')
+      const p = await plan[given.do](x, given); if (!p.go) return p
+      return unsaid(p.warn ?? [], given) ?? log({ to: x.to, ...(p.about && { about: p.about }), said: p.said }, () => run({ ...p.go, addr: x.addr, do: given.do }))
+    },
+    async state(team, who) {
+      const x = source.agent(team, who), r = x && await run({ addr: x.addr, do: 'look' }, RULES.look); if (!r?.ok) return null
+      if (r.prompt) r.prompt.id = createHash('sha256').update(promptKey(r.prompt)).digest('hex').slice(0, 16)
+      last.set(x.addr, r); return r
+    },
   }
 }

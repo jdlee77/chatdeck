@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { makeWorld, BIN } from './lib-fakeherdr.mjs'
-import { phoneData, nowFile } from '../mods/chatdeck/bin/phonedata.mjs'
+import { phoneData, nowFile, mayFile } from '../mods/chatdeck/bin/phonedata.mjs'
 import { sentLately } from '../mods/chatdeck/bin/phonelog.mjs'
 import { phoneAnswer } from '../mods/chatdeck/bin/phoneanswer.mjs'
 import { answerBatchText } from '../mods/chatdeck/bin/teamkit.mjs'
@@ -35,6 +35,12 @@ await t('a permission is refused, by the page\'s program and by team answer itse
   put(q('Q1', { q: 'May I push?', options: ['Yes', 'No'] }), q('Q2', { q: 'Go?', ship: { requests: ['A1'], commit: 'abcdef1234' }, options: ['Release', 'Not yet'] }), q('Q3')); const n = log().length
   for (const id of ['Q1', 'Q2']) { assert.equal((await answer(w.teamId, id, { picks: [1] })).why, 'desk'); const r = w.team('answer', id, 'Yes', '--phone'); assert.notEqual(r.status, 0); assert.match(r.stderr, /only answered at the computer/) }
   assert.equal((await answer(w.teamId, 'Q3', { text: 'Fine, and you may push it' })).why, 'desk'); assert.ok(all().every((x) => x.status === 'open')); assert.equal(log().length, n); const r = w.team('answer', 'Q1', 'Yes'); assert.equal(r.status, 0, 'at the computer it works: ' + r.stderr)
+})
+await t('with Full control a permission is given after its warning, and reaches the team as one', async () => {
+  writeFileSync(mayFile(env), '{"level":"full"}'); put(q('Q1', { q: 'May I push?', options: ['Yes', 'No'] }), q('Q2'), q('Q3', { q: 'Go?', ship: { requests: ['A1'], commit: 'abcdef1234' }, options: ['Release', 'Not yet'] })); const ask = { ok: false, why: 'warn', warn: ['power'] }, seen = ['power'], n = sentLately(env, 99).length
+  assert.deepEqual(await answer(w.teamId, 'Q1', { picks: [1] }), ask); assert.deepEqual(await answer(w.teamId, 'Q2', { text: 'Fine, and push it' }), ask); assert.ok(all().every((x) => x.status === 'open')); assert.equal(sentLately(env, 99).length, n)
+  assert.deepEqual(await answer(w.teamId, 'Q1', { picks: [1], seen }), { ok: true }); assert.deepEqual([is('Q1').answer, is('Q1').phone, is('Q1').permission], ['Yes', true, true]); assert.doesNotMatch(answerBatchText([is('Q1')]), /no permission/)
+  assert.deepEqual(await answer(w.teamId, 'Q2', { picks: [1], seen }), { ok: true }); assert.equal(is('Q2').permission, undefined, 'an ordinary answer stays one'); assert.deepEqual(await answer(w.teamId, 'Q3', { picks: [1], seen }), { ok: true }); assert.match(is('Q3').answer, /^Release: approved A1/); writeFileSync(mayFile(env), '{"level":"answer"}')
 })
 await t('the lead gets it, and is told that it is no permission', () => {
   put(q('Q1', { status: 'answered', answer: 'Above', answeredAt: new Date(Date.now() - 60000).toISOString(), delivered: false, phone: true })); const lead = w.addMember('lead', { role: 'lead' })

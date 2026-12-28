@@ -1,9 +1,11 @@
 // The rules of the phone page's lock, in one place: the lock (phonelock.mjs) keeps them, the window (lib/phone.js) tells them. PURE.
 const MIN = 60000
-/** The digits of a PIN; the wrong ones in a row before a wait, and how long that is; the wrong ones in a day before the page switches itself off; how long someone stays signed in without a tap, and at most; the longest answer and the longest message that can be typed; how long Chatdeck has to take a message from the page. */
-export const RULES = { digits: 6, inRow: 5, wait: 15 * MIN, perDay: 15, idle: 15 * MIN, longest: 720 * MIN, answer: 1000, message: 8000, handOver: 15000 }
+/** The digits of a PIN; the wrong ones in a row before a wait, and how long that is; the wrong ones in a day before the page switches itself off; how long someone stays signed in without a tap, and at most; the longest answer and the longest message that can be typed; how long Chatdeck has to do what the page asks, and to tell it how an agent stands. */
+export const RULES = { digits: 6, inRow: 5, wait: 15 * MIN, perDay: 15, idle: 15 * MIN, longest: 720 * MIN, answer: 1000, message: 8000, handOver: 15000, look: 5000 }
 /** What the phone may do, chosen in the window on the computer. The first one holds until something else is chosen there. */
 export const LEVELS = ['status', 'read', 'answer', 'full']
+/** What each is called. */
+export const LEVEL_NAMES = { status: 'Status only', read: 'Read', answer: 'Read and answer', full: 'Full control' }
 export const levelOf = (x) => (LEVELS.includes(x) ? x : LEVELS[0])
 /** Whether that level allows what the other one is for: each has all of the ones before it. */
 export const allows = (level, need) => LEVELS.indexOf(level) >= LEVELS.indexOf(need)

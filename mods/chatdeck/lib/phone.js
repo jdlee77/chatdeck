@@ -6,7 +6,7 @@ import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { askNode, btn, ago, mono, fieldBox } from "./common.js";
 import { say, small, heading, chip, mark, frame, copyText } from "./parts.js";
 import { tellPhone } from "./phonenow.js";
-import { RULES, LEVELS } from "../bin/phonerules.mjs";
+import { RULES, LEVELS, LEVEL_NAMES } from "../bin/phonerules.mjs";
 
 export const openPhone = () => openOverlay({ mod: "chatdeck", props: { part: "phone" }, kind: "dialog", modal: true, width: 560, height: 690 });
 const ask = (...args) => askNode("phonedesk.mjs", args);
@@ -42,11 +42,11 @@ export function qrView(rows, px = 5) {
   return box;
 }
 
-/** What each level is called, and what it means. */
-const MAY = { status: ["Status only", "Names, states, task titles, a team's questions and the briefings. No conversations."],
-  read: ["Read", "Also what team members say, in their conversations and to each other. Files, commands and their output are left out, and so is what looks like a password or key: the common kinds, not every one. Your ordinary conversations stay on this computer."],
-  answer: ["Read and answer", "Also answer a team's questions. Anything that looks like a permission stays here: to push, merge, release, install or delete. So do ordinary conversations and new instructions."],
-  full: ["Full control", "Also write to any agent, skills with / included, and read all that the chat here shows: code, commands and ordinary conversations. Agents can run commands, so whoever has your phone and the PIN can do what you can do on this computer."] };
+/** What each level means. */
+const MAY = { status: "Names, states, task titles, a team's questions and the briefings. No conversations.",
+  read: "Also what team members say, in their conversations and to each other. Files, commands and their output are left out, and so is what looks like a password or key: the common kinds, not every one. Your ordinary conversations stay on this computer.",
+  answer: "Also answer a team's questions. Anything that looks like a permission stays here: to push, merge, release, install or delete. So do ordinary conversations and new instructions.",
+  full: "Also write to any agent, skills with / included, stop it, answer what it asks, permissions included, and read all that the chat here shows: code, commands and ordinary conversations. Agents can run commands, so whoever has your phone and the PIN can do what you can do on this computer." };
 export class Phone extends View {
   init(_p, cx) {
     this.p = props() ?? {}; this.st = undefined; this.busy = false; this.msg = null; this.edit = false;
@@ -81,7 +81,7 @@ export class Phone extends View {
         body.child(h_flex().gap(18).items_center().child(qrView(s.code ?? [])).child(v_flex().flex_1().min_w(0).gap(8)
           .child(text("1. Install Tailscale on your phone and sign in with the same account.")).child(text("2. Point the phone's camera at the code.")).child(text("3. Enter your PIN, and add the page to your home screen."))))
           .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.foreground).child(s.url)).child(copyText(t, this, "ph-copy", s.url)));
-        body.child(heading(t, "What the phone may do")).child(h_flex().gap(8).children(LEVELS.map((x) => chip(t, "ph-may-" + x, MAY[x][0], s.may === x, (_e, cx) => this.act(cx, async () => { const r = await ask("may", x); if (!r?.ok) this.msg = "That didn't work. Nothing is changed."; }))))).child(small(t, MAY[s.may]?.[1] ?? ""));
+        body.child(heading(t, "What the phone may do")).child(h_flex().gap(8).children(LEVELS.map((x) => chip(t, "ph-may-" + x, LEVEL_NAMES[x], s.may === x, (_e, cx) => this.act(cx, async () => { const r = await ask("may", x); if (!r?.ok) this.msg = "That didn't work. Nothing is changed."; }))))).child(small(t, MAY[s.may] ?? ""));
       }
       body.child(text("Last opened: " + (!s.lock.last ? "not yet" : ago(s.lock.last) === "now" ? "just now" : ago(s.lock.last) + " ago") + ". Wrong PINs in the last day: " + s.lock.wrong + "."))
         .child(text("It works while this computer is awake and Chatdeck is open."));

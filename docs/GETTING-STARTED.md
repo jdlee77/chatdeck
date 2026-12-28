@@ -260,11 +260,11 @@ A change counts from your next new conversation. While a Night Shift runs, you c
 
 Click **Reports** at the bottom of the sidebar. The first time, counting can take a minute or two.
 
-1. **Look at a week.** Click a bar to see that week, or **All weeks**. The dollar value is what the same use would cost without a subscription; you don't pay it.
-2. **Was Night Shift worth it?** You see what each task you kept really cost, with the work that came to nothing counted in. Click a shift to open its briefing.
+1. **Look at a week.** Click a bar to see that week, or **All weeks**. **Pay-per-use price** is what the same use would cost someone without a subscription. It isn't your bill: a subscription is a fixed price.
+2. **Was Night Shift worth it?** You see how many tokens each task you kept really took, with the work that came to nothing counted in. Click a shift to open its briefing.
 3. **Set a budget.** For each project, choose how much of your weekly limit it may use. The page warns you when it goes over. It doesn't stop anything.
 
-A project's share is an estimate: use in the Claude app or on another computer can't be told apart.
+A project's part of your weekly limit is **at most** what the page says. The Claude app and your other computers count in the same limit, and Chatdeck can't tell those apart.
 
 ## Let a team work while you're away
 
@@ -366,7 +366,7 @@ The [README](../README.md#night-shift) says more about what the team can and can
 
 ## Look in from your phone
 
-The **phone page** shows what is working, what needs you, how the Night Shift is going, and your last 12 Morning Briefings. Nothing can be started, stopped or merged there. It is off until you switch it on.
+The **phone page** shows what is working, what needs you, how the Night Shift is going, and your last 12 Morning Briefings. At first it only shows; what else it may do, you choose. It is off until you switch it on.
 
 Your phone reaches it through [Tailscale](https://tailscale.com/download), a separate app that makes a private network of your own devices. The page isn't on the internet.
 
@@ -403,7 +403,7 @@ When a team waits for you, the page says so and shows its questions with the cho
 2. Pick a choice or write your own, and tap **Next**.
 3. Check it, and tap **Send**.
 
-A question that sounds like a permission, such as to push, merge, release, install or delete, can only be answered on the computer. The Phone page window there shows what you last sent from the phone.
+A question that sounds like a permission, such as to push, merge, release, install or delete, can only be answered on the computer, unless you choose Full control. The Phone page window there shows what you last sent from the phone.
 
 ### Write to your agents
 
@@ -416,7 +416,12 @@ This is off at first. On the computer, open **Phone page** and choose **Full con
 - **Not the lead?** The page warns you once for each agent. The lead doesn't know what you tell a team member, so the two can work against each other. **Write to the lead instead** takes your text along.
 - **Push, merge, release, install or delete?** The page warns you, and you pull a slider to send it. It goes by words, so it sometimes asks for no good reason, and it can miss one.
 - With Full control you also see code, and a tap on a step shows the command and its output. Common kinds of passwords and keys stay hidden.
-- Permission prompts, Stop, files and photos are still only on the computer.
+- **It asks for something?** What the agent asks is at the bottom of its conversation, with the same choices as on the computer. To allow something, you pull the slider. A question of a team that sounds like a permission works the same way.
+- **Stop** is above the box while the agent works. Next to it are its **model and effort**. You don't have to choose them: where Jev or Frugal picks, the page says so. Tap the line only if you want something else.
+- **Messages that wait** have **Send now**, **Edit** and **Remove**.
+- Files, photos, and starting or stopping teams and Night Shifts are still only on the computer.
+
+**Want it to do less for now?** At the bottom of the main page, open **What this page may do**. You can go down a level or switch the page off. To allow more again, you need the computer.
 
 ### Good to know
 
@@ -534,7 +539,7 @@ Your conversations belong to Claude Code and stay where they are. Leave `.config
 - **Reset List:** small tasks written down before you run out of usage, for a shift to do later.
 - **Morning Briefing:** what a Night Shift tells you when it ends.
 - **Night View:** the dark screen that shows a Night Shift at work.
-- **Phone page:** a page on your phone that shows how things are going. It can't change anything, except answer a team's questions if you allow that.
+- **Phone page:** a page on your phone that shows how things are going. At first it only shows. If you allow it, you can also answer and control your agents there.
 - **Tailscale:** a separate app that connects your own devices privately. Only the phone page needs it.
 - **Skill:** instructions that Claude uses when a task fits.
 - **Plugin:** a package of skills, sometimes with programs or connections.

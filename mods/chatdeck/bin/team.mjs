@@ -76,7 +76,7 @@
 //   team task order <id> <id> ...     these come first, in this order (team task next and the board follow it)
 //   team ask "<question>" [--options "a|b"] a question for the person, collected in Coordination (the lead; a member may too, 3 open at most, labelled with the asker)
 //   team ask --style card|checklist --headline "<at most 80>" [--why "<at most 200>"] --option "label :: what happens" ... [--details <file>]: you pick the layout (card: one choice of 2-4; checklist: pick any of 3-12)
-//   team questions [--all] | team answer <id> "<answer>" [--phone]   --phone: it comes from the phone page (bin/phoneanswer.mjs): never a permission, and only while the question is open
+//   team questions [--all] | team answer <id> "<answer>" [--phone [--permission]]   --phone: it comes from the phone page (bin/phoneanswer.mjs), and only while the question is open: never a permission, unless the person confirmed that there with Full control (--permission)
 //   team perms [--apply <rule,...>] [--remove <rule,...>]   permission rules proposed from what members ran
 //   team send|report|task add ... --context <file[:120-180],...>  sources for the receiver, with an optional line hint to start at
 //   team context <member> [--since <task id|iso time>] [--last 40] [--max 12000]  what a member actually did, from its conversation
@@ -1923,7 +1923,7 @@ async function main() {
   }
   if (cmd === 'questions') { const swept = sweepQuestions(teamId).map((q) => q.id), all = has('--all'); out(questionsOf(teamId).filter((q) => all || q.status === 'open').map(asShaped).map(({ converted, ...q }) => ({ ...q, ...(q.status === 'open' && q.deadline && Date.parse(q.deadline) <= Date.now() ? { overdue: true } : {}), ...(swept.includes(q.id) ? { note: 'deadline passed: took the default, go ahead and tell the person' } : {}) }))); return }
   if (cmd === 'answer') {
-    const phone = has('--phone')
+    const phone = has('--phone'), sure = has('--permission')
     const qid = argv.shift(); const text = argv.join(' ').trim()
     if (!qid || !text) fail('answer needs a question id and the answer')
     // Recorded now, delivered later: answers that follow each other reach the lead as ONE message (the watchdog sends it once no new answer came for answer_debounce seconds), so nine answers wake it once.
@@ -1932,7 +1932,7 @@ async function main() {
     const q0 = questionsOf(teamId).find((x) => x.id.toLowerCase() === qid.toLowerCase())
     let answerText = text, madeTasks = []
     if (phone && (!q0 || q0.status !== 'open')) fail(qid + ' is not open any more')
-    if (phone && deskOnly(q0)) fail(q0.id + ' reads like a permission: it is only answered at the computer (Coordination, Questions for you)')
+    if (phone && !sure && deskOnly(q0)) fail(q0.id + ' reads like a permission: it is only answered at the computer (Coordination, Questions for you)')
     // A ship card (team ship): only the person answers it. Release records the approval `team release` takes; Not yet records nothing.
     if (q0 && q0.ship) {
       if (!byPersonCall) fail(q0.id + ' is the ship card: only the person answers it (Coordination, Questions for you). It is the one approval to release; nobody answers it for them.')
@@ -1952,7 +1952,7 @@ async function main() {
       if (q0.round) for (const n of pk.picks) { const it = (q0.round.items || []).find((x) => x.n === n); if (it) madeTasks.push(addTask(teamId, { title: it.title, brief: it.brief || ('Picked in ' + q0.id + ' (round: ' + q0.round.topic + '). Data and the numbered list: spec ' + q0.round.spec + '.'), spec: q0.round.spec, request: q0.round.request }, myName || 'you')) }
       answerText = (pk.picks.length ? pk.picks.map((n) => (q0.options || [])[n - 1]).join('; ') : 'none') + (madeTasks.length ? ' → tasks ' + madeTasks.map((x) => x.id).join(', ') + ' (request ' + q0.round.request + ')' : '')
     }
-    const q = updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(phone ? { phone: true } : {}), ...(madeTasks.length ? { round: { ...q0.round, tasks: madeTasks.map((x) => x.id) } } : {}) })
+    const q = updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(phone ? { phone: true } : {}), ...(phone && sure ? { permission: true } : {}), ...(madeTasks.length ? { round: { ...q0.round, tasks: madeTasks.map((x) => x.id) } } : {}) })
     if (!q) fail('no question ' + qid)
     log(teamId, { kind: 'answer', from: 'you', to: 'lead', text: q.id + ': ' + answerText, question: q.id, ...(phone ? { phone: true } : {}) })
     ensureWatchdog(teamId)

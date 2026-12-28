@@ -10,7 +10,7 @@ import { splitBlocks, fenced, copyBtn, copyWith, fullText, fullBlock, fullStep, 
 import { merge as mergeCmds } from "../bin/commands.mjs";
 import { ownRows } from "../bin/slash.mjs";
 import { useCx, putText, sendMessage, sendOrQueue, statusOf, folderOf, sendingOf, clearSending, inTranscript, lastSentOf, overlaps, isPast, pastOf, resumePast, parseSuggestion, parseActivity, parseRelay } from "./common.js";
-import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, rawDialog, looksLikeDialog, recordDialogMiss, answerDialog, noteDialog, resolvedElsewhere, setView, openConvo,
+import { S, setS, patchS, currentAddress, convos, isCoord, viewOf, transcriptPath, transcript, bridge, verdicts, send, keysTo, interrupt, screen, parseDialog, readDialog, queueOp, answerDialog, resolvedElsewhere, setView, openConvo,
   statusColor, statusWord, btn, iconBtn, ICON, effortName, mono, hhmm, isClaudeTerm, nameOf, digestFloats, dot, onScreen } from "./common.js";
 
 // Markdown drops anything shaped like an HTML tag, so placeholders such as "<answer>" or "<title>" in agents' and team
@@ -198,12 +198,7 @@ export class Chat extends View {
     if (st === "blocked" && !this.readingScreen && Date.now() - (this.dlgAt || 0) > 800) {
       this.readingScreen = true; this.dlgAt = Date.now();
       cx.spawn(async (cx) => {
-        const text = await screen(addr);
-        let d = parseDialog(text);
-        // A prompt the parser can't read still shows the terminal's text (never just "waiting for you"), and is saved once for fixing the parser.
-        if (!d) { d = rawDialog(text); const k = addr + ":" + (d ? d.question : ""); if (d && looksLikeDialog(text) && this.missKey !== k) { this.missKey = k; recordDialogMiss(addr, text, d.question); } }
-        this.readingScreen = false;
-        noteDialog(addr, d);
+        const d = await readDialog(addr); this.readingScreen = false;
         if (addr === this.addr && JSON.stringify(d) !== JSON.stringify(this.dialog)) { this.dialog = d; cx.notify(); }
       });
     } else if (st !== "blocked") { resolvedElsewhere(addr); if (this.dialog) { this.dialog = null; cx.notify(); } }
@@ -311,21 +306,7 @@ export class Chat extends View {
     cx.notify();
   }
 
-  queueOp(op, id, cx) {
-    const q = [...(S("queue", {})[this.addr] || [])];
-    const i = q.findIndex((x) => x.id === id);
-    if (i < 0) return;
-    if (op === "remove") q.splice(i, 1);
-    if (op === "up" && i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]];
-    if (op === "edit") { putText(this.input, q[i].text); q.splice(i, 1); }
-    if (op === "now") {
-      const [item] = q.splice(i, 1);
-      const st = this.status();
-      sendMessage(this.addr, item.text, { id: item.id, force: true, interrupt: st === "working", typed: item.typed, retry: item.typed }); // typed: already in the terminal, only Enter is needed
-    }
-    patchS("queue", this.addr, q.length ? q : undefined);
-    cx.notify();
-  }
+  queueOp(op, id, cx) { const text = queueOp(this.addr, op, id); if (op === "edit" && text != null) putText(this.input, text); cx.notify(); }
 
   // Drives Claude Code's own /rewind: picks the message, then the kind of restore.
   rewind(item, mode, then, cx) {
@@ -776,7 +757,7 @@ export class Chat extends View {
     if (q.length) {
       const failedN = q.filter((x) => x.failed).length;
       body.push(h_flex().self_end().gap(10).items_center().text_size(12).text_color(t.dim).child(q.length + " queued · " + (failedN ? "one didn't send" : "sends when this turn ends"))
-        .child(btn(t, "q-all", "Send all now", (_e, cx) => { const all = q.map((x) => x.text).join("\n\n"); patchS("queue", addr, undefined); sendMessage(addr, all, { force: true, interrupt: this.status() === "working" }); })));
+        .child(btn(t, "q-all", "Send all now", (_e, cx) => this.queueOp("all", null, cx))));
       q.forEach((m, i) => body.push(v_flex().self_end().max_w("72%").items_end().gap(4)
         .child(div().rounded_tl(14).rounded_tr(14).rounded_bl(14).rounded_br(4).border(1).border_dashed().border_color(m.failed ? t.blocked : t.dim).py(10).px(14).text_size(14).text_color(t.muted).child(m.text))
         .child(h_flex().gap(4).items_center().child(div().text_size(11).text_color(m.failed ? t.blocked : t.dim).child(m.failed ? "Couldn't send: " + m.failed : "Queued " + (i + 1) + " of " + q.length))

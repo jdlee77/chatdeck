@@ -4,6 +4,8 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 
 ## Unreleased
 
+- **Reports no longer looks like a bill.** Weeks, projects and shifts are in tokens. The dollar figure is one tile, "Pay-per-use price, not your bill". A project's part of the weekly limit says "at most", because the Claude app and other computers count in the same limit.
+- **Control a conversation from the phone.** With Full control you can answer what an agent asks, permissions included, stop it, see to the messages that wait, and change its model and effort. Permissions need a slider. You can also turn down what the page may do, or switch it off, from the phone.
 - **Write to your agents from the phone.** With Full control, chosen in the Phone page window, you can write to any agent and use its skills with `/`. The page warns when the agent isn't the lead, and has a slider for messages about pushing, merging, releasing, installing or deleting. You also see code, commands and your ordinary conversations. Off at first.
 - **Answer a team's questions from the phone.** Pick a choice or write your own, look at it once more, and send. Off until you choose Read and answer in the Phone page window, which lists what was answered. Questions that read like a permission stay on the computer.
 - **Read what your agents say, on the phone.** Tap a team member for its conversation, or the line between two for their messages. Off until you choose Read in the Phone page window. Code, commands and output are left out, and what looks like a password or key is hidden.
