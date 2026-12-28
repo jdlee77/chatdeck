@@ -158,6 +158,14 @@ const has = (k) => { const i = argv.indexOf(k); if (i < 0 || i >= reach()) retur
 const dryFlag = () => { const a = has('--dry'), b = has('--dry-run'); return a || b } // both spellings, everywhere
 // A flag the command doesn't know is a mistyped one: it would be dropped, or become part of the text.
 const noStray = (what, flags) => { const s = argv.filter((x) => /^--[a-z][a-z-]*$/i.test(x)); if (s.length) fail(what + ' does not know ' + s.join(', ') + '. Flags: ' + (flags || 'none') + '. Quote a text that holds one') }
+/** --since, the same everywhere: 90m, 12h, 14d, 2w or a date → ISO time. Anything else is refused: compared as text, it would find nothing. */
+const sinceOf = (v) => {
+  const m = /^(\d+)\s*(m|min|h|d|w)$/i.exec(String(v).trim()), at = m ? new Date(Date.now() - Number(m[1]) * { m: 60e3, min: 60e3, h: 3600e3, d: 86400e3, w: 7 * 86400e3 }[m[2].toLowerCase()]).toISOString() : parseWhen(v)
+  if (!at) fail('--since is 90m, 12h, 14d, 2w or a date like 2026-12-21, not "' + v + '"'); return at
+}
+/** A time that is still to come, from a flag. */
+const whenAhead = (v, name) => { const at = parseWhen(v); if (!at) fail(name + ' needs a time: 7d, 3h, 30m, or a date like "2026-12-21 09:00" (your local time)'); if (Date.parse(at) <= Date.now()) fail(name + ' ' + v + ' has passed already'); return at }
+const localTime = (iso, from = 0) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(from, 16).replace('T', ' ') : String(iso).slice(from, 16) } // as the clock on the wall shows it
 const out = (x) => process.stdout.write((typeof x === 'string' ? x : JSON.stringify(x, null, 2)) + '\n')
 // A refusal goes back to whoever ran the command, agent or person, with the exact error, the command as they ran it,
 // the right form, and the fact that nothing was sent or changed, so they can fix it and run it again.
@@ -179,7 +187,7 @@ const fail = (m) => {
 }
 
 function hc(args) {
-  const r = hcSpawn(args)
+  const r = hcSpawn(args, { timeout: 60000, killSignal: 'SIGKILL' }) // one that never answers counts as failed
   return { code: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' }
 }
 const hcJson = (args) => { const r = hc([...args, '--json']); try { return JSON.parse(r.stdout) } catch { return null } }
@@ -1032,9 +1040,11 @@ function conversationExcerpt(teamId, who, { since, until, last = 40, max = 12000
 async function main() {
   // --after-reset: hold this send or start until the 5-hour usage limit resets; the watchdog runs it then.
   const afterReset = has('--after-reset')
+  if (afterReset && !['send', 'start', 'scout'].includes(cmd)) fail('--after-reset holds a team send, start or scout until the usage limit resets; team ' + cmd + ' would run now')
   const rawArgs = argv.slice()
   // --help anywhere prints the help for the command and does nothing else: never a task titled "x --help" (A1).
   if (argv.includes('--help') && cmd !== 'check' && cmd !== 'help') { const topic = cmd === 'task' ? 'board' : cmd; out(HELP[topic] || usageFor(cmd) || HELP_LINE); return }
+  if (cmd === 'help' && argv[0] && argv[0].toLowerCase() === 'task') argv[0] = 'board'
   if (cmd === 'help' && argv[0] && HELP[argv[0].toLowerCase()]) { out(HELP[argv[0].toLowerCase()]); return }
   if (cmd === 'help' && argv[0]) { out('No topic "' + argv[0] + '". Topics: ' + Object.keys(HELP).join(', ') + '. "team help" alone lists every command.'); return }
   if (!cmd || cmd === 'help' || cmd === '--help') { out(readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n')); return }
@@ -1055,6 +1065,7 @@ async function main() {
       const r = spawnSync(cmd0, run.slice(1), { encoding: 'utf8', timeout: 60000, cwd: ent.dir })
       out({ ok: r.status === 0, output: ((r.stdout || '') + (r.stderr || '')).trim().slice(0, 400) }); return
     }
+    if (argv.length) fail('team micro | micro list | micro run <id> <n>, not "' + argv.join(' ') + '"')
     out(ensureTools()); return
   }
   // team unhandled            what Chatdeck met and didn't recognise or handle (a tool, a state, a prompt, a manifest), newest first
@@ -1074,14 +1085,15 @@ async function main() {
   // team dev [on|off]: developer mode, for people who work on Chatdeck itself (self-heal, the System area, the Chatdeck team).
   if (cmd === 'dev') {
     if (argv[0] === 'on' || argv[0] === 'off') { setDeveloper(argv[0] === 'on'); out('Developer mode is ' + argv[0] + '.' + (argv[0] === 'on' ? ' Self-heal starts within a minute and System appears in the sidebar.' : ' Self-heal stops and System is hidden; its teams and branches are kept.')); return }
+    if (argv.length) fail('team dev on | off')
     out('Developer mode is ' + (developerOn() ? 'on' : 'off') + (process.env.CHATDECK_DEVELOPER ? ' (CHATDECK_DEVELOPER=' + process.env.CHATDECK_DEVELOPER + ')' : ' (' + configFile() + ')') + '. team dev on|off changes it.'); return
   }
   // team heal ...: bin/heal.mjs does the work (the daemon is a micro tool, tools/heal).
   if (cmd === 'heal') {
     // Turning on auto-install of LOW-tier fixes is the person's call: the lead after the person said yes, or the person. A convention like team policy add (the calling terminal's label).
     if (argv[0] === 'set' && /^tier_install=(on|true|yes|1)\b/i.test(String(argv[1] || '')) && myTerm && labelsOf(myTerm).team && labelsOf(myTerm).role !== 'lead') fail('tier_install=on is for the person to turn on (or the lead, after they said yes): ask your lead with team report "..."')
-    const r = spawnSync(process.execPath, [join(MOD_DIR, 'bin', 'heal.mjs'), ...(argv.length ? argv : ['status'])], { encoding: 'utf8', timeout: 120000 })
-    out((r.stdout || '') + (r.stderr || '')); if (r.status) process.exitCode = r.status; return
+    const r = spawnSync(process.execPath, [join(MOD_DIR, 'bin', 'heal.mjs'), ...(argv.length ? argv : ['status'])], { encoding: 'utf8', ...(argv[0] === 'retest' ? {} : { timeout: 120000 }) })
+    out((r.stdout || '') + (r.stderr || '') + (r.status === null ? 'team heal was stopped before it finished (' + ((r.error && r.error.code) || r.signal) + ')' : '')); if (r.status !== 0) process.exitCode = r.status || 1; return
   }
   // R6: team autoresume [status] | on | off | cap <n>: the team's own opt-in for resuming members by itself (bin/autoresume.mjs). Spends tokens, so it is the person's call: not for a member.
   if ((cmd === 'autoresume' || cmd === 'idleclose') && !teamInfo(teamId)) fail('no team ' + (teamId || '') + ': give --team <id>')
@@ -1116,7 +1128,7 @@ async function main() {
     // Turning the feed on, and pointing it at an address that is not on this computer, are the person's calls, not a member's.
     if (myTerm && labelsOf(myTerm).team && ((argv[0] === 'on') || (argv[0] === 'set' && /^(allow_remote|url)=/i.test(String(argv[1] || ''))))) fail('this is for the person to set: ask your lead with team report "..."')
     const r = spawnSync(process.execPath, [join(MOD_DIR, 'bin', 'aw.mjs'), ...(argv.length ? argv : ['status'])], { encoding: 'utf8', timeout: 30000 })
-    out((r.stdout || '') + (r.stderr || '')); if (r.status) process.exitCode = r.status; return
+    out((r.stdout || '') + (r.stderr || '') + (r.status === null ? 'team aw was stopped before it finished (' + ((r.error && r.error.code) || r.signal) + ')' : '')); if (r.status !== 0) process.exitCode = r.status || 1; return
   }
   // team memguard [set key=value]: kept from 0.1.16's first draft; it is "team micro" for the memory guard.
   if (cmd === 'memguard') {
@@ -1127,6 +1139,7 @@ async function main() {
       if (r.status !== 0) fail((r.stderr || r.stdout || 'could not change the setting').trim())
       out({ ok: true, note: r.stdout.trim() }); return
     }
+    if (argv.length) fail('team memguard | memguard set key=value')
     out(ensureTools()); return
   }
   if (cmd === 'teams') {
@@ -1212,7 +1225,7 @@ async function main() {
     return
   }
   if (cmd === 'rename') {
-    const id = explicitTeam; const name = argv.join(' ').trim()
+    noStray('rename', '--team <id>'); const id = explicitTeam; const name = argv.join(' ').trim()
     const info = id && teamInfo(id)
     if (!info || !name) fail('rename needs --team <id> and a new name')
     setTeam(id, { name })
@@ -1270,12 +1283,14 @@ async function main() {
     const flags = { json: has('--json'), by: has('--day') ? 'day' : has('--marker') ? 'marker' : 'week', git: has('--no-git') ? false : undefined }
     has('--week'); flags.since = flag('--since')
     flags.all = has('--all'); flags.team = flag('--team'); flags.days = flag('--days')
+    if (!flags.all && !teamId) fail('no team: pass --team <id>, or --all'); if (teamId && !flags.all && !existsSync(dirOf(teamId))) fail('no such team: ' + teamId)
     try { const r = runStats(teamId, argv, flags); out(r) } catch (e) { fail(String(e.message || e)) }
     return
   }
   // team jev stats: how Jev's picks turned out (counts by model and effort, how often it fell back, and how the tasks ended).
   if (cmd === 'jev') {
     if ((argv[0] || 'stats') !== 'stats') fail('team jev stats [--json]')
+    if (!teamId) fail('no team: pass --team <id>'); if (!existsSync(dirOf(teamId))) fail('no such team: ' + teamId)
     const jevLog = readLogSince(dirOf(teamId), '0000-01-01T00:00:00Z')
     const S = statsOf(jevLog, boardOf(teamId).tasks)
     const RC = reuseCounts(jevLog, { from: 0, to: Infinity }) // T210 item 9: why the reuse check did not run, offers, resumes
@@ -1295,7 +1310,7 @@ async function main() {
   // --session <id|path>: the same report for any one Claude Code conversation, team or not.
   if (cmd === 'cost') {
     const sinceArg = flag('--since'), sessionArg = flag('--session'), asJson = has('--json')
-    const since = !sinceArg ? null : /^\d+d$/.test(sinceArg) ? new Date(Date.now() - parseInt(sinceArg) * 86400000).toISOString() : /^\d+h$/.test(sinceArg) ? new Date(Date.now() - parseInt(sinceArg) * 3600000).toISOString() : sinceArg
+    const since = sinceArg ? sinceOf(sinceArg) : null
     const inputs = []
     if (sessionArg) {
       const p = existsSync(sessionArg) ? sessionArg : transcriptOf(sessionArg)
@@ -1381,7 +1396,7 @@ async function main() {
   const HELD_NOTE = 'Held for the lead: it is idle, and a report that asks nothing goes out with the next ones, within about ' + Math.round(REPORT_HOLD_MS / 60000) + ' minutes. Something it must see at once: add --now. If you have another task on the board, take it now instead of waiting.'
 
   if (cmd === 'smoke') { // team smoke: render every part of the mod in a scratch copy (bin/smoke.mjs); `team help verify` says what it can and cannot show
-    const { smoke, report } = await import('./smoke.mjs'), pi = argv.indexOf('--part'), mi = argv.indexOf('--mod'), r = smoke({ parts: pi >= 0 ? String(argv[pi + 1] || '').split(',') : null, mod: mi >= 0 ? resolve(argv[mi + 1]) : undefined })
+    const { smoke, report } = await import('./smoke.mjs'), part = flag('--part'), mod = flag('--mod'), r = smoke({ parts: part ? part.split(',') : null, mod: mod ? folderArg(mod, '--mod') : undefined })
     out(argv.includes('--json') ? r : report(r)); if (!r.ok) process.exitCode = 1; return
   }
   // team scout <topic>: one read-only haiku helper maps the files, symbols and line references a topic needs into a shared context file;
@@ -1393,7 +1408,7 @@ async function main() {
       let fs = []; try { fs = readdirSync(dirS).filter((f) => f.endsWith('.md')).map((f) => ({ file: join(dirS, f).replace(/\\/g, '/'), kb: Math.round(statSync(join(dirS, f)).size / 102.4) / 10, at: statSync(join(dirS, f)).mtime.toISOString() })) } catch {}
       out(fs.length ? fs : 'No scout files yet. team scout "<topic>" makes one.'); return
     }
-    const nameS = flag('--name'), hint = flag('--files')
+    const nameS = flag('--name'), hint = flag('--files'); noStray('scout', '--files, --name, --after-reset')
     const topic = argv.join(' ').trim()
     if (!topic) fail('scout needs a topic: team scout "<what the next members need to know about>" [--files "<where to look>"] [--name <member>]')
     const slugS = topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'topic'
@@ -1608,8 +1623,7 @@ async function main() {
   // T94: offline tuning report. Replays logged nudges against candidate timers; prints a recommendation, changes nothing.
   if (cmd === 'tune') {
     if (!has('--replay')) fail('team tune needs --replay: team tune --replay [--since 14d] [--all] [--json]')
-    const sinceArg = flag('--since') || '14d', m = /^(\d+)([dh])$/.exec(sinceArg), since = m ? Date.now() - Number(m[1]) * (m[2] === 'd' ? 86400000 : 3600000) : Date.parse(sinceArg)
-    if (!(since > 0)) fail('--since is 14d, 12h or an ISO time')
+    const sinceArg = flag('--since') || '14d', since = Date.parse(sinceOf(sinceArg))
     const ids = has('--all') ? readdirSync(join(HOME, 'chatdeck-data', 'teams')).filter((d) => !d.startsWith('selftest-')) : [teamId]
     const wk = []; for (const i of ids) wk.push(...readWakes(i, since))
     const rep = replayOf(wk)
@@ -1633,26 +1647,23 @@ async function main() {
   }
   if (cmd === 'approvals') {
     if (!has('--auto')) fail('team approvals --auto [--since 1d] [--all] [--json]')
-    const sinceArg = flag('--since') || '1d', m = /^(\d+)([dh])$/.exec(sinceArg), since = m ? Date.now() - Number(m[1]) * (m[2] === 'd' ? 86400000 : 3600000) : Date.parse(sinceArg)
-    if (!(since > 0)) fail('--since is 1d, 12h or an ISO time')
+    const sinceArg = flag('--since') || '1d', since = Date.parse(sinceOf(sinceArg))
     const ids = has('--all') ? readdirSync(join(HOME, 'chatdeck-data', 'teams')).filter((d) => !d.startsWith('selftest-')) : [teamId]
     const L = ids.flatMap((i) => readAuto(HOME, i, since).map((x) => ({ team: i, ...x }))).sort((a, b) => (a.t < b.t ? -1 : 1))
     if (has('--json')) { out({ since: new Date(since).toISOString(), entries: L }); return }
     const ap = L.filter((x) => x.verdict === 'approve').length
     process.stdout.write('Auto-approval, ' + (ids.length === 1 ? 'team ' + ids[0] : ids.length + ' teams') + ', since ' + sinceArg + ': ' + ap + ' approved, ' + (L.length - ap) + ' sent to the person.\n'
-      + L.map((x) => x.t.slice(5, 16).replace('T', ' ') + '  ' + (x.verdict === 'approve' ? 'APPROVED ' : 'person   ') + ' ' + (ids.length > 1 ? x.team + '/' : '') + x.member + '  ' + x.tool + '  tier ' + x.tier + ' ' + (x.rule || '') + ': ' + String(x.reason || '').slice(0, 100) + '\n      ' + String(x.input || '').replace(/\s+/g, ' ').slice(0, 220)).join('\n') + (L.length ? '\n' : ''))
+      + L.map((x) => localTime(x.t, 5) + '  ' + (x.verdict === 'approve' ? 'APPROVED ' : 'person   ') + ' ' + (ids.length > 1 ? x.team + '/' : '') + x.member + '  ' + x.tool + '  tier ' + x.tier + ' ' + (x.rule || '') + ': ' + String(x.reason || '').slice(0, 100) + '\n      ' + String(x.input || '').replace(/\s+/g, ' ').slice(0, 220)).join('\n') + (L.length ? '\n' : ''))
     return
   }
   if (cmd === 'usage' && has('--prompts')) {
-    const sinceArg = flag('--since') || '7d', m = /^(\d+)([dh])$/.exec(sinceArg), since = m ? Date.now() - Number(m[1]) * (m[2] === 'd' ? 86400000 : 3600000) : Date.parse(sinceArg)
-    if (!(since > 0)) fail('--since is 7d, 12h or an ISO time')
+    const sinceArg = flag('--since') || '7d', since = Date.parse(sinceOf(sinceArg)), all = has('--all')
     let ents = []; try { ents = parseLines(readFileSync(join(HOME, 'chatdeck-data', 'approvals.jsonl'), 'utf8')) } catch {}
-    const rep = promptsRollup(ents, { from: since, team: has('--all') ? null : teamId })
-    out(has('--json') ? rep : promptsText(rep, (has('--all') ? 'all teams' : 'team ' + teamId) + ', since ' + sinceArg)); return
+    const rep = promptsRollup(ents, { from: since, team: all ? null : teamId })
+    out(has('--json') ? rep : promptsText(rep, (all ? 'all teams' : 'team ' + teamId) + ', since ' + sinceArg)); return
   }
   if (cmd === 'usage' && has('--wakes')) {
-    const sinceArg = flag('--since') || '7d', m = /^(\d+)([dh])$/.exec(sinceArg), since = m ? Date.now() - Number(m[1]) * (m[2] === 'd' ? 86400000 : 3600000) : Date.parse(sinceArg)
-    if (!(since > 0)) fail('--since is 7d, 12h or an ISO time')
+    const sinceArg = flag('--since') || '7d', since = Date.parse(sinceOf(sinceArg))
     const ids = has('--all') ? readdirSync(join(HOME, 'chatdeck-data', 'teams')).filter((d) => !d.startsWith('selftest-')) : [teamId]
     const wk = [], lg = []
     for (const i of ids) { wk.push(...readWakes(i, since)); lg.push(...readLog(i).filter((e) => Date.parse(e.t) >= since)) }
@@ -1663,7 +1674,7 @@ async function main() {
   if (cmd === 'holds') {
     const cancel = flag('--cancel')
     if (cancel) { const was = holdsOf(teamId).find((x) => x.id === cancel.toUpperCase()); if (was && was.status !== 'held') fail(was.id + ' is no longer held: it ' + (was.status === 'cancelled' ? 'was cancelled' : 'already ran')); const h = updateHold(teamId, cancel.toUpperCase(), { status: 'cancelled', doneAt: now() }); if (!h) fail('no hold ' + cancel); log(teamId, { kind: 'hold', from: myName, to: h.args[0], text: 'cancelled ' + h.id }); out({ cancelled: h.id }); return }
-    out(holdsOf(teamId).filter((h) => has('--all') || h.status === 'held')); return
+    const all = has('--all'); noStray('holds', '--all, --cancel <id>'); out(holdsOf(teamId).filter((h) => all || h.status === 'held')); return
   }
   // Questions only the person can answer: members send theirs to the lead; the lead collects them here.
   // team check: run a command as a check and record it. The gate reads the inner command as if it were run directly (bin/gaterules.mjs).
@@ -1677,8 +1688,8 @@ async function main() {
     process.stdout.write(r.output)
     const line = lineOf(argvCheck)
     const rec = { at: now(), member: myName, task: mine[0] ? mine[0].id : null, cmd: redact(line).slice(0, 300), exit: r.exit, tail: tailOf(r.output).split('\n').map(redact).join('\n'), cwd, top, head: top ? headOf(top) : null, tree: top ? treeFingerprint(top) : null, treeBefore: before, ms: r.ms, ...(argvCheck.length === 1 ? { line: argvCheck[0] } : { argv: argvCheck }) }
-    let id = null; if (teamId) { try { id = recordCheck(checksFile(dirOf(teamId), myName), rec) } catch {} }
-    process.stderr.write('\nteam check: exit ' + r.exit + (r.signal ? ' (' + r.signal + ')' : '') + ', ' + Math.round(r.ms / 100) / 10 + ' s' + (id ? ', recorded as ' + id + (rec.task ? ' for ' + rec.task : '') : ', not recorded (no team)') + '\n')
+    let id = null, lost = 'no team'; if (teamId) { try { id = recordCheck(checksFile(dirOf(teamId), myName), rec) } catch (e) { lost = String(e.message || e) } }
+    process.stderr.write('\nteam check: exit ' + r.exit + (r.signal ? ' (' + r.signal + ')' : '') + ', ' + Math.round(r.ms / 100) / 10 + ' s' + (id ? ', recorded as ' + id + (rec.task ? ' for ' + rec.task : '') : ', NOT recorded (' + lost + ')') + '\n')
     process.exit(r.exit)
   }
   // T211 item 2: team test <script...>: each test runs alone under a stripped environment (PATH, HOME, TMPDIR, a fresh temp HERDR_APP_HOME,
@@ -1697,8 +1708,8 @@ async function main() {
       process.stdout.write(r.output)
       const rel = file.startsWith(top + '/') ? file.slice(top.length + 1) : file
       const rec = { at: now(), member: myName, task: mine[0] ? mine[0].id : null, cmd: 'team test ' + rel, exit: r.exit, tail: tailOf(r.output).split('\n').map(redact).join('\n'), cwd: top, top, head: headOf(top), tree: treeFingerprint(top), ms: r.ms, argv: ['node', rel], clean: true }
-      let id = null; if (teamId) { try { id = recordCheck(checksFile(dirOf(teamId), myName), rec) } catch {} }
-      lines.push((r.exit === 0 ? 'ok   ' : 'FAIL ') + rel + ' (exit ' + r.exit + ', ' + Math.round(r.ms / 100) / 10 + ' s' + (id ? ', ' + id : '') + ')')
+      let id = null, lost = 'no team'; if (teamId) { try { id = recordCheck(checksFile(dirOf(teamId), myName), rec) } catch (e) { lost = String(e.message || e) } }
+      lines.push((r.exit === 0 ? 'ok   ' : 'FAIL ') + rel + ' (exit ' + r.exit + ', ' + Math.round(r.ms / 100) / 10 + ' s' + (id ? ', ' + id : teamId ? ', NOT recorded: ' + lost : '') + ')')
       if (r.exit) worst = r.exit
     }
     process.stderr.write('\nteam test (clean environment, temp HERDR_APP_HOME):\n' + lines.join('\n') + '\n')
@@ -1734,7 +1745,7 @@ async function main() {
   }
   let shipCtx = null
   if (cmd === 'ship') {
-    const dryShip = has('--dry') || has('--dry-run')
+    const dryShip = dryFlag(); noStray('ship', '--dry')
     const branches = argv.filter((a) => !a.startsWith('--'))
     if (!branches.length) fail('team ship needs the branches: team ship feat/a fix/b [--dry]. They are merged in that order onto the installed commit, tested, installed and smoke-checked.')
     const repo = gitTop(process.cwd()); if (!repo) fail('run it from the repository (your worktree)')
@@ -1749,9 +1760,12 @@ async function main() {
   }
   // team install-dev / team release: outward steps as commands. The permission is read here, from the person's decisions, as the gate reads it.
   if (cmd === 'install-dev' || cmd === 'release') {
+    if (cmd === 'release' && dryFlag()) fail('team release has no dry run: it would push, open the PR and release. team install-dev <branch> --dry-run runs the tests and a scratch install')
+    { const known = cmd === 'release' ? ['--as', '--wait', '--resume', '--fresh'] : ['--dry', '--dry-run', '--base', '--force', '--skip-tests', '--replace', '--resume', '--fresh'], s = argv.filter((x) => /^--/.test(x) && !known.includes(x)); if (s.length) fail(cmd + ' does not know ' + s.join(', ') + '. Flags: ' + known.join(', ')) }
+    if (!gitTop(process.cwd())) fail('run it from the repository (your worktree)') // before a permission is counted as used
     const kinds = allowedKinds(readJson(join(dirOf(teamId), 'decisions.json'), []))
     const needed = cmd === 'release' ? KINDS_NEEDED : ['install']
-    let dry = cmd === 'install-dev' && (has('--dry-run') || has('--dry')), dryFallback = null
+    let dry = cmd === 'install-dev' && dryFlag(), dryFallback = null
     let missing = dry ? [] : needed.filter((k) => !kinds.has(k)), usedPolicy = null
     const as = flag('--as'), baseRef = flag('--base'), waitMin = Number(flag('--wait')) || undefined, force = has('--force'), skipTests = has('--skip-tests')
     const arg = argv.find((a) => !a.startsWith('--')) // the branch or the version: after the flags, so a flag's value is not taken for it
@@ -1769,7 +1783,7 @@ async function main() {
     const repo = gitTop(process.cwd()); if (!repo) fail('run it from the repository (your worktree)')
     // B6: without --base, install-dev starts from what the last install-dev recorded (installed.json), so the installed state never has to be rebuilt by hand.
     // T208: two installs at once both read installed.json before either wrote it; the lock covers read, check, copy and write.
-    if (cmd === 'install-dev') { const lk = acquireLock(HOME); if (!lk.ok) fail(lk.text); process.on('exit', lk.release) }
+    if (cmd === 'install-dev') { const lk = acquireLock(HOME); if (!lk.ok) { if (shipCtx) { const { finishShip } = await import('./ship.mjs'); finishShip(shipCtx.repo, shipCtx.path, shipCtx.branch, false) } fail(lk.text) } process.on('exit', lk.release) }
     const prevInstall = cmd === 'install-dev' ? readInstalled() : null
     const recorded = prevInstall && prevInstall.commit && spawnSync('git', ['-C', repo, 'cat-file', '-e', prevInstall.commit + '^{commit}']).status === 0 ? prevInstall.commit : null
     const useBase = baseRef || (shipCtx && shipCtx.base) || recorded || undefined
@@ -1785,7 +1799,7 @@ async function main() {
       ? runRelease(repo, arg, { as, waitMin, journal: jr })
       : installDev(repo, arg, HOME, { base: useBase, force, replace: has('--replace'), installed: cmd === 'install-dev' && prevInstall ? prevInstall.commit : null, dryOnly: dry, skipTests, journal: jr })
     if (jr) { jr.finish(r.ok); if (jr.resumed) r.steps.unshift({ step: 'resume', ok: true, detail: 'continuing an unfinished run: steps it finished are skipped' }); else if (jr.why) r.steps.unshift({ step: 'journal', ok: true, detail: jr.why }) }
-    if (shipCtx) { r.steps.unshift(...shipCtx.steps); const { finishShip } = await import('./ship.mjs'); finishShip(repo, shipCtx.path, shipCtx.branch, r.ok && !dry && !r.dryOnly) }
+    if (shipCtx) { r.steps.unshift(...shipCtx.steps); const { finishShip } = await import('./ship.mjs'); if (!finishShip(repo, shipCtx.path, shipCtx.branch, r.ok && !dry && !r.dryOnly)) r.steps.push({ step: 'tidy up', ok: false, detail: 'the worktree ' + shipCtx.path + ' could not be removed: git worktree remove --force it' }) }
     else if (cmd === 'install-dev' && !baseRef && recorded) r.steps.unshift({ step: 'base', ok: true, detail: 'from installed.json: ' + (prevInstall.branch || '?') + ' ' + recorded.slice(0, 9) + ' (installed ' + String(prevInstall.at || '').slice(0, 16) + ')' })
     // B6: what was installed is recorded, and the done tasks whose commits are in it become installed.
     if (cmd === 'install-dev' && r.ok && !dry && !r.dryOnly) {
@@ -1838,6 +1852,7 @@ async function main() {
   if (cmd === 'round') {
     if (!isLead() && !byPersonCall) fail('only the lead runs a round: team report "..." to your lead')
     const itemsF = flag('--items'), recF = flag('--recommend'), reqF = flag('--request'), dlF = flag('--deadline')
+    noStray('round', '--items, --recommend, --request, --deadline')
     const topic = argv.join(' ').trim()
     if (!topic) fail('round needs a topic: team round "what to improve" (reads the team and writes the data into a spec), then team round "what to improve" --items "A|B|C" [--recommend 1,3] [--request A<n>] files the pick')
     const name = 'round-' + roundSlug(topic), dirS = specsDirOf(teamId), dest = join(dirS, name + '.md')
@@ -1855,7 +1870,7 @@ async function main() {
     if (!asksOf(teamId).some((a) => a.id === request)) fail('no ask ' + request + ' on the record (team request list shows them)')
     const opts = optionsOf(items), rec0 = recF ? parsePicks(recF, opts) : { picks: [] }
     if (rec0.error) fail('--recommend: ' + rec0.error)
-    const deadline = dlF ? parseWhen(dlF) : new Date(Date.now() + 24 * 3600000).toISOString()
+    const deadline = dlF ? whenAhead(dlF, '--deadline') : new Date(Date.now() + 24 * 3600000).toISOString()
     writeFileSync(dest, data.replace(/\n+$/, '\n') + pickSection(items))
     const rec = addQuestion(teamId, { style: 'checklist', q: shortTitle('Round: ' + topic + '. Which do you want done?', 79), why: 'Pick any (none is fine). The picked ones become tasks for request ' + request + '.', details: 'Detail is in spec ' + name + '.', options: opts, default: rec0.picks.map((n) => opts[n - 1]).join(' + ') || 'none', reversible: false, deadline, from: myName, by: myName, multi: true, round: { topic, spec: name, request, items } })
     log(teamId, { kind: 'ask', from: myName, to: 'you', text: rec.id + ' round: ' + topic + ' (' + items.length + ' items)', question: rec.id })
@@ -1879,6 +1894,7 @@ async function main() {
     const r = spawnSync('node', [fileURLToPath(import.meta.url), 'ask', spec.q, ...spec.pass, ...(spec.multi ? ['--multi'] : []), ...(teamId ? ['--team', teamId] : [])], { encoding: 'utf8', env: process.env, timeout: 60000 })
     if (r.status !== 0) fail('Nothing sent: the --ask question was not filed. ' + String(r.stderr || r.stdout).trim().slice(0, 900))
     let j = null; try { j = JSON.parse(r.stdout) } catch {}
+    did('the question was filed as ' + ((j && j.asked) || '?') + ' (the same --ask is not filed twice)')
     return (j && j.asked) || 'filed'
   }
   const askFromFlags = () => fileAsk(takeAskFlags())
@@ -1902,6 +1918,7 @@ async function main() {
     // T218: a structured question. The asker picks the layout (--style card|checklist); the fields feed it, so the person reads a headline, not a paragraph.
     const style = flag('--style'), headline = flag('--headline'), why = flag('--why'), detailsFile = flag('--details'), optionFlags = []
     for (let v; (v = flag('--option')) !== undefined;) optionFlags.push(v)
+    noStray('ask', '--options "a|b", --option "label :: what happens", --default, --reversible yes|no, --deadline, --multi, --style, --headline, --why, --details')
     let q = argv.join(' ').trim(), shaped = null
     // T223 (A34): every new ask is shaped, --style or not; old stored questions keep their old look.
     {
@@ -1944,7 +1961,7 @@ async function main() {
       log(teamId, { kind: 'request', from: myName, to: r.from, text: r.id + ' closed: ' + why, re: r.id })
       out({ closed: r.id, from: r.from, to: r.to, why }); return
     }
-    out(requestsOf(teamId).filter((x) => has('--all') || x.status === 'open')); return
+    const all = has('--all'); noStray('requests', '--all, --close <id>'); out(requestsOf(teamId).filter((x) => all || x.status === 'open')); return
   }
   // The short rules plus this member's state now: what a member needs after a compaction blurred its first message.
   if (cmd === 'brief') {
@@ -2008,6 +2025,7 @@ async function main() {
     let answerText = text, madeTasks = [], roundNow = null
     const q = withBoardLock(teamId, () => {
     const q0 = questionsOf(teamId).find((x) => x.id.toLowerCase() === qid.toLowerCase())
+    if (q0 && ['dropped', 'withdrawn'].includes(q0.status)) fail(q0.id + ' was ' + q0.status + ', so nobody waits for its answer. Tell the member yourself: team send <name> "..."')
     // A ship card (team ship): only the person answers it. Release records the approval `team release` takes; Not yet records nothing.
     if (q0 && q0.ship) {
       if (!byPersonCall) fail(q0.id + ' is the ship card: only the person answers it (Coordination, Questions for you). It is the one approval to release; nobody answers it for them.')
@@ -2036,11 +2054,20 @@ async function main() {
     out({ answered: q.id, queued: true, ...(madeTasks.length ? { tasks: madeTasks.map((x) => x.id) } : {}), note: askersWithOpen(teamId).has(askerOf(q)) ? 'Recorded. The asker gets it with any answers that follow, in one message, once no new answer has come for ' + (healConfig().answer_debounce ?? 30) + ' s.' : 'Recorded. The asker has no open question left: it is sent with the watchdog\'s next look, without the wait.' })
     return
   }
-  if (cmd === 'drop-question') { const q = updateQuestion(teamId, argv.shift() || '', { status: 'dropped', answeredAt: now() }); if (!q) fail('no such question'); out({ dropped: q.id }); return }
+  if (cmd === 'drop-question') {
+    const qid = (argv.shift() || '').toLowerCase()
+    const q = withBoardLock(teamId, () => {
+      const q0 = questionsOf(teamId).find((x) => x.id.toLowerCase() === qid); if (!q0) fail('no such question')
+      if (q0.status !== 'open') fail(q0.id + ' is ' + q0.status + ' already' + (q0.status === 'answered' && !q0.delivered ? ': its answer is on the way to ' + askerOf(q0) : ''))
+      return updateQuestion(teamId, q0.id, { status: 'dropped', answeredAt: now() })
+    })
+    const asker = askerOf(q); if (asker && asker !== myName && running(asker)) { addFyi(teamId, { to: asker, from: myName, text: 'Your question ' + q.id + ' was dismissed without an answer: "' + shortTitle(q.q || '', 120) + '". Decide it yourself if you can, or ask again with what has changed.' }); ensureWatchdog(teamId) }
+    out({ dropped: q.id }); return
+  }
   // The task board.
   if (cmd === 'permissions') { out(has('--json') ? { permissions: permissionsLine(teamId) } : 'Permissions: ' + permissionsLine(teamId)); return }
   if (cmd === 'board' && argv[0] === 'archive') { // done tasks leave the board for board-archive.jsonl; their ids are never given out again
-    argv.shift(); const older = flag('--older'), dry = has('--dry-run')
+    argv.shift(); const older = flag('--older'), dry = dryFlag(); noStray('board archive', '--older <7d|12h>, --dry')
     const m = older ? /^(\d+)\s*(h|d)$/i.exec(older.trim()) : null
     if (older && !m) fail('--older takes hours or days: --older 7d, --older 12h')
     const r = archiveDone(teamId, { olderMs: m ? Number(m[1]) * (m[2].toLowerCase() === 'd' ? 86400e3 : 3600e3) : 0, dry })
@@ -2057,7 +2084,7 @@ async function main() {
       if (!SPEC_NAME.test(name)) fail('spec add needs a name: letters, digits, dots, dashes (e.g. task-tracking): team spec add task-tracking --from specs/task-tracking.md')
       const dest = join(dirS, name + '.md')
       if (existsSync(dest) && !force) fail(name + ' exists already: ' + dest + '. Use --force to replace it. Nothing was changed.')
-      const body = from ? (() => { const src = resolve(from); if (!existsSync(src)) fail('no such file for --from: ' + src); return readFileSync(src, 'utf8') })() : '# ' + name + '\n\n'
+      const body = from ? (() => { const src = resolve(from); let file = false; try { file = statSync(src).isFile() } catch {} ; if (!file) fail('no such file for --from: ' + src); return readFileSync(src, 'utf8') })() : '# ' + name + '\n\n'
       mkdirSync(dirS, { recursive: true }); writeFileSync(dest, body)
       log(teamId, { kind: 'spec', from: myName, to: 'board', text: 'spec ' + name + ' ' + (from ? 'copied from ' + resolve(from) : 'created') + ' (' + dest + ')' })
       out({ spec: name, path: dest, lines: body.split('\n').length }); return
@@ -2069,12 +2096,13 @@ async function main() {
   // A33 item 1: the person's standing rules, stated once (bin/rules.mjs). The lead adds or removes one only from the person's words (--source A<n>);
   // the person (from Chatdeck, or a terminal outside the team) may add without one.
   if (cmd === 'rules') {
-    const sub = argv[0] && !argv[0].startsWith('-') && ['add', 'list', 'rm'].includes(argv[0]) ? argv.shift() : 'list'
+    const sub = argv[0] && !argv[0].startsWith('-') ? argv.shift() : 'list', allRules = sub === 'list' && has('--all')
+    if (!['add', 'list', 'rm'].includes(sub)) fail('team rules list [--all] | add "<rule>" --source A<n> | rm <id> --source A<n>, not "' + sub + '"')
     const repoHere = repoOf(process.cwd()) || repoOf(info.cwd)
     if (sub === 'list') {
       const mine = has('--all') ? readRules(HOME) : rulesFor(HOME, { team: teamId, repo: repoHere })
       const b = briefText(HOME, { team: teamId, repo: repoHere })
-      out(['Built in (enforced):', ...BUILTIN.map((r) => '  ' + r.id + '  ' + r.text), (has('--all') ? 'Every stored rule:' : 'The person\'s rules for this team and repo:'), ...(mine.length ? mine.map((r) => '  ' + ruleLine(r)) : ['  none (team rules add "<rule>" --source A<n>)']), ...(b.over ? ['The brief rules are ' + b.size + ' chars, over the cap of ' + BRIEF_CAP + ': consolidate them (team rules rm, then one shorter add).'] : [])].join('\n')); return
+      out(['Built in (enforced):', ...BUILTIN.map((r) => '  ' + r.id + '  ' + r.text), (allRules ? 'Every stored rule:' : 'The person\'s rules for this team and repo:'), ...(mine.length ? mine.map((r) => '  ' + ruleLine(r)) : ['  none (team rules add "<rule>" --source A<n>)']), ...(b.over ? ['The brief rules are ' + b.size + ' chars, over the cap of ' + BRIEF_CAP + ': consolidate them (team rules rm, then one shorter add).'] : [])].join('\n')); return
     }
     const asLead = myTerm && labelsOf(myTerm).team && (labelsOf(myTerm).role === 'lead' || myName === 'lead')
     if (myTerm && labelsOf(myTerm).team && !asLead) fail('only the lead (from the person\'s words) or the person changes standing rules: team report "<the rule>" to the lead')
@@ -2090,7 +2118,7 @@ async function main() {
       out({ removed: gone.id, source: src }); return
     }
     // add
-    const scopeF = flag('--scope'), repoF = flag('--repo'), authorF = flag('--git-author')
+    const scopeF = flag('--scope'), repoF = flag('--repo'), authorF = flag('--git-author'); noStray('rules add', '--source, --scope, --repo, --git-author')
     const text = argv.join(' ').trim()
     if (authorF) {
       const a = parseAuthor(authorF); if (!a || !a.name || !a.email) fail('--git-author needs "Name <email>"')
@@ -2113,8 +2141,9 @@ async function main() {
     if (myTerm && labelsOf(myTerm).team && labelsOf(myTerm).role !== 'lead' && myName !== 'lead') fail('only the lead runs the kickoff')
     const teamPath = join(dirOf(teamId), 'team.json')
     if (has('--list')) { out(kickoffKinds(HOME).map((k) => k + ':\n' + itemsFor(HOME, k).map((x) => '  ' + x.key + '  ' + x.q + ' (default: ' + x.default + (x.reversible === false ? '; irreversible' : '') + ')').join('\n')).join('\n')); return }
-    const skip = flag('--skip'), deadlineF = flag('--deadline'), dry = has('--dry')
+    const skip = flag('--skip'), deadlineF = flag('--deadline'), dry = dryFlag()
     const sets = {}; for (let v = flag('--set'); v !== undefined; v = flag('--set')) { const m = /^([\w-]+)=(.*)$/s.exec(String(v)); if (!m) fail('--set is <item>="<your default>", e.g. --set scope="only the reports folder"'); sets[m[1]] = m[2] }
+    const again = has('--again'); noStray('kickoff', '--set, --deadline, --skip, --dry, --again, --list')
     const kindArg = argv.shift(), kind = kindArg ? kindOf(kindArg) : null
     if (kind && !itemsFor(HOME, kind)) fail('no kickoff kind "' + kindArg + '". Kinds: ' + kickoffKinds(HOME).join(', '))
     const tinfo = readJson(teamPath, {})
@@ -2126,10 +2155,10 @@ async function main() {
     }
     if (!kind) fail('kickoff needs a kind: team kickoff <' + kickoffKinds(HOME).join('|') + '> [--set <item>="<your default>"]... [--deadline 4h]; team kickoff --list shows the questions')
     const unknown = Object.keys(sets).filter((k) => !itemsFor(HOME, kind).some((x) => x.key === k)); if (unknown.length) fail('--set names no item of ' + kind + ': ' + unknown.join(', ') + '. Items: ' + itemsFor(HOME, kind).map((x) => x.key).join(', '))
-    const round = roundFor(HOME, kind, sets), deadline = parseWhen(deadlineF || '4h'); if (!deadline) fail('--deadline is 30m, 4h or a date')
+    const round = roundFor(HOME, kind, sets), deadline = whenAhead(deadlineF || '4h', '--deadline')
     if (dry) { out({ kind, questions: round }); return }
     const already = questionsOf(teamId).filter((q) => q.kickoff && q.status === 'open')
-    if (already.length && !has('--again')) fail('a kickoff round is already open (' + already.map((q) => q.id).join(', ') + '): wait for the answers, or --again to ask a new one')
+    if (already.length && !again) fail('a kickoff round is already open (' + already.map((q) => q.id).join(', ') + '): wait for the answers, or --again to ask a new one')
     const ids = round.map((x) => { const q = addQuestion(teamId, { style: 'card', q: shortTitle('Kickoff (' + kind + '): ' + x.q, 79), ...(('Kickoff (' + kind + '): ' + x.q).length > 80 ? { details: x.q } : {}), options: x.options, default: x.default, reversible: x.reversible, deadline, from: myName, by: myName, kickoff: kind, item: x.key }); log(teamId, { kind: 'ask', from: myName, to: 'you', text: q.q, question: q.id }); return q.id })
     setTeam(teamId, { kind })
     ensureWatchdog(teamId)
@@ -2138,7 +2167,7 @@ async function main() {
   if (cmd === 'request') {
     const sub = argv.shift()
     if (sub === 'add') {
-      const tagFlag = flag('--tag')
+      const tagFlag = flag('--tag'); noStray('request add', '--tag')
       const text = argv.join(' ').trim(); if (!text) fail('request add needs the ask, verbatim: team request add "<the person\'s words>"')
       // A33 item 9: a UI request (tag ui, by --tag or by words in the person's ask) closes its tasks only after a live check.
       const tags = [...new Set([...(tagFlag ? tagFlag.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean) : []), ...(UI_WORDS.test(text) ? ['ui'] : [])])]
@@ -2155,6 +2184,7 @@ async function main() {
     }
     if (sub === 'list' || !sub) {
       const asks = asksOf(teamId)
+      if (has('--json')) { out(asks.map((a) => ({ ...a, progress: askProgress(teamId, a.id).by }))); return }
       if (!asks.length) { out('No asks yet. Record the person\'s ask with: team request add "<words>"'); return }
       out(asks.map((a) => { const p = askProgress(teamId, a.id); const parts = Object.entries(p.by).map(([k, v]) => k + ' ' + v); return a.id + '  ' + a.text.slice(0, 100) + '\n    ' + (p.tasks.length ? p.tasks.length + ' task' + (p.tasks.length === 1 ? '' : 's') + ': ' + parts.join(', ') : 'no tasks yet') }).join('\n')); return
     }
@@ -2166,6 +2196,7 @@ async function main() {
     if (reqFilter) {
       const ask = asksOf(teamId).find((a) => a.id === reqFilter.toUpperCase()); if (!ask) fail('no ask ' + reqFilter + '. Asks: ' + (asksOf(teamId).map((a) => a.id).join(', ') || 'none yet') + ' (team request add "<ask>" records one)')
       const p = askProgress(teamId, ask.id)
+      if (has('--json')) { out({ ...ask, by: p.by, tasks: p.tasks }); return }
       out(ask.id + '  ' + ask.text + '\n' + (p.tasks.length ? Object.entries(p.by).map(([k, v]) => k.toUpperCase() + ' ' + v).join(', ') + '\n' + p.tasks.sort(byRank).map((t) => '  ' + t.id + '  ' + t.title + '  [' + t.status + ']' + (t.owner ? ' ' + t.owner : '')).join('\n') : 'No tasks for it yet.'))
       return
     }
@@ -2183,7 +2214,8 @@ async function main() {
     return
   }
   if (cmd === 'task') {
-    const sub = argv.shift()
+    const sub = argv.shift(), SUBS = ['add', 'show', 'edit', 'order', 'next', 'take', 'done', 'move', 'assign', 'remove', 'split', 'tree', 'merge', 'plan', 'progress', 'handoff', 'wip', 'restore']
+    if (!SUBS.includes(sub)) fail((sub ? 'team task has no "' + sub + '"' : 'team task needs a command') + '. There are: ' + SUBS.join(', ') + '. The tasks themselves: team board')
     // --after names a task there is (or was, and is finished and archived), and never one that waits for this one itself: nobody could ever start either.
     const checkAfter = (a, self, under) => { // under: the parent of a new subtask
       const want = String(a).toUpperCase(), all = boardOf(teamId).tasks, byId = new Map(all.map((t) => [t.id, t]))
@@ -2195,9 +2227,10 @@ async function main() {
     if (sub === 'add') {
       const notBeforeRaw = flag('--not-before'), forName = flag('--for'), after = (() => { const a = flag('--after'); return a !== undefined && /^(none|off|clear)$/i.test(a) ? null : a })(), brief = flag('--brief'), doneWhen = flag('--done-when'), spec = flag('--spec'), request = flag('--request'), readOnly = has('--read-only'), output = flag('--output'), noInstall = has('--no-install'), fixes = flag('--fixes')
       if (fixes && !/^T\d+$/i.test(fixes)) fail('--fixes needs a task id: team task add "<title>" --fixes T12')
+      if (fixes && !findTask(teamId, fixes.toUpperCase())) fail('--fixes ' + fixes + ': no such task on the board or in the archive')
       if (output !== undefined && !readOnly) fail('--output goes with --read-only: team task add "<title>" --read-only --output <file>')
       if (after) checkAfter(after)
-      const notBefore = notBeforeRaw === undefined ? undefined : parseWhen(notBeforeRaw); if (notBeforeRaw !== undefined && !notBefore) fail('--not-before needs a time: 7d, 3h, 30m, or a date like "2026-12-21 09:00" (your local time)')
+      const notBefore = notBeforeRaw === undefined ? undefined : whenAhead(notBeforeRaw, '--not-before')
       const ctxAdd = contextFiles(flag('--context'))
       const notes = ((flag('--notes') || '') + contextBlock(ctxAdd)).trim() || undefined
       const stray = argv.filter((x) => /^--[a-z]/i.test(x)); if (stray.length) fail('task add does not know ' + stray.join(', ') + ' (it would have become part of the title). Flags: --for <member>, --after <task>, --not-before <7d|date>, --brief <text>, --done-when "a|b", --spec <file>, --request <A id>, --notes <text>, --context <file[:lines]>, --read-only [--output <file>], --no-install, --fixes <task>; put the title first or quote it')
@@ -2282,7 +2315,7 @@ async function main() {
       if (after) checkAfter(after, null, tid)
       if (output !== undefined && !readOnly) fail('--output goes with --read-only')
       const forL = forName ? memberName(forName) : null
-      if (forL && !findMember(forL)) fail('no running member named ' + forL + '. The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
+      if (forL && !running(forL)) fail('no running member named ' + forL + '. The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
       const fields = taskFieldsFrom({ brief: brief || (step ? 'Step ' + step + ' of ' + tid + ' ("' + shortTitle(parent.title, 80) + '"): ' + parent.plan[step - 1] : undefined), doneWhen, readOnly, output: output ? resolve(output) : undefined })
       const pwd = parent.owner ? workFolderOf(teamId, parent) : null, pbr = pwd ? git(pwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : null
       const baseBranch = pbr && pbr.code === 0 && pbr.out ? pbr.out : null // C's merge rule: a code subtask branches off its parent's branch
@@ -2291,7 +2324,7 @@ async function main() {
       const res = { split: child.id, parent: tid, root: child.root, ...(step ? { step } : {}), title: child.title }
       if (forL) {
         const m = findMember(forL)
-        const r = hc(['send', m.address, '<team-message from="' + myName + '">' + child.id + ' "' + child.title + '" is a subtask of ' + tid + ' for you (team task show ' + child.id + '). Take it with team task take ' + child.id + ' when you are free' + (child.base_branch ? '; for code, branch from ' + tid + "'s branch: git switch -c <branch> " + child.base_branch + ' (the merge needs it; never squash or rebase)' : '') + '; its result goes to ' + (parent.owner || myName) + ', who accepts it and merges your branch.</team-message>'])
+        const r = hc(['send', m.address, '<team-message from="' + myName + '">' + child.id + ' "' + child.title + '" is a subtask of ' + tid + ' for you (team task show ' + child.id + '). ' + (child.after && !doneIdsOf(teamId).has(child.after) ? 'It waits for ' + child.after + ' first; then take it with team task take ' + child.id : 'Take it with team task take ' + child.id + ' when you are free') + (child.base_branch ? '; for code, branch from ' + tid + "'s branch: git switch -c <branch> " + child.base_branch + ' (the merge needs it; never squash or rebase)' : '') + '; its result goes to ' + (parent.owner || myName) + ', who accepts it and merges your branch.</team-message>'])
         if (r.code === 0) noteCause(teamId, forL, 'task', myName)
         if (r.code === 0) res.told = forL; else res.notTold = forL + ' was NOT told: ' + ((r.stderr || r.stdout || '').trim().split('\n').pop().slice(0, 200) || 'hc send failed') + '. ' + child.id + ' waits on the board; the watchdog nudges it, or: team send ' + forL + ' "' + child.id + ' is yours" --direct'
       }
@@ -2340,13 +2373,20 @@ async function main() {
       // Not one that someone is working on: checked and taken in one step, so two members taking it at once don't both get it. A member that has ended isn't working on it.
       // Herdr and git are asked before the lock: other changes to the board wait for it. Herdr only when somebody else has the task.
       let busyWith = null, over = null; const start = startMark(), held = boardOf(teamId).tasks.find((x) => x.id === tid)
+      // Taken again, as after a compaction: it keeps where it began, or its commits and checks so far would no longer count.
+      if (held && held.owner === myName && held.status === 'doing') {
+        const took = [...(held.history || [])].reverse().find((h) => /taken|given to/.test(h.what || ''))
+        const same = held.takenAt ? held : changeTask(teamId, tid, { ...start, takenAt: (took && took.t) || start.takenAt }, myName, 'taken')
+        out({ ...same, note: tid + ' is in your Doing already: carry on.' }); return
+      }
       if (held && held.status === 'doing' && held.owner && held.owner !== myName && held.owner !== 'you') rosterOf()
       const t = withBoardLock(teamId, () => {
         const cur = boardToChange(teamId).tasks.find((x) => x.id === tid), by = cur && cur.status === 'doing' && cur.owner !== myName ? cur.owner : null
         if (cur && (cur.status === 'review' || cur.status === 'done') && cur.owner && cur.owner !== myName) { over = cur; return null }
         if (by && (by === 'you' || (findMember(by) || {}).state === 'live')) { busyWith = by; return null }
-        return changeTask(teamId, tid, { owner: myName, status: 'doing', ...start }, myName, 'taken')
+        return changeTask(teamId, tid, { owner: myName, status: 'doing', ...(cur && cur.status === 'done' ? { stage: undefined, doneAt: undefined } : {}), ...start }, myName, 'taken')
       })
+      if (rosterGap && t && held && held.status === 'doing' && held.owner && held.owner !== myName) { changeTask(teamId, tid, { owner: held.owner, status: 'doing', base: held.base, takenAt: held.takenAt }, myName, 'given back to ' + held.owner); fail(tid + ' is in Doing by ' + held.owner + ', and ' + NO_ANSWER) }
       if (over) fail(tid + (over.status === 'review' ? ' is in Review: ' : ' is done: ') + over.owner + ' finished it, so it was not taken. ' + (over.status === 'review' ? 'To send it back: team reject ' + tid + ' "<what to change>"' : 'More work on it is a new task: team task add "<title>"'))
       if (busyWith) fail(tid + ' is in Doing by ' + busyWith + ', so it was not taken. ' + (myName === 'lead' || myName === 'you' ? 'To hand it to someone else: team task assign ' + tid + ' <name>' : 'If you should have it, ask the lead to hand it over (team task assign ' + tid + ' ' + myName + '), or take another one: team task next'))
       if (!t) fail('no task ' + tid)
@@ -2358,6 +2398,11 @@ async function main() {
       out({ ...t, ...(peersT.length ? { peers: peersT } : {}), ...(staleT ? { staleBase: staleT } : {}), ...(also.length ? { alsoDoing: 'You also have ' + also.join(', ') + ' in Doing. Work on one task at a time: put the one you are not doing now back with team task move ' + also[0] + ' todo.' } : {}) }); return
     }
     if (sub === 'done') {
+      // Whether it can be done at all, before a question is filed for it.
+      { const b0 = boardOf(teamId).tasks.find((x) => x.id === tid), mem = myName !== 'lead' && myName !== 'you' && !isLead()
+        if (!b0) fail(findTask(teamId, tid) ? tid + ' is done and archived' : 'no task ' + tid)
+        if (mem && b0.owner && b0.owner !== myName) fail(tid + ' is ' + b0.owner + '\'s: only ' + b0.owner + ' or the lead finishes it' + (b0.status === 'review' ? ' (team accept ' + tid + ' takes a result in Review)' : ''))
+        if (b0.status === 'done') fail(tid + ' is done already' + (b0.result ? ': ' + shortTitle(b0.result, 120) : '') + '. More to say about it: team task edit ' + tid + ' --notes "..."; more work on it: team task add "<title>"') }
       const askedQ = askFromFlags()
       const nowFlag = has('--now')
       const ctxDone = contextFiles(flag('--context'))
@@ -2365,6 +2410,7 @@ async function main() {
       const dCommit = flag('--commit'), dFiles = flag('--files'), dTests = flag('--tests'), dUnver = flag('--unverified'), dRisks = flag('--risks')
       const noQuestions = has('--no-questions')
       const strayDone = argv.filter((x) => /^--[a-z]/i.test(x)); if (strayDone.length) fail('task done does not know ' + strayDone.join(', ') + '. Flags: --commit <sha>, --files a,b, --tests "<what ran>: <result>", --unverified "<what>", --risks "<what>", --context <file[:lines]>, --no-questions, --now')
+      if (dCommit) { const has1 = (d) => d && git(d, ['rev-parse', '--git-dir']).code === 0 ? git(d, ['rev-parse', '--verify', '--quiet', dCommit.split(/[ ,]+/)[0] + '^{commit}']).code === 0 : null, b0 = boardOf(teamId).tasks.find((x) => x.id === tid), seen = [process.cwd(), b0.owner && workFolderOf(teamId, b0)].map(has1).filter((x) => x !== null); if (seen.length && !seen.some(Boolean)) fail('--commit ' + dCommit + ': no such commit here') }
       const note = (argv.join(' ').trim() + (askedQ ? ' (question filed for the person as ' + askedQ + ')' : '')).trim()
       const done = doneRecord({ summary: note, commit: dCommit, files: dFiles, tests: dTests, unverified: dUnver, risks: dRisks })
       { const kids = childrenOf(boardOf(teamId).tasks, tid); if (kids.length) done.children = kids.map(childLine) } // T220: the parent's report carries each subtask's one line
@@ -2432,7 +2478,7 @@ async function main() {
       // The member's next task, if the board has one for it: take it now rather than wait for the lead.
       // A task already in Doing comes first: the turn that closes one task is where the next one gets forgotten.
       const stillDoing = helperShort ? null : [...boardOf(teamId).tasks].sort(byRank).find((x) => x.owner === myName && x.status === 'doing')
-      const nextT = helperShort || stillDoing ? null : nextTaskFor(teamId, myName) || [...boardOf(teamId).tasks].sort(byRank).find((x) => x.owner === myName && x.status === 'todo' && !isLocked(x))
+      const nextT = helperShort || stillDoing ? null : nextTaskFor(teamId, myName) 
       // Requests this member is still waiting on: worth closing when the task they were for is done.
       const stillWaiting = requestsOf(teamId).filter((x) => x.status === 'open' && x.from === myName).map((x) => x.id + ' (to ' + x.to + ')')
       out({ ...t, history: undefined, evidence: evidence ? { summary: evLines, flags: evidence.flags.filter((f) => f.level !== 'info').map((f) => f.text) } : undefined, reported: unsent ? 'Your result did NOT reach ' + unsent + ' (hc send failed). It is on the board; tell it yourself: team send ' + unsent + ' "' + t.id + ' is done, in Review".' : reported === 'queued' ? QUEUED_NOTE : reported === 'held' ? HELD_NOTE.replace('Held for the lead', 'Your result is held for the lead') : reported ? 'The lead has your result as a message; no separate team report needed.' : undefined, next: stillDoing ? 'You still have ' + stillDoing.id + ' "' + shortTitle(stillDoing.title, 60) + '" in Doing: start on it now, in this turn.' : nextT ? nextT.id + ' "' + shortTitle(nextT.title, 60) + '": take it with team task take ' + nextT.id + ' and start on it now, in this turn.' : undefined, ...(stillWaiting.length ? { stillWaiting: 'You still have open requests: ' + stillWaiting.join(', ') + '. If you no longer need an answer: team requests --close <id>.' } : {}), tip , ...(isShort ? { review: 'Your result is with ' + (reviewer || labelsOf(myTerm)['chatdeck.starter'] || 'the lead') + ' for review: it accepts it' + (helperShort ? ' (you end)' : '') + ' or sends it back with what to fix.' + (helperShort ? ' End your turn now.' : '') } : {}) })
@@ -2476,18 +2522,21 @@ async function main() {
     if (sub === 'handoff') {
       const id = tid; if (!id) fail('task handoff needs a task id: team task handoff T46 <member> | --new <name>')
       const tk = boardOf(teamId).tasks.find((x) => x.id === id); if (!tk) fail('no task ' + id)
-      const newName = flag('--new'), dry = has('--dry'), force = has('--force'), inDir = flag('--in')
+      const newName = flag('--new'), dry = dryFlag(), force = has('--force'), inDir = flag('--in')
       const to = (argv.shift() || '').toLowerCase()
+      noStray('task handoff', '--new <name>, --in <dir>, --dry, --force')
+      if (!dry && !force && ['done', 'review'].includes(tk.status)) fail(id + ' is ' + (tk.status === 'done' ? 'done' : 'in Review') + ' already. To hand it over all the same: --force')
+      if (!dry && !force && (isLocked(tk) || (tk.after && !doneIdsOf(teamId).has(tk.after)))) fail(id + (isLocked(tk) ? ' is locked until ' + new Date(tk.not_before).toLocaleString() : ' comes after ' + tk.after + ', which is not done yet') + '. To hand it over all the same: --force')
       if (!dry && !newName && !to) fail('say who takes it: team task handoff ' + id + ' <member>  or  --new <name>  (--dry shows the brief only)')
       const cwd = inDir ? resolve(inDir) : (tk.owner && workFolderOf(teamId, tk)) || null
       if (!cwd) fail(id + ' has no worktree on record' + (tk.owner ? ' (' + tk.owner + ' has none)' : '') + '. Give the folder with --in <dir>, or start a member on it with team start --worktree.')
       if (git(cwd, ['rev-parse', '--git-dir']).code !== 0) fail(cwd + ' is not a git folder')
-      const oldM = tk.owner && findMember(tk.owner)
+      const oldM = tk.owner && running(tk.owner)
       if (!dry && oldM && oldM.status === 'working' && nameOf(oldM) !== to && !force) fail(tk.owner + ' is still working in ' + cwd + '. Two sessions in one worktree overwrite each other: stop it first (team stop ' + tk.owner + ', which snapshots its work) or use --force.')
       let target = null, nm = newName ? newName.toLowerCase() : to
       if (newName && !/^[a-z0-9][a-z0-9_-]*$/.test(nm)) fail('a member name is lowercase letters, digits, - and _')
       if (newName && (findMember(nm) || formerMembers(teamId).byName.has(nm))) fail(nm + ' already exists on this team. Pick another name, or hand over to it: team task handoff ' + id + ' ' + nm)
-      if (!newName && !dry) { target = findMember(nm); if (!target) fail((endedHint(teamId, nm, formerMembers(teamId).byName) || 'no member named ' + nm + '.') + ' Hand it over to a running member, or --new <name>.'); nm = nameOf(target) }
+      if (!newName && !dry) { target = running(nm); if (!target) fail((endedHint(teamId, nm, formerMembers(teamId).byName) || 'no member named ' + nm + '.') + ' Hand it over to a running member, or --new <name>.'); nm = nameOf(target) }
       // Nothing is lost: uncommitted work is snapshotted before anyone else touches the folder.
       const snap = dry ? { skipped: 'dry' } : WIP.snapshot(cwd, { team: teamId, task: id, why: 'handoff', member: tk.owner || myName })
       const brief = resumeBrief(teamId, tk, { cwd, restore: !dry, member: nm })
@@ -2503,17 +2552,17 @@ async function main() {
         const model = er.model || f.model || 'sonnet', effort = er.effort || f.effort || 'medium'
         const fresh = boardOf(teamId).tasks.find((x) => x.id === id)
         const s = spawnClaude({ id: teamId, name: nm, role: 'implementer', life: 'worker', model, effort, prompt: workerPrompt(teamId, info, nm, 'implementer', tk.title + specLine(fresh), lead ? lead.address : info.lead, { boardTask: fresh, worktree: wt }) + '\n\n' + head + brief.text, cwd, outlive: true, parent: lead ? lead.address : undefined, task: tk.title })
-        if (!s.ok) { changeTask(teamId, id, prev, myName, nm + ' could not start; handoff undone'); fail('could not start ' + nm + ': ' + s.raw.stderr.trim()) }
+        if (!s.ok) { changeTask(teamId, id, prev, myName, nm + ' could not start; handoff undone'); changeTeamFile(teamId, 'worktrees.json', {}, (all) => { delete all[nm] }); fail('could not start ' + nm + ': ' + s.raw.stderr.trim()) }
         hc(['label', s.address, 'chatdeck.task=' + tk.title.slice(0, 200)])
-        log(teamId, { kind: 'start', from: myName, to: nm, address: s.address, role: 'implementer', life: 'worker', model, effort, text: tk.title, task: id, worktree: cwd })
+        log(teamId, { kind: 'start', from: myName, to: nm, address: s.address, session: s.session, role: 'implementer', life: 'worker', model, effort, text: tk.title, task: id, worktree: cwd })
         log(teamId, { kind: 'task', from: myName, to: nm, text: id + ' handed over from ' + (prev.owner || 'nobody') + ' to new member ' + nm + ' in ' + cwd, task: id })
-        out({ handedOver: id, to: nm, address: s.address, worktree: cwd, ...(snap.sha ? { snapshot: snap.n } : {}), ...(brief.restored && brief.restored.ok ? { restored: brief.restored.n } : {}) }); return
+        out({ handedOver: id, to: nm, address: s.address, worktree: cwd, ...(WIP.lostNote(snap) ? { warning: WIP.lostNote(snap) } : {}), ...(snap.sha ? { snapshot: snap.n } : {}), ...(brief.restored && brief.restored.ok ? { restored: brief.restored.n } : {}) }); return
       }
       noteCause(teamId, nm, 'task', myName)
       const sent = hc(['send', target.address, '<team-message from="' + myName + '">' + head + brief.text + '</team-message>'])
       if (sent.code !== 0) { changeTask(teamId, id, prev, myName, 'handoff to ' + nm + ' could not be delivered; undone'); fail('could not send the brief to ' + nm + ': ' + (sent.stderr || '').trim().split('\n')[0]) }
       log(teamId, { kind: 'task', from: myName, to: nm, text: id + ' handed over from ' + (prev.owner || 'nobody') + ' to ' + nm + ' (work in ' + cwd + ')', task: id })
-      out({ handedOver: id, to: nm, worktree: cwd, ...(snap.sha ? { snapshot: snap.n } : {}), ...(brief.restored && brief.restored.ok ? { restored: brief.restored.n } : {}) }); return
+      out({ handedOver: id, to: nm, worktree: cwd, ...(WIP.lostNote(snap) ? { warning: WIP.lostNote(snap) } : {}), ...(snap.sha ? { snapshot: snap.n } : {}), ...(brief.restored && brief.restored.ok ? { restored: brief.restored.n } : {}) }); return
     }
     // B2: snapshots of a task's uncommitted work (bin/wip.mjs). The folder is the owner's worktree (or --in <dir>, or here).
     if (sub === 'wip' || sub === 'restore') {
@@ -2547,26 +2596,50 @@ async function main() {
       if (title) patch.title = title
       if (notes !== undefined) patch.notes = notes
       if (after !== undefined) patch.after = /^(none|off|clear)$/i.test(after) ? null : after.toUpperCase()   // T140: none clears, like --not-before none
-      if (nbRaw !== undefined) { if (/^(none|off|clear)$/i.test(nbRaw)) { patch.not_before = null; patch.unlock_told = null } else { const nb = parseWhen(nbRaw); if (!nb) fail('--not-before needs a time: 7d, 3h, 30m, or a date like "2026-12-21 09:00" (your local time); none removes it'); patch.not_before = nb; patch.unlock_told = null } }
+      if (nbRaw !== undefined) { if (/^(none|off|clear)$/i.test(nbRaw)) { patch.not_before = null; patch.unlock_told = null } else { const nb = whenAhead(nbRaw, '--not-before'); patch.not_before = nb; patch.unlock_told = null } }
       if (!Object.keys(patch).length) fail('task edit needs something to change: --title, --brief, --done-when, --spec, --request, --after, --not-before, --notes or --context')
       const changed = Object.keys(patch).join(', ')
       const t = changeTask(teamId, id, (now) => (patch.context && now.context ? { ...patch, context: [...now.context, ...patch.context] } : patch), myName, 'edited: ' + changed)
       log(teamId, { kind: 'task', from: myName, to: 'board', text: id + ' edited (' + changed + ')', task: id })
       out(t); return
     }
-    if (sub === 'move') { const st = (argv.shift() || '').toLowerCase(); if (!STATUSES.includes(st)) fail('status is one of ' + STATUSES.join(', ')); const note = argv.join(' '); const t = changeTask(teamId, tid, { status: st }, myName, 'moved to ' + st + (note ? ': ' + note.slice(0, 200) : '')); if (!t) fail('no task ' + tid); log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' → ' + st + (note ? ' (' + note.slice(0, 200) + ')' : ''), task: t.id }); out(t); return }
-    if (sub === 'assign') { let who = (argv.shift() || '').toLowerCase(); if (!findMember(who)) fail((endedHint(teamId, who, formerMembers(teamId).byName) || 'no member named ' + who + '.') + ' The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running')); who = memberName(who); const t = changeTask(teamId, tid, { owner: who }, myName, 'assigned to ' + who); if (!t) fail('no task ' + tid); log(teamId, { kind: 'task', from: myName, to: who, text: t.id + ' assigned: ' + shortTitle(t.title), task: t.id }); out(t); return }
-    if (sub === 'remove') { const t = removeTask(teamId, tid); if (!t) fail('no task ' + tid); log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' removed: ' + shortTitle(t.title) + (t.freed.length ? ' (' + t.freed.join(', ') + ' no longer wait' + (t.freed.length === 1 ? 's' : '') + ' for it)' : ''), task: t.id }); out({ removed: tid, ...(t.freed.length ? { noLongerWaiting: t.freed } : {}), tip: 'Removing a task to add it again later only changes its order: team task order <id> <id> ... does that without new ids.' }); return }
-    fail('task commands: add, next, take, done, move, assign, remove, show')
+    if (sub === 'move') { const st = (argv.shift() || '').toLowerCase(); if (!STATUSES.includes(st)) fail('status is one of ' + STATUSES.join(', ')); const note = argv.join(' ')
+      // Done and Doing mean what team task done and take make of them, however a task gets there.
+      const all = boardOf(teamId).tasks, cur = all.find((x) => x.id === tid); if (!cur) fail('no task ' + tid)
+      const mem = myName !== 'lead' && myName !== 'you' && !isLead(), patch = { status: st, ...(cur.status === 'done' && st !== 'done' ? { stage: undefined, doneAt: undefined } : {}) }
+      if (st === 'done' && cur.status !== 'done') {
+        const open = childrenOf(all, tid).filter((k) => k.status !== 'done'); if (open.length) fail('Not done: ' + tid + ' has open subtasks: ' + open.map((k) => k.id + ' (' + k.status + ')').join(', '))
+        if (mem) fail('finish it with team task done ' + tid + ' "<result>": that keeps the result and tells the lead')
+        patch.stage = 'done'
+      }
+      if (st === 'doing' && cur.status !== 'doing') {
+        if (isLocked(cur)) fail(tid + ' is locked until ' + new Date(cur.not_before).toLocaleString() + '. To start it now: team task edit ' + tid + ' --not-before none')
+        if (cur.after && !doneIdsOf(teamId).has(cur.after)) fail(tid + ' comes after ' + cur.after + ', which is not done yet. To start it now: team task edit ' + tid + ' --after none')
+        if (!cur.owner) { if (!mem) fail(tid + ' has no owner to do it: team task assign ' + tid + ' <member> first'); Object.assign(patch, { owner: myName }, startMark()) }
+      }
+      const t = changeTask(teamId, tid, patch, myName, 'moved to ' + st + (note ? ': ' + note.slice(0, 200) : '')); if (!t) fail('no task ' + tid); log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' → ' + st + (note ? ' (' + note.slice(0, 200) + ')' : ''), task: t.id }); out(t); return }
+    if (sub === 'assign') { let who = (argv.shift() || '').toLowerCase(); if (!running(who)) fail((endedHint(teamId, who, formerMembers(teamId).byName) || 'no member named ' + who + '.') + ' The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running')); who = memberName(who); const was = boardOf(teamId).tasks.find((x) => x.id === tid); if (!was) fail('no task ' + tid); if (was.owner === who) { out({ ...was, note: tid + ' is ' + who + '\'s already' }); return }
+      const t = changeTask(teamId, tid, { owner: who }, myName, 'assigned to ' + who); if (!t) fail('no task ' + tid)
+      // Both hear of it: the new owner may be at rest, and the old one may be working on it.
+      const told = {}, ready = !isLocked(t) && !(t.after && !doneIdsOf(teamId).has(t.after)) && !['done', 'review'].includes(t.status)
+      if (who !== myName && ready) { noteCause(teamId, who, 'task', myName); told.told = tellOr(running(who).address, who, myName, '<team-message from="' + myName + '">' + tid + ' is yours now: ' + t.title + (was.owner ? ' (it was ' + was.owner + '\'s)' : '') + '.' + (t.status === 'doing' ? ' It is in your Doing.' : ' Take it with team task take ' + tid + '.') + ' The whole task: team task show ' + tid + '</team-message>') ? who : who + ' could not be told now: it hears with its next message' }
+      if (was.owner && was.owner !== myName && was.status === 'doing' && running(was.owner)) { addFyi(teamId, { to: was.owner, from: myName, text: tid + ' "' + shortTitle(t.title, 80) + '" went to ' + who + ': stop working on it, and commit what you have.' }); ensureWatchdog(teamId); told.formerOwner = was.owner + ' gets an FYI' }
+      log(teamId, { kind: 'task', from: myName, to: who, text: t.id + ' assigned: ' + shortTitle(t.title), task: t.id }); out({ ...t, ...told }); return }
+    if (sub === 'remove') { const t = removeTask(teamId, tid); if (!t) fail('no task ' + tid)
+      const had = t.owner && t.owner !== myName && t.status !== 'done' ? running(t.owner) : null, helperLeft = had && had.labels.life === 'short'
+      if (had && !helperLeft && t.status === 'doing') { addFyi(teamId, { to: nameOf(had), from: myName, text: tid + ' "' + shortTitle(t.title, 80) + '" was taken off the board: stop working on it.' }); ensureWatchdog(teamId) }
+      log(teamId, { kind: 'task', from: myName, to: 'board', text: t.id + ' removed: ' + shortTitle(t.title) + (t.freed.length ? ' (' + t.freed.join(', ') + ' no longer wait' + (t.freed.length === 1 ? 's' : '') + ' for it)' : ''), task: t.id }); out({ removed: tid, ...(t.freed.length ? { noLongerWaiting: t.freed } : {}), ...(helperLeft ? { stillRunning: nameOf(had) + ' was started for this and still runs: team stop ' + nameOf(had) } : {}), tip: 'Removing a task to add it again later only changes its order: team task order <id> <id> ... does that without new ids.' }); return }
   }
   // Permission rules for the team's folder, proposed from the commands members ran, applied only when the person says so.
   if (cmd === 'perms') {
     const info = teamInfo(teamId); if (!info) fail('perms needs --team <id>')
-    const add = flag('--apply'), remove = flag('--remove')
+    // One flag a rule, or a list with commas; a comma inside the brackets belongs to the rule.
+    const every = (k) => { const l = []; for (let v; (v = flag(k)) !== undefined;) l.push(...v.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean)); return l }
+    const A = every('--apply'), R = every('--remove'), add = A.join(', '), remove = R.join(', '); noStray('perms', '--apply "<rule>", --remove "<rule>"')
     // Only the person applies rules (from Coordination > Permissions, or a terminal outside the team): a team session
     // proposes them and asks.
     if ((add || remove) && myTerm && labelsOf(myTerm).team) fail('only the person changes permission rules. Tell them which rule you need (lead: team ask "Allow <rule>?"); they allow it in Coordination > Permissions.')
-    if (add || remove) { const A = add ? add.split(',').map((s) => s.trim()).filter(Boolean) : [], R = remove ? remove.split(',').map((s) => s.trim()).filter(Boolean) : []; const bad = []; let allow; try { allow = setRules(info, A, R) } catch (e) { fail(e.message) } for (const w of Object.values(worktreesOf(teamId))) if (existsSync(w.path)) { try { setRules({ cwd: w.path }, A, R) } catch (e) { bad.push(e.message) } } if (bad.length) process.stderr.write('team: ' + bad.join('\n') + '\n'); log(teamId, { kind: 'perms', from: 'you', to: 'team', text: (add ? 'allowed ' + add : '') + (add && remove ? '; ' : '') + (remove ? 'removed ' + remove : '') }); out({ file: settingsPathOf(info), allow }); return }
+    if (add || remove) { const bad = []; let allow; try { allow = setRules(info, A, R) } catch (e) { fail(e.message) } for (const w of Object.values(worktreesOf(teamId))) if (existsSync(w.path)) { try { setRules({ cwd: w.path }, A, R) } catch (e) { bad.push(e.message) } } if (bad.length) process.stderr.write('team: ' + bad.join('\n') + '\n'); log(teamId, { kind: 'perms', from: 'you', to: 'team', text: (add ? 'allowed ' + add : '') + (add && remove ? '; ' : '') + (remove ? 'removed ' + remove : '') }); out({ file: settingsPathOf(info), allow }); return }
     const proposals = proposeRules(info, teamTranscripts(teamId))
     out({ file: settingsPathOf(info), applied: appliedRules(info), proposals, rarelyRun: proposals.rare })
     return
@@ -2611,12 +2684,14 @@ async function main() {
   if (cmd === 'send' && has('--now')) {
     if (has('--expect')) fail('send --now does not open a request. Send it without --now, or say in the message what you need back')
     const reNow = flag('--re'), reqNow = reNow ? requestsOf(teamId).find((x) => x.id.toLowerCase() === reNow.toLowerCase()) : null
+    if (has('--fyi')) fail('--fyi waits for the next message and --now goes at once: use one of them')
+    for (const f of ['--direct', '--no-task', '--queue', '--correction']) has(f) // they change nothing here
     if (reNow && !reqNow) fail('no request ' + reNow + '. Open requests to you: ' + (requestsOf(teamId).filter((x) => x.status === 'open' && x.to === myName).map((x) => x.id + ' from ' + x.from).join(', ') || 'none'))
-    const ctxNow = contextFiles(flag('--context'))
+    const ctxNow = contextFiles(flag('--context')); noStray('send', '--now, --re, --context')
     const to = argv.shift()
     const text = argv.join(' ') + contextBlock(ctxNow)
     if (!to || !text) fail('send --now needs a recipient and a message')
-    const target = findMember(to)
+    const target = running(to)
     if (!target) fail((endedHint(teamId, to, formerMembers(teamId).byName) || 'no member named ' + to + '.') + ' The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
     const byPerson = !myTerm || !labelsOf(myTerm).team
     if (!byPerson && labelsOf(myTerm).role !== 'lead') fail('only the lead can interrupt a member: send it to the lead instead (team report "...")')
@@ -2624,9 +2699,8 @@ async function main() {
     const st = tt && tt.status && (tt.status.state || tt.status)
     let interrupted = false
     if (st === 'working') {
-      hc(['interrupt', target.address])
-      hc(['wait', target.address, '--timeout', '10'])
-      interrupted = true
+      interrupted = hc(['interrupt', target.address]).code === 0
+      if (interrupted) { hc(['wait', target.address, '--timeout', '10']); did(nameOf(target) + ' was stopped in its turn') }
     }
     const note = interrupted ? ' (You were stopped mid-turn for this. Take it into account now, then carry on or change course.)' : ''
     const fyNow = takeFyis(teamId, nameOf(target))
@@ -2634,7 +2708,7 @@ async function main() {
     const r = hc(['send', target.address, (fyNow.length ? fyiBlock(fyNow) + '\n\n' : '') + '<team-message from="' + myName + '" urgent="true"' + (reqNow ? ' re="' + reqNow.id + '"' : '') + '>' + text + '</team-message>' + note])
     if (r.code !== 0) for (const f of fyNow) addFyi(teamId, f) // they go with the next message
     if (r.code !== 0) fail('could not deliver to ' + to + (st === 'blocked' ? ': it is waiting on a question or permission' : '') + ': ' + (r.stderr || r.stdout).trim().split('\n')[0])
-    log(teamId, { kind: 'msg', from: myName, to, text, route: { choice: 'direct', why: interrupted ? 'interrupted its turn' : 'it was not working, so sent as is' }, urgent: true, ...(reqNow ? { re: reqNow.id } : {}) })
+    log(teamId, { kind: 'msg', from: myName, to: nameOf(target), text, route: { choice: 'direct', why: interrupted ? 'interrupted its turn' : 'it was not working, so sent as is' }, urgent: true, ...(reqNow ? { re: reqNow.id } : {}) })
     if (reqNow && reqNow.status === 'open') closeRequest(teamId, reqNow.id, { by: myName })
     out({ sent: 'direct', interrupted, ...(reqNow ? { answered: reqNow.id } : {}) })
     return
@@ -2644,7 +2718,7 @@ async function main() {
   if (cmd === 'decided' || cmd === 'decisions') {
     const f = join(dirOf(teamId), 'decisions.json')
     if (cmd === 'decisions') { out(readJson(f, [])); return }
-    const ctxD = contextFiles(flag('--context'))
+    const ctxD = contextFiles(flag('--context')); noStray('decided', '--context')
     const text = argv.join(' ').trim()
     if (!text) fail('decided needs the decision')
     const { d, before, all } = addDecision(teamId, { by: 'you', in: myName, text: text + contextBlock(ctxD), at: now() })
@@ -2667,12 +2741,14 @@ async function main() {
     const tn = nameOf(target)
     const amLead = labelsOf(myTerm).role === 'lead'
     const got = readLog(teamId).filter((e) => e.kind === 'msg' && e.from !== myName && e.from !== tn && (e.to === myName || (amLead && e.route && (e.route.choice === 'lead' || e.route.choice === 'unsure'))))
-    const pick = from ? got.filter((e) => e.from === from).pop() : got.filter((e) => e.to === tn).pop()
+    // The one meant for them comes before a later one for somebody else.
+    const pick = from ? got.filter((e) => e.from === from && e.to === tn).pop() || got.filter((e) => e.from === from).pop() : got.filter((e) => e.to === tn).pop()
     if (!pick) {
       const recent = [...new Set(got.slice(-8).map((e) => e.from))]
       fail((from ? 'no message from ' + from + ' reached you' : 'no message meant for ' + tn + ' reached you; name its sender with --from <member>') + '. Recent senders to you: ' + (recent.join(', ') || 'none'))
     }
-    const note = argv.join(' ').trim()
+    const note = argv.filter((a) => !['--direct', '--no-task'].includes(a)).join(' ').trim()
+    if (!note && readLog(teamId).some((e) => e.kind === 'relay' && e.of === pick.t && e.from === pick.from && e.to === tn && e.relay === 'timed out')) fail('the watchdog gave ' + pick.from + '\'s message to ' + tn + ' already, after ' + Math.round(RELAY_MS / 60000) + ' minutes. To send it again, add a note that says why')
     FWD = { from: pick.from, t: pick.t, request: pick.request || null }
     argv.splice(0, argv.length, tn, (note ? note + '\n\n' : '') + 'Forwarded from ' + pick.from + ', unchanged:\n' + pick.text)
   }
@@ -2688,6 +2764,7 @@ async function main() {
     const fyi = wantFyi && !re // an answer that someone waits for goes now
     const askSpec = cmd === 'report' ? takeAskFlags() : null
     const ctx = contextFiles(flag('--context'))
+    if (!FWD) noStray(cmd, cmd === 'report' ? '--now, --re, --expect, --context, --ask and its flags' : '--direct, --fyi, --expect, --re, --context, --no-task, --now, --queue, --correction, --after-reset')
     const to = cmd === 'report' ? 'lead' : argv.shift()
     let text = argv.join(' ') + contextBlock(ctx)
     if (!to || !text) fail(cmd + ' needs a recipient and a message')
@@ -2696,6 +2773,8 @@ async function main() {
     if (target && !byPersonCall && (nameOf(target) === myName || (isLead() && target.labels.role === 'lead'))) fail(cmd === 'report' ? 'you are the lead: there is no one to report to, and a message to yourself only wakes you. Say it in your reply to the person instead.' : 'that is you (the lead): a message to yourself only wakes you. Say it in your reply to the person, or send it to a member.')
     if (!target) fail((endedHint(teamId, to, formerMembers(teamId).byName) || 'no member named ' + to + '.') + ' The team has: ' + (rosterOf().map(nameOf).join(', ') || 'nobody running'))
     if (target.state && target.state !== 'live') fail(nameOf(target) + ' is not running (its terminal is ' + target.state + '), so it cannot read this. Bring it back first: team resume ' + nameOf(target))
+    const reqRe = re ? requestsOf(teamId).find((x) => x.id.toLowerCase() === re.toLowerCase()) : null
+    if (reqRe && reqRe.status === 'open' && reqRe.from !== nameOf(target) && !reqRe.xteam && !(target.labels.role === 'lead' && reqRe.from === 'lead') && running(reqRe.from)) fail(reqRe.id + ' was asked by ' + reqRe.from + ', not ' + nameOf(target) + ', who would not know what this answers: team send ' + reqRe.from + ' "<answer>" --re ' + reqRe.id)
     if (askSpec) { const askedQ = fileAsk(askSpec); text = argv.join(' ') + ' (question filed for the person as ' + askedQ + ')' + contextBlock(ctx) }
     // An FYI needs no reply: it waits and goes out with the recipient's next real message (or while it is busy anyway).
     // Except to a member at rest with a task in Doing: it is likely waiting for exactly this (a stack that is up, a
@@ -2711,8 +2790,10 @@ async function main() {
     }
     // An answer: close the request it answers (--re R7), or the only open one this recipient sent to me.
     let answered = null
-    if (re) { const r = requestsOf(teamId).find((x) => x.id.toLowerCase() === re.toLowerCase()); if (!r) fail('no request ' + re + '. Open requests to you: ' + (requestsOf(teamId).filter((x) => x.status === 'open' && x.to === myName).map((x) => x.id + ' from ' + x.from).join(', ') || 'none')); if (r.status === 'open') answered = closeRequest(teamId, r.id, { by: myName }) }
-    else if (!FWD) { const mineOpen = requestsOf(teamId).filter((x) => x.status === 'open' && x.to === myName && x.from === nameOf(target)); if (mineOpen.length === 1) answered = closeRequest(teamId, mineOpen[0].id, { by: myName, matched: true }) }
+    // It is closed once the message is out: closed before, an answer that fails and is sent again would no longer count as one.
+    if (re) { const r = reqRe; if (!r) fail('no request ' + re + '. Open requests to you: ' + (requestsOf(teamId).filter((x) => x.status === 'open' && x.to === myName).map((x) => x.id + ' from ' + x.from).join(', ') || 'none')); if (r.status === 'open') answered = r }
+    else if (!FWD) { const mineOpen = requestsOf(teamId).filter((x) => x.status === 'open' && x.to === myName && x.from === nameOf(target)); if (mineOpen.length === 1) answered = mineOpen[0] }
+    const closeAnswered = () => { if (answered) closeRequest(teamId, answered.id, { by: myName, ...(re ? {} : { matched: true }) }) }
     // A question that expects an answer back gets a number; the recipient is told how to answer it.
     let request = null
     if (expect) request = addRequest(teamId, { from: myName, to: nameOf(target), text: text.slice(0, 300) })
@@ -2762,19 +2843,20 @@ async function main() {
       }
       if (!fyi) noteCause(teamId, nameOf(target), 'message', myName)   // an FYI starts no turn
       if (correction) {
-        hc(['interrupt', target.address]); hc(['wait', target.address, '--timeout', '10'])
+        if (hc(['interrupt', target.address]).code === 0) { hc(['wait', target.address, '--timeout', '10'])
         interrupted = 'interrupted ' + nameOf(target) + ': correction' + (correction === 'marked' ? '' : ' ' + correction)
-        route = { choice: 'direct', why: interrupted }
+        route = { choice: 'direct', why: interrupted } }
       }
       const urgentAttr = interrupted ? ' urgent="true"' : '', stopNote = interrupted ? ' (You were stopped mid-turn for this: a correction from the person. Take it into account now, then carry on or change course.)' : ''
       const sent = hc(['send', target.address, withFyis(target, '<team-message from="' + myName + '"' + urgentAttr + reqAttr + reAttr + '>' + text + (autoTask ? '\n\n(' + autoTask.id + ' is on the board for you: take it with team task take ' + autoTask.id + '.)' : '') + (noted ? '\n\n(Added to the notes of ' + noted + ', your task in Doing: team task show ' + noted + '.)' : '') + reqNote + '</team-message>' + stopNote)])
       if (sent.code !== 0) { // not fail(): by now a request may be open, an answered one closed, and a task added; say exactly that
         for (const f of fyTaken) addFyi(teamId, f) // they go with the next message
-        const left = [autoTask ? autoTask.id + ' is on ' + nameOf(target) + "'s board" : '', request ? request.id + ' is open for it' : '', answered ? answered.id + ' was closed by this answer' : ''].filter(Boolean)
-        process.stderr.write('team: refused: the message did NOT reach ' + nameOf(target) + ' (hc send failed: ' + (sent.stderr || sent.stdout || 'no output').trim().split('\n').pop().slice(0, 200) + ').' + (left.length ? ' What was already recorded: ' + left.join('; ') + '.' : '') + ' Send it again (check the member with team status).\n'); process.exit(1)
+        const left = [autoTask ? autoTask.id + ' is on ' + nameOf(target) + "'s board" : '', request ? request.id + ' is open for it' : '', noted ? 'the text is in the notes of ' + noted : '', interrupted ? nameOf(target) + ' was stopped in its turn' : ''].filter(Boolean)
+        process.stderr.write('team: refused: the message did NOT reach ' + nameOf(target) + ' (hc send failed: ' + (sent.stderr || sent.stdout || 'no output').trim().split('\n').pop().slice(0, 200) + ').' + (left.length ? ' What was already recorded: ' + left.join('; ') + '.' : '') + ' Send it again' + (autoTask || noted ? ' with --no-task' : '') + ' (team ls shows how the member is).\n'); process.exit(1)
       }
     }
-    log(teamId, { kind: 'msg', from: myName, to, text, route, ...(fyiNow ? { fyiNow: fyiNow.id } : {}), ...(held || queued ? { held: true } : {}), ...(FWD ? { forwarded: FWD.from } : {}), ...(request ? { request: request.id } : {}), ...(answered ? { re: answered.id } : {}), ...(interrupted ? { urgent: true, correction } : {}) })
+    closeAnswered()
+    log(teamId, { kind: 'msg', from: myName, to: nameOf(target), text, route, ...(fyiNow ? { fyiNow: fyiNow.id } : {}), ...(held || queued ? { held: true } : {}), ...(FWD ? { forwarded: FWD.from } : {}), ...(request ? { request: request.id } : {}), ...(answered ? { re: answered.id } : {}), ...(interrupted ? { urgent: true, correction } : {}) })
     // Members can only work on a board task they have taken: say so when the recipient has none.
     let warn
     if (!viaLead && target.labels.role !== 'lead' && target.labels['chatdeck.gate'] && !autoTask) {
@@ -2967,7 +3049,7 @@ async function main() {
     const who = (argv.shift() || '').toLowerCase()
     if (!who) fail('context needs a member name, e.g. team context engine --since T8')
     let since = flag('--since'), until = null
-    const last = Number(flag('--last') || 40), max = Number(flag('--max') || 12000)
+    const last = Number(flag('--last') || 40), max = Number(flag('--max') || 12000); if (!(last > 0) || !(max > 0)) fail('--last and --max are numbers'); noStray('context', '--since <T8|2h|date>, --last <n>, --max <n>')
     // --since T8: from when the task was taken until it was done (or now).
     if (since && /^t\d+$/i.test(since)) {
       const t = boardOf(teamId).tasks.find((x) => x.id === since.toUpperCase())
@@ -2975,9 +3057,9 @@ async function main() {
       const h = t.history || []
       since = (h.find((x) => /^taken|^added/.test(x.what)) || {}).t || t.created
       if (t.status === 'done') until = (h.filter((x) => /^done/.test(x.what)).pop() || {}).t || null
-    }
+    } else if (since) since = sinceOf(since)
     const r = conversationExcerpt(teamId, who, { since, until, last, max })
-    out(who + "'s conversation" + (since ? ' since ' + since.slice(0, 16).replace('T', ' ') + (until ? ' until ' + until.slice(0, 16).replace('T', ' ') : '') : ', last ' + r.shown + ' steps') + ' (' + r.shown + ' of ' + r.steps + ' steps):\n' + r.text)
+    out(who + "'s conversation" + (since ? ' since ' + localTime(since) + (until ? ' until ' + localTime(until) : '') : ', last ' + r.shown + ' steps') + ' (' + r.shown + ' of ' + r.steps + ' steps):\n' + r.text)
     return
   }
   // A result in Review (a short helper's task done): accept takes it (a short helper then ends); reject sends the
@@ -3117,13 +3199,12 @@ async function main() {
     }))
     return
   }
-  if (cmd === 'log') { const asJson = has('--json'); const L = has('--all') ? readLogSince(dirOf(teamId), '0000-01-01T00:00:00Z') : readLog(teamId); if (asJson) out(L); else out(L.map((e) => e.t.slice(11, 16) + '  ' + e.from + ' → ' + e.to + '  ' + (e.kind !== 'msg' ? '[' + e.kind + '] ' : '') + (e.text || '') + (e.route && e.route.choice !== 'direct' ? '  (Jev: ' + e.route.choice + ')' : '')).join('\n')); return }
+  if (cmd === 'log') { const asJson = has('--json'); const L = has('--all') ? readLogSince(dirOf(teamId), '0000-01-01T00:00:00Z') : readLog(teamId); if (asJson) out(L); else out(L.map((e) => localTime(e.t, 11) + '  ' + e.from + ' → ' + e.to + '  ' + (e.kind !== 'msg' ? '[' + e.kind + '] ' : '') + (e.text || '') + (e.route && e.route.choice !== 'direct' ? '  (Jev: ' + e.route.choice + ')' : '')).join('\n')); return }
   if (cmd === 'digest') {
-    const since = flag('--since') || new Date(Date.now() - 3600000).toISOString()
-    const writeIt = has('--write')
+    const since = sinceOf(flag('--since') || '1h'), writeIt = has('--write'), waits = new Set(questionsOf(teamId).filter((q) => q.status === 'open').map((q) => q.id)); noStray('digest', '--since, --write')
     const L = readLogSince(dirOf(teamId), since).filter((e) => e.t >= since)
     const needs = rosterOf().filter((m) => m.status === 'blocked').map((m) => ({ who: nameOf(m), text: 'needs you (blocked on a question or permission).' }))
-    for (const e of L) if (e.to === 'you') needs.push({ who: e.from, text: e.text })
+    for (const e of L) if (e.to === 'you' && !e.withdrawn && (!e.question || waits.has(e.question))) needs.push({ who: e.from, text: e.text })
     const done = rosterOf().filter((m) => m.status === 'done').map((m) => ({ who: nameOf(m), text: 'finished: ' + (m.labels['chatdeck.task'] || 'its task') }))
     const prog = rosterOf().filter((m) => m.status === 'working').map((m) => ({ who: nameOf(m), text: 'is working on ' + (m.labels['chatdeck.task'] || 'its task') }))
     const msgs = L.filter((e) => e.kind === 'msg')
@@ -3137,7 +3218,7 @@ async function main() {
     out(d)
     return
   }
-  fail('unknown command ' + cmd + ' (see team help)')
+  fail('unknown command ' + cmd + ({ status: ': the members are in team ls, the tasks in team board', list: ': team ls', tasks: ': team board' }[cmd] || '') + ' (see team help)')
 }
 main().catch((e) => fail(e && e.code === 'BOARD' ? e.message : String(e && e.stack || e)))
 

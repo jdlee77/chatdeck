@@ -137,6 +137,20 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: members of a team with a long id no longer get the same terminal name.
 - Fixed: **a mistyped flag, or one without its value, is refused** by the commands that start, stop, resume, keep or delete, instead of being dropped or read as text.
 - Changed: `team resume` and `team reload` exit 1 when a member you named didn't come back.
+- Fixed: **`--dry` and `--dry-run` both work wherever there is a dry run**, and `team release --dry-run`, which released for real, is refused.
+- Fixed: **a bare number is no longer read as a date.** `--deadline 5` meant May 2001, so questions took their defaults at once. Times in the past are refused, and a date alone means the start of that day where you are.
+- Fixed: `--since` takes 90m, 12h, 14d, 2w or a date in every command, and anything else is refused; it used to find nothing.
+- Fixed: a mistyped flag or subcommand is refused with a list of what there is, instead of becoming part of the message or falling back to the default.
+- Fixed: `team task done`, `team send --now` and `team install-dev` check the task, request and repository before they file a question, stop a member or use up a permission.
+- Fixed: an answer that couldn't be sent no longer closes the request it answers, and an answer addressed to somebody other than the asker is refused.
+- Fixed: **members hear when their task is given to someone else or removed**, and the new owner is told. Tasks and messages can no longer be given to a member whose program has ended.
+- Fixed: moving a task to Done or Doing follows the same rules as finishing or taking it: open subtasks, tasks it waits for, locks and its owner.
+- Fixed: taking your own task again, for example after a compaction, no longer forgets where it began.
+- Fixed: the member who asked is told when its question is dismissed. Answered questions can't be dismissed, and no longer show as needing you in `team digest`.
+- Fixed: a finished or waiting task is handed over only with `--force`. `--commit` and `--fixes` must name something that exists.
+- Fixed: `team log`, `team context` and `team approvals` show your local time.
+- Fixed: `team check` and `team test` say why a result couldn't be recorded. `team heal` and `team aw` fail when their program was stopped.
+- Added: `team request list --json`, `team request show --json`, and `team task wip` and `restore` by member name.
 
 ## 0.1.24 (2026-12-19)
 

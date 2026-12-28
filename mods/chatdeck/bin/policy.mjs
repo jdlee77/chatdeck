@@ -25,11 +25,12 @@ const change = (file, fn) => { const old = !Array.isArray(readSafe(file)); retur
 const readSafe = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return [] } }
 const addTo = (file, p) => change(file, (all) => { const rec = { id: 'P' + (all.reduce((m, x) => Math.max(m, Number(String(x.id).slice(1)) || 0), 0) + 1), ...p }; all.push(rec); return rec })
 
-/** "30m", "2h", "7d" or an ISO date/time → ISO string, or null when it is not one. */
+/** "30m", "2h", "7d" or a date that starts with YYYY-MM-DD (local time unless it says otherwise; alone, the start of that day) → ISO string, or null. Date.parse would take "5" for May 2001. */
 export function parseWhen(s, now = Date.now()) {
   const m = /^(\d+)\s*(m|min|h|d)$/i.exec(String(s || '').trim())
   if (m) return new Date(now + Number(m[1]) * ({ m: 60e3, min: 60e3, h: 3600e3, d: 86400e3 }[m[2].toLowerCase()])).toISOString()
-  const t = Date.parse(String(s || '')); return Number.isFinite(t) ? new Date(t).toISOString() : null
+  const d = String(s || '').trim(); if (!/^\d{4}-\d{2}-\d{2}/.test(d)) return null
+  const t = Date.parse(d.length === 10 ? d + 'T00:00' : d); return Number.isFinite(t) ? new Date(t).toISOString() : null
 }
 const expandPath = (p, home) => resolve(String(p).replace(/^~(?=$|\/)/, home))
 /** A policy path must be somewhere specific: not the root, not the home folder, no "..", and never the team data (policy.json, decisions) itself. */
