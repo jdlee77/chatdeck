@@ -38,7 +38,7 @@ import { sweepSelftestLeaks, answerGroups, answerBatchText, askerOf, closeReques
 import { relayOutcomes, relayedRequests, relayEnvelope, RELAY_MS, RELAY_LOOKBACK_MS } from './relay.mjs'
 import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, workFolderOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
 import { isLimit, RATE, NOT_LIMIT } from './usagelimit.mjs'
-import { byTeamStop } from '../lib/resumable.js'
+import { byTeamStop } from './resumable.mjs'
 
 const argv = process.argv.slice(2)
 // --all: one watchdog for every team (Chatdeck starts this one); --team <id>: just that team (one look with --once,

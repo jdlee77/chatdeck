@@ -76,7 +76,7 @@
 //   team task order <id> <id> ...     these come first, in this order (team task next and the board follow it)
 //   team ask "<question>" [--options "a|b"] a question for the person, collected in Coordination (the lead; a member may too, 3 open at most, labelled with the asker)
 //   team ask --style card|checklist --headline "<at most 80>" [--why "<at most 200>"] --option "label :: what happens" ... [--details <file>]: you pick the layout (card: one choice of 2-4; checklist: pick any of 3-12)
-//   team questions [--all] | team answer <id> "<answer>"
+//   team questions [--all] | team answer <id> "<answer>" [--phone [--permission]]   --phone: it comes from the phone page (bin/phoneanswer.mjs), and only while the question is open: never a permission, unless the person confirmed that there with Full control (--permission)
 //   team perms [--apply <rule,...>] [--remove <rule,...>]   permission rules proposed from what members ran
 //   team send|report|task add ... --context <file[:120-180],...>  sources for the receiver, with an optional line hint to start at
 //   team context <member> [--since <task id|iso time>] [--last 40] [--max 12000]  what a member actually did, from its conversation
@@ -113,13 +113,13 @@ import { loadConfig as healConfig } from './heal.mjs'
 import { decisionsOf } from './decisions.mjs'
 import { isLocked, doneIdsOf, ownedHere, beatAge, BEAT_STALE_MS, askersWithOpen, askerOf } from './teamkit.mjs'
 import { unfiledQuestions, shapeAsk, ASK_LIMITS } from './questions.mjs'
-import { asShaped } from './qshape.mjs'
+import { asShaped, deskOnly } from './qshape.mjs'
 import { sweepQuestions, TITLE_MAX, taskText, taskFieldsFrom, doneRecord, doneLines, asksOf, addAsk, askProgress, correctionOf, isFirstBrief, SPEC_NAME, specsDirOf, resolveSpec, specLine, appendTaskNote, provHooks } from './teamkit.mjs'
 import { endedOf, recordEnded, markResumed, endedHint, workdirOf, workFolderOf, parsePlan, setPlan, addCheckpoint, stepLink } from './teamkit.mjs'
 import * as WIP from './wip.mjs'
 import { resumeBrief } from './handoff.mjs'
 import { addKeep, dropKeep, keepsOf, keepHolds } from './closing.mjs'
-import { TEAM_STOP, byTeamStop } from '../lib/resumable.js'
+import { TEAM_STOP, byTeamStop } from './resumable.mjs'
 import { openJournal, peek as peekJournal } from './journal.mjs'
 import { inRef } from './stages.mjs'
 import { gitPosition, markInstalled, markReleased, readInstalled, writeInstalled } from './stages.mjs'
@@ -2038,6 +2038,7 @@ async function main() {
   }
   if (cmd === 'questions') { const swept = sweepQuestions(teamId).map((q) => q.id), all = has('--all'); out(questionsOf(teamId).filter((q) => all || q.status === 'open').map(asShaped).map(({ converted, ...q }) => ({ ...q, ...(q.status === 'open' && q.deadline && Date.parse(q.deadline) <= Date.now() ? { overdue: true } : {}), ...(swept.includes(q.id) ? { note: 'deadline passed: took the default, go ahead and tell the person' } : {}) }))); return }
   if (cmd === 'answer') {
+    const phone = has('--phone'), sure = has('--permission')
     const qid = argv.shift(); const text = argv.join(' ').trim()
     if (!qid || !text) fail('answer needs a question id and the answer')
     // Recorded now, delivered later: answers that follow each other reach the lead as ONE message (the watchdog sends it once no new answer came for answer_debounce seconds), so nine answers wake it once.
@@ -2047,6 +2048,8 @@ async function main() {
     let answerText = text, madeTasks = [], roundNow = null
     const q = withBoardLock(teamId, () => {
     const q0 = questionsOf(teamId).find((x) => x.id.toLowerCase() === qid.toLowerCase())
+    if (phone && (!q0 || q0.status !== 'open')) fail(qid + ' is not open any more')
+    if (phone && !sure && deskOnly(q0)) fail(q0.id + ' reads like a permission: it is only answered at the computer (Coordination, Questions for you)')
     if (q0 && ['dropped', 'withdrawn'].includes(q0.status)) fail(q0.id + ' was ' + q0.status + ', so nobody waits for its answer. Tell the member yourself: team send <name> "..."')
     // A ship card (team ship): only the person answers it. Release records the approval `team release` takes; Not yet records nothing.
     if (q0 && q0.ship) {
@@ -2068,10 +2071,10 @@ async function main() {
       if (q0.round) roundNow = { ...q0.round, deferred: own, ...(madeTasks.length ? { tasks: madeTasks.map((x) => x.id) } : {}) } // own words: the picks can still come
       answerText = own ? text : (pk.picks.length ? pk.picks.map((n) => (q0.options || [])[n - 1]).join('; ') : 'none') + (madeTasks.length ? ' → tasks ' + madeTasks.map((x) => x.id).join(', ') + ' (request ' + q0.round.request + ')' : '')
     }
-    return updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(roundNow ? { round: roundNow } : {}) })
+    return updateQuestion(teamId, qid, { status: 'answered', answer: answerText, answeredAt: now(), delivered: false, ...(phone ? { phone: true } : {}), ...(phone && sure ? { permission: true } : {}), ...(roundNow ? { round: roundNow } : {}) })
     })
     if (!q) fail('no question ' + qid)
-    log(teamId, { kind: 'answer', from: 'you', to: 'lead', text: q.id + ': ' + answerText, question: q.id })
+    log(teamId, { kind: 'answer', from: 'you', to: 'lead', text: q.id + ': ' + answerText, question: q.id, ...(phone ? { phone: true } : {}) })
     ensureWatchdog(teamId)
     out({ answered: q.id, queued: true, ...(madeTasks.length ? { tasks: madeTasks.map((x) => x.id) } : {}), note: askersWithOpen(teamId).has(askerOf(q)) ? 'Recorded. The asker gets it with any answers that follow, in one message, once no new answer has come for ' + (healConfig().answer_debounce ?? 30) + ' s.' : 'Recorded. The asker has no open question left: it is sent with the watchdog\'s next look, without the wait.' })
     return

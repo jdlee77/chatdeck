@@ -1,4 +1,4 @@
-// Members who ended and can come back into their own conversations (pure: no Herdr imports, so scripts/test-resumable.mjs runs it).
+// Members who ended and can come back into their own conversations (pure: no imports: lib/coord.js and the phone page use it).
 // The latest start per name; a member not running that is not a short helper. `stopped` marks one that "team stop" ended on purpose:
 // it is offered too, but a Herdr restart or "Resume team" does not bring it back by itself.
 // Coordination's Stop team ends everyone with this reason: "Resume team" brings those back together, so they are not marked.

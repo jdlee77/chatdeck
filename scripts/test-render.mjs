@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stubUi } from './lib-stubui.mjs'
+import { countMessages } from '../mods/chatdeck/bin/teammap.mjs'
 const ui = await stubUi()
 const { Rail } = await ui.load('rail.js')
 const sh = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => ['chatdeck.' + k, v]))
@@ -57,7 +58,7 @@ const { Coord } = await ui.load('coord.js')
 const coordView = async (team) => {
   shown = team; const v = Object.create(Coord.prototype)
   Object.assign(v, { teams: [{ id: team, name: team, goal: 'g' }], log: [], board: { tasks: [] }, dataTeam: null, watched: {}, loading: false, running: {}, ctxOf: {}, kits: {}, newReq: 0, creating: false, holds: [], heldReports: [], closing: [], requests: [], questions: [], size: { width: 1000, height: 700 }, full: 1000, chatW: 360, logW: 300 })
-  v.members = () => liveNames.map(live); v.syncChat = () => {}
+  v.members = () => liveNames.map(live); v.syncChat = () => {}; v.slash = { around: (_t, el) => el }
   v.load(cx); await settle(); return v
 }
 await t('Coordination: Resume members shows when only a stopped member ended', async () => {
@@ -148,7 +149,7 @@ await t('Questions panel: Checklist picks have presets, a count, and send the pi
 await t('Coordination counts: a member messaging itself is no line and no count (T110); real messages still count', async () => {
   liveNames = ['lead']; const v = await coordView('qs'); const m = (from, to, extra = {}) => ({ t: new Date().toISOString(), kind: 'msg', from, to, ...extra })
   v.log = [m('lead', 'lead'), m('lead', 'lead'), m('lead', 'dev'), m('dev', 'lead')]
-  const c = v.edgeCounts([]); assert.equal(c.length, 1, 'only the lead-dev pair'); assert.equal(c[0].n, 2); assert.ok(!c.some((x) => x.a === x.b))
+  const c = countMessages(v.log); assert.equal(c.length, 1, 'only the lead-dev pair'); assert.equal(c[0].n, 2); assert.ok(!c.some((x) => x.a === x.b))
 })
 const { unlockText } = await ui.load('deadline.js')
 await t('unlockText: day, date and time with the time left; nothing once it has passed (T126)', () => {
