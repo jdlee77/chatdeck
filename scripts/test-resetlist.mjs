@@ -1,6 +1,6 @@
 // Reset Lists (bin/resetlist.mjs, bin/resetcard.mjs, lib/nightlists.js): writing one, approving it, what a shift gets and takes off, when Chatdeck
 // speaks up, and the window.
-import './lib-testenv.mjs'
+import { clockIn } from './lib-testenv.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, mkdirSync, utimesSync, cpSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +16,7 @@ import { add, readList, approvedList } from '../mods/chatdeck/bin/resetlist.mjs'
 import { projectOf } from '../mods/chatdeck/bin/project.mjs'
 import { projectHome, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
 import { dataHome, readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
+const END = clockIn(8)
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'resetlist-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url)), tool = fileURLToPath(new URL('../mods/chatdeck/bin/resetlist.mjs', import.meta.url))
 const task = (title, more = {}) => ({ title, what: 'Do ' + title, done: title + ' works', ...more }), A = { addr: 't1', name: 'Fix the bill' }, B = { addr: 't2', name: 'Docs' }
@@ -55,7 +56,7 @@ await t('the approval is for what was on screen, and any change ends it', async 
   const [m] = await ask(p, A); assert.ok(approvedList(p)); add(idIn(m), { tasks: [task('Four')] }); assert.equal(approvedList(p), null)
   l = await list(p); await yes(p); assert.match(approvedList(p).text, /Answer|Not answered/); await desk('reset-approve', { repo: p, key: l.key, order: [] }); assert.equal((await list(p)).tasks.length, 0); assert.equal(approvedList(p), null)
 })
-const f = (d) => ({ folder: d, until: '7:00', profile: 'light', commands: ['npm test'], list: true })
+const f = (d) => ({ folder: d, until: END, profile: 'light', commands: ['npm test'], list: true })
 await t('a list that is not approved never reaches a shift', async () => {
   const d = makeSample(join(root, 'no')), [m] = await ask(d, A); add(idIn(m), { tasks: [task('One')] }); assert.match((await desk('request', f(d))).why, /isn't approved/); assert.equal((await desk('project', { folder: d })).list.approved, false)
   await yes(d); const r = await desk('request', f(d)); assert.ok(r.ok, r.why); const q = readJson(r.file); assert.deepEqual(q.list.tasks, ['R1']); assert.equal((await desk('request', { ...f(d), list: false })).ok, true); assert.equal(readJson(r.file).list, undefined)

@@ -1,5 +1,5 @@
 // Profiles for a Night Shift (bin/profiles.mjs, bin/nightdesk.mjs, lib/nightprofiles.js): the rules, keeping them, what a shift gets, and the page.
-import './lib-testenv.mjs'
+import { clockIn } from './lib-testenv.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'node:fs'
 import { join, basename } from 'node:path'
@@ -11,6 +11,7 @@ import { projectHome, nightHome } from '../mods/chatdeck/bin/nightstate.mjs'
 import { readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
 import { duration } from '../mods/chatdeck/bin/looks.mjs'
 import { FIRST_PROFILES, minutesOf, percentOf, profileTrouble, profileLine, freeName } from '../mods/chatdeck/bin/profiles.mjs'
+const END = clockIn(8)
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightprofiles-')), file = join(nightHome(), 'profiles.json'), P = FIRST_PROFILES[0], names = async () => (await desk('profiles')).profiles.map((p) => p.name).join()
 await t('reading a time and a percent', () => {
@@ -39,7 +40,7 @@ await t('a project from before profiles keeps its own choices, once', async () =
   assert.equal((await look()).profiles.length, 4); await desk('profile-delete', { id: own.id }); p = await look(); assert.equal(p.profile, 'overnight'); assert.equal(p.profiles.length, 3)
 })
 await t('what the shift gets: the profile, both notes, and the shorter of the two times', async () => {
-  const d = makeSample(join(root, 'new')), r0 = await desk('profile-save', { profile: { ...FIRST_PROFILES[2], id: '', name: 'Mine', minutes: 30, notes: 'Only tests.', internet: false } }), f = { folder: d, commands: ['npm test'], until: '7:00', profile: r0.profile.id }
+  const d = makeSample(join(root, 'new')), r0 = await desk('profile-save', { profile: { ...FIRST_PROFILES[2], id: '', name: 'Mine', minutes: 30, notes: 'Only tests.', internet: false } }), f = { folder: d, commands: ['npm test'], until: END, profile: r0.profile.id }
   const at = (m) => { const x = new Date(Date.now() + m * 60000 + 30000); return x.getHours() + ':' + String(x.getMinutes()).padStart(2, '0') }
   let r = await desk('request', { ...f, until: at(200), notes: 'Focus on X.' }); assert.ok(r.ok, r.why); assert.equal(r.minutes, 30); const { project, ...q } = readJson(r.file); assert.deepEqual(q, { minutes: 30, notes: 'Only tests.\n\nFocus on X.', workers: 1, internet: false, week: 5, five: 25, profile: 'Mine' })
   r = await desk('request', { ...f, until: at(20) }); assert.ok(r.minutes <= 21, String(r.minutes)); assert.equal((await desk('project', { folder: d })).profile, f.profile)

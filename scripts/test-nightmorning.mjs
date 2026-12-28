@@ -1,6 +1,6 @@
 // The morning after (bin/nightmorning.mjs), the window's helper (bin/nightdesk.mjs) and the window itself (lib/night.js), on real shifts made with the
 // stand-in for Claude Code.
-import './lib-testenv.mjs'
+import { clockIn } from './lib-testenv.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,6 +15,7 @@ import { desk, minutesTo } from '../mods/chatdeck/bin/nightdesk.mjs'
 import { openShift, sweep, allShifts } from '../mods/chatdeck/bin/nightmorning.mjs'
 import { projectHome } from '../mods/chatdeck/bin/nightstate.mjs'
 import { readJson, writeJson } from '../mods/chatdeck/bin/store.mjs'
+const END = clockIn(8)
 let n = 0; const t = async (name, f) => { try { await f(); n++ } catch (e) { console.error('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
 const root = mkdtempSync(join(tmpdir(), 'nightmorning-')), fake = fileURLToPath(new URL('./lib-nightclaude.mjs', import.meta.url))
 const has = (d, b) => spawnSync('git', ['rev-parse', '-q', '--verify', 'refs/heads/' + b], { cwd: d }).status === 0
@@ -73,17 +74,17 @@ await t('a whole night, Keep all and undo work where git has no name or email', 
 })
 const q = makeSample(join(root, 'q'))
 await t('the form: checked, remembered, and turned into a request', async () => {
-  const f = { folder: q, until: '7:00', notes: "Don't touch \"money\"", profile: 'light', commands: ['npm test'], offLimits: [' src/money.js ', ''] }
+  const f = { folder: q, until: END, notes: "Don't touch \"money\"", profile: 'light', commands: ['npm test'], offLimits: [' src/money.js ', ''] }
   assert.deepEqual((await desk('project', { folder: q })).suggested, ['npm test']); assert.match((await desk('project', { folder: root })).bad, /git/)
   for (const [k2, v, re] of [['until', 'x', /end time/], ['profile', 'gone', /Choose another/], ['commands', ['npm publish'], /can't be used/]]) assert.match((await desk('request', { ...f, [k2]: v })).why, re)
-  const x = await desk('request', f); assert.ok(x.ok, x.why); assert.equal(readJson(x.file).notes, f.notes); const s = (await desk('project', { folder: q })).settings; assert.equal(s.workers, 1); assert.equal(s.profiles.night, 'light'); assert.equal(s.notes, undefined); assert.deepEqual(s.offLimits, ['src/money.js']); assert.equal(s.internet, true); assert.equal(s.until, '7:00')
+  const x = await desk('request', f); assert.ok(x.ok, x.why); assert.equal(readJson(x.file).notes, f.notes); const s = (await desk('project', { folder: q })).settings; assert.equal(s.workers, 1); assert.equal(s.profiles.night, 'light'); assert.equal(s.notes, undefined); assert.deepEqual(s.offLimits, ['src/money.js']); assert.equal(s.internet, true); assert.equal(s.until, END)
 })
 await t('a shift that breaks off leaves a briefing and no folders behind', async () => {
   const d = makeSample(join(root, 'broke')); let at; await assert.rejects(shift({ project: d, minutes: 20, allow: ['npm test'], claude: [process.execPath, fake, 'full'], say() {}, begun: (x) => { at = x; throw new Error('boom') } }), /boom/)
   assert.equal(g(d, 'worktree', 'list').split('\n').length, 2); assert.match((await desk('night', { dir: at })).text, /something went wrong \(boom\)/); assert.equal((await desk('state')).running, null) // the night's own folder stays until it is reviewed
 })
 await t('a start that is refused says why, for the window', async () => {
-  const cli = fileURLToPath(new URL('../mods/chatdeck/bin/nightshift.mjs', import.meta.url)), x = await desk('request', { folder: q, until: '7:00', profile: 'light', commands: ['npm test'] }), empty = mkdtempSync(join(root, 'path-'))
+  const cli = fileURLToPath(new URL('../mods/chatdeck/bin/nightshift.mjs', import.meta.url)), x = await desk('request', { folder: q, until: END, profile: 'light', commands: ['npm test'] }), empty = mkdtempSync(join(root, 'path-'))
   const git = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.trim().split(/\r?\n/)[0]; if (process.platform !== 'win32') spawnSync('ln', ['-s', git, join(empty, 'git')]) // a PATH with git and no claude
   spawnSync(process.execPath, [cli, 'start', '--request', x.file], { encoding: 'utf8', env: { ...process.env, PATH: empty } }); const o = (await desk('state')).outcome; assert.equal(o.state, 'refused'); assert.match(o.why, /guard is working|Claude/)
 })
@@ -106,7 +107,7 @@ await t('the buttons for each state', () => {
 })
 await t('Start sends the form, then opens a terminal that outlives the window', async () => { host({ request: { ok: true, file: '/f', repo: '/p' } }); const v = view({ mode: 'form', folder: '/p', pr: {}, commands: [{ line: 'npm test', on: true }, { line: 'npm run lint', on: false }], workers: 2, internet: true }); await see(v).press('ni-start'); assert.deepEqual(sent[0][1].commands, ['npm test']); const h = sent.find((x) => x[0] === 'hc')[1]; assert.ok(h.includes('--outlive-parent') && h.includes('--no-parent')); assert.deepEqual(h.slice(-3), ['start', '--request', '/f']); assert.equal(v.mode, 'running') })
 await t('a suggestion the form never showed is new and ticked; one that was left out stays out', async () => {
-  const d = makeSample(join(root, 'sugg')), pk = join(d, 'package.json'), add = (more) => { const x = readJson(pk); writeFileSync(pk, JSON.stringify({ ...x, scripts: { ...x.scripts, ...more } })) }, ask = () => desk('project', { folder: d }), f = { folder: d, until: '7:00', profile: 'overnight' }
+  const d = makeSample(join(root, 'sugg')), pk = join(d, 'package.json'), add = (more) => { const x = readJson(pk); writeFileSync(pk, JSON.stringify({ ...x, scripts: { ...x.scripts, ...more } })) }, ask = () => desk('project', { folder: d }), f = { folder: d, until: END, profile: 'overnight' }
   add({ lint: 'x' }); assert.deepEqual((await ask()).fresh, []); await desk('request', { ...f, commands: ['npm test'] })
   const set = join(projectHome(d), 'settings.json'), { offered, ...old } = readJson(set); writeJson(set, old) // as an older Chatdeck wrote it: lint had been shown, and left out
   assert.ok(offered.includes('npm run lint')); assert.deepEqual((await ask()).fresh, []); add({ typecheck: 'tsc --noEmit' }); const pr = await ask(); assert.deepEqual(pr.fresh, ['npm run typecheck'])
