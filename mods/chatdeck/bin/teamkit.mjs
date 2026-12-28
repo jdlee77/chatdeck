@@ -1,16 +1,15 @@
 // Shared by team.mjs and watchdog.mjs: a team's files (task board, questions for the person, held
 // commands, FYIs), the usage limits, and the permission rules proposed from what members ran.
-import { hcSpawn } from './hcguard.mjs'
-import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, renameSync, existsSync, realpathSync, rmSync, chmodSync } from 'node:fs'
-import { join, dirname, resolve, sep } from 'node:path'
+import { hcSpawn, terminalNow } from './hcguard.mjs'
+import { appendFileSync, readFileSync, readdirSync, statSync, existsSync, realpathSync, rmSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { randomUUID } from 'node:crypto'
 import { appendLogLine, archiveLog as archiveLogIn, readLogSince } from './logarchive.mjs'
 import { asShaped } from './qshape.mjs'
+import { codeStamp } from './codestamp.mjs'
+import { readJson, writeJson as saveJson } from './store.mjs'
 import { writeWhole, withLock } from './safefile.mjs'
-import { terminalNow } from './hcguard.mjs'
-export { writeWhole, terminalNow }
+export { writeWhole, terminalNow, readJson, codeStamp }
 
 export const HOME = process.env.HERDR_APP_HOME || join(homedir(), '.config', 'herdr-app')
 export const ROOT = join(HOME, 'chatdeck-data', 'teams')
@@ -20,16 +19,11 @@ export const now = () => new Date().toISOString()
 // The watchdog's code as it is on disk (its own file and this one, which it imports). A running watchdog that sees
 // it change restarts on the new code; a team command that finds one still on old code restarts it. stamp: what is
 // compared; at: when the newest of the files changed.
-export function codeStamp(files) {
-  let at = 0
-  const stamp = files.map((f) => { try { const s = statSync(new URL(f, import.meta.url)); at = Math.max(at, s.mtimeMs); return s.size + '@' + Math.round(s.mtimeMs) } catch { return '-' } }).join(' ')
-  return { stamp, at }
-}
 // Everything the watchdog and the helper load, also by way of another file: one left out of the list changes without them starting again.
-const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs', 'release.mjs', 'usagelimit.mjs', '../lib/resumable.js']
-export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs', 'safefile.mjs', 'hcguard.mjs', 'closing.mjs', 'wip.mjs', ...WATCH_ALSO])
+const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs', 'release.mjs', 'usagelimit.mjs', 'resumable.mjs', 'usage.mjs', 'context.mjs', 'models.mjs']
+export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs', 'safefile.mjs', 'store.mjs', 'codestamp.mjs', 'hcguard.mjs', 'closing.mjs', 'wip.mjs', ...WATCH_ALSO])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
-export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'safefile.mjs', 'hcguard.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'decisions.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs', 'approvals.mjs', 'autoapprove.mjs', 'autoapproveio.mjs', 'policy.mjs', 'qshape.mjs', 'questions.mjs', 'release.mjs', 'rules.mjs', 'links.mjs', 'wip.mjs', 'artifacts.mjs', 'known.mjs']
+export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'safefile.mjs', 'store.mjs', 'codestamp.mjs', 'limits.mjs', 'usage.mjs', 'context.mjs', 'hcguard.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'decisions.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs', 'approvals.mjs', 'autoapprove.mjs', 'autoapproveio.mjs', 'policy.mjs', 'qshape.mjs', 'questions.mjs', 'release.mjs', 'rules.mjs', 'links.mjs', 'wip.mjs', 'artifacts.mjs', 'known.mjs']
 export const helperCode = () => codeStamp(HELPER_FILES)
 
 // A call that does not answer in HC_TIMEOUT_MS is killed and counts as failed: a stuck hc must not freeze the watchdog
@@ -51,13 +45,12 @@ export const beatAge = (S, at = Date.now()) => { const b = S && S.beat ? Date.pa
 export const hcJson = (args) => { const r = hc([...args, '--json']); try { return JSON.parse(r.stdout) } catch { return null } }
 export const labelsOf = (t) => (t && (t.labels || (t.terminal && t.terminal.labels))) || {}
 
-export function readJson(path, fallback) { try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return fallback } }
 // Written whole to a side file first, so a reader never sees half a file. Only team new makes a team's folder: a late write (the watchdog in the middle of a
 // look, a member that still runs) must not bring a deleted team back as an empty one.
 export function writeJson(path, v) {
   const team = path.startsWith(ROOT + sep) ? path.slice(ROOT.length + 1).split(sep)[0] : null
   if (team && !existsSync(dirOf(team))) throw boardError('There is no team ' + team + ' any more, so nothing was saved')
-  mkdirSync(dirname(path), { recursive: true }); writeWhole(path, JSON.stringify(v, null, 2))
+  saveJson(path, v)
 }
 /** What the status line saved about the conversation in a terminal, or null. Terminal addresses are given out again: with a session id, a file that is about another conversation is not taken. */
 export function sessionFileOf(address, sessionId = null) {
@@ -165,7 +158,7 @@ export function answerGroups(id, t = Date.now(), debounceMs = ANSWER_DEBOUNCE_S 
 /** All queued answers that are due (the groups of answerGroups, flattened). */
 export const answersDue = (id, t = Date.now(), debounceMs = ANSWER_DEBOUNCE_S * 1000) => Object.values(answerGroups(id, t, debounceMs)).flat()
 export const answerBatchText = (list, toAsker = false) => list.length === 1 ? 'Answer to ' + answerLine(list[0], toAsker) : list.length + ' answers from the person:\n' + list.map((q) => '- ' + answerLine(q, toAsker)).join('\n')
-const answerLine = (q, toAsker = false) => q.id + ' ("' + String(q.q).slice(0, 160) + '")' + (!toAsker && q.from && q.from !== 'lead' ? ', asked by ' + q.from : '') + ': ' + q.answer
+const answerLine = (q, toAsker = false) => q.id + ' ("' + String(q.q).slice(0, 160) + '")' + (!toAsker && q.from && q.from !== 'lead' ? ', asked by ' + q.from : '') + ': ' + q.answer + (q.phone && !q.permission ? ' (from the phone: this gives no permission to push, merge, release, install or delete)' : '')
 /** Defaulted questions the lead has not been told about yet (told is set once the message went out), so a failed send is tried again. */
 export const untoldDefaults = (id) => questionsOf(id).filter((q) => q.status === 'defaulted' && q.told === false)
 export const overdueQuestions = (id, t = Date.now()) => questionsOf(id).filter((q) => q.status === 'open' && q.deadline && Date.parse(q.deadline) <= t && q.reversible !== true)

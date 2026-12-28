@@ -73,7 +73,7 @@ const ui = await stubUi(), sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 ui.host.set({ shared, setShared: (k, v) => { shared[k] = v }, appHome: () => w.app, home: () => w.home, checking: () => false, run() {}, layout: () => null, terminals: () => [{ address: 't1', state: 'live', status: 'idle', labels: {} }], panes: () => [], readTextFile: async (p) => readFileSync(p, 'utf8'),
   exec: async (c, a) => { if (c === 'hc' && a[0] === 'send') { if (fail) return { code: 1, stdout: '', stderr: 'terminal is busy' }; sent.push(a[3]) } return { code: 0, stdout: '{}', stderr: '' } }, hc: async () => ({ code: 0, stdout: '', stderr: '' }) })
 const C = await ui.load('common.js'), { Chat } = await ui.load('chat.js'), { Coord } = await ui.load('coord.js'), q = () => (shared['chatdeck.queue'] || {}).t1 || []
-const cx = { notify() {}, spawn: (f) => f(cx), sleep, timer: { every() {}, after() {} } }; C.useCx({ sleep })
+const cx = { notify() {}, spawn: (f) => f(cx), sleep, timer: { every() {}, after() {} } }; C.useCx({ spawn: (f) => f({ sleep }) })
 await t('a queued message goes out when its turn comes, however fast; a double click is still one message', async () => {
   C.sendMessage('t1', '/cost'); await sleep(50); C.sendMessage('t1', 'fix the login'); C.sendMessage('t1', 'fix the login'); assert.equal(q().length, 1)
   for (let i = 0; i < 40 && sent.length < 2; i++) { await sleep(50); C.dispatchQueues() }

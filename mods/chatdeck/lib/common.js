@@ -1,7 +1,7 @@
 // Shared by every Chatdeck part: state, data loaders and small UI pieces.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
+import { keys, agents, spaces, terminals, panes, shared, setShared, exec, hc, home, appHome, run, layout, theme, readTextFile, window, checking, openOverlay } from "herdr";
 import * as fs from "fs/promises";
 import { rawDialog, looksLikeDialog, parseDialog, optionNow } from "../bin/dialog.mjs";
 import { tracker } from "../bin/approvals.mjs";
@@ -33,8 +33,7 @@ export const setSelOf = (team, addr) => { const m = { ...(S("teamSels", null) ??
 export const patchS = (k, key, v) => { const o = { ...(S(k, {}) || {}) }; if (v === undefined) delete o[key]; else o[key] = v; setS(k, o); };
 
 // ---------- status colors ----------
-export const statusColor = (t, st) => st === "blocked" ? t.blocked : st === "working" ? t.working : st === "done" ? t.done : t.dim;
-export const statusWord = (st) => st === "blocked" ? "needs you" : st === "working" ? "working" : st === "done" ? "done" : "idle";
+export { statusColor, statusWord } from "../bin/looks.mjs";
 export const dot = (c, s = 8) => div().size(s).rounded_full().flex_none().bg(c);
 
 export function ago(ms) {
@@ -282,13 +281,15 @@ export function isClaudeTerm(addr) {
 // The session log for an agent: from the status bridge. Before the bridge has written anything, the
 // newest log in its folder, but never one that belongs to another live conversation or that was last
 // written before this terminal started (several conversations often share a folder).
+/** The folder a conversation works in, or null. */
+const termOf = (addr) => terminals().find((x) => x.address === addr);
+export const folderOf = (addr) => { const t = termOf(addr); return t?.foreground?.cwd || t?.cwd || null; };
 export async function transcriptPath(addr) {
   if (isPast(addr)) return pastOf(addr)?.path ?? null;
   const b = await bridge(addr);
   if (b?.transcript_path) return b.transcript_path;
   if (!isClaudeTerm(addr)) return null;
-  const t = terminals().find((x) => x.address === addr);
-  const cwd = t?.foreground?.cwd || t?.cwd;
+  const t = termOf(addr), cwd = folderOf(addr);
   if (!cwd) return null;
   const k = "tp:" + addr;
   if (cache.has(k) && Date.now() - cache.get(k).at < 15000) return cache.get(k).v;
@@ -463,9 +464,9 @@ const lastSent = {}; // addr -> { text, at }: the last message handed to the ter
 export const clearSending = (addr, id) => { if (S("sending", {})[addr]?.id === id) patchS("sending", addr, undefined); };
 export { inTranscript };
 export const lastSentOf = (addr) => lastSent[addr] || null;
-// Herdr has no setTimeout: a wait is cx.sleep of a live task context. The newest cx seen (any click or timer) is kept for the send flow.
+// Herdr has no setTimeout: a wait is cx.sleep. A click's or key's cx ends with that call and can't be kept for the send flow; a task's can.
 let napCx = null;
-export const useCx = (cx) => { if (cx && typeof cx.sleep === "function") napCx = cx; };
+export const useCx = (cx) => { if (!napCx) cx?.spawn?.(async (task) => { napCx = task; }); };
 const napFor = (ms) => (napCx ? napCx.sleep(ms) : Promise.resolve());
 export function sendMessage(addr, text, opts = {}) {
   if (!addr || !text) return;
@@ -487,6 +488,36 @@ export function sendMessage(addr, text, opts = {}) {
     }
   })();
 }
+/** What you typed for a conversation: sent now, or kept for when its turn ends. true when it was sent. */
+export function sendOrQueue(addr, text) {
+  if (!["working", "blocked"].includes(statusOf(addr))) { sendMessage(addr, text); return true; }
+  patchS("queue", addr, [...(S("queue", {})[addr] || []), { id: String(Date.now()), text }]); return false;
+}
+/** What you do with a message that waits: op is now, up, remove or edit (it leaves the queue to be typed anew), or all (every one now, as one message). Gives the text, or null when it isn't there any more. */
+export function queueOp(addr, op, id) {
+  const q = [...(S("queue", {})[addr] || [])], i = op === "all" ? 0 : q.findIndex((x) => x.id === id), item = q[i], keep = (l) => patchS("queue", addr, l.length ? l : undefined);
+  if (!item) return null;
+  const send = (text, more) => sendMessage(addr, text, { force: true, queued: true, interrupt: statusOf(addr) === "working", ...more });
+  if (op === "all") { // One that is typed in the terminal already only needs Enter: it goes by itself, the others right after it, as one message.
+    const typed = q.find((x) => x.typed), rest = q.filter((x) => x !== typed), text = rest.map((x) => x.text).join("\n\n");
+    keep(typed && rest.length ? [{ id: rest[0].id, text }] : []); if (typed) send(typed.text, { id: typed.id, typed: true }); else send(text); return text;
+  }
+  if (op === "up") { if (i > 0) [q[i - 1], q[i]] = [q[i], q[i - 1]]; } else q.splice(i, 1);
+  if (op === "now") send(item.text, { id: item.id, typed: item.typed, retry: item.typed }); // typed: already in the terminal, only Enter is needed
+  keep(q); return item.text;
+}
+/** The key the person has for a command, as words ("Ctrl+Shift+P"), or null. */
+export const shortcutOf = (action) => { const k = (keys() ?? []).find((x) => x.section === "global" && x.action === action)?.keys; return k ? k.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join("+") : null; };
+/** Runs a node program of Chatdeck's in a terminal of its own, which stays when this window closes. args: the script and what it gets. */
+export const runNode = (name, args, cwd) => hc(["run", "--bg", "--name", name, ...(cwd ? ["--cwd", cwd] : []), "--no-parent", "--outlive-parent", "--no-notify", "--json", "--", "node", ...args]);
+/** Asks one of Chatdeck's programs in bin; it answers with a line of JSON. null when it didn't. */
+export const askNode = async (file, args, timeout = 60000) => { try { return JSON.parse((await exec("node", [BIN() + "/" + file, ...args], { timeout })).stdout); } catch { return null; } };
+/** The same for a program that takes a word and an object with it. */
+export const askWord = (file, ms) => (word, o, timeout = ms) => askNode(file, [word, ...(o ? [JSON.stringify(o)] : [])], timeout);
+/** Puts a text into a box to go on typing after it: a box of several lines leaves the cursor at the start by itself. */
+export function putText(input, text) { input.set_value(text); input.set_selected_range?.({ start: text.length, end: text.length }); input.focus(); }
+/** The frame around a text field. */
+export const fieldBox = (t, el, w) => (w ? div().w(w) : div().w_full()).px(9).py(5).rounded(7).border(1).border_color(t.border).bg(t.background).text_size(13).child(el);
 export const keysTo = (addr, ...k) => hc(["keys", addr, ...k]);
 export const interrupt = (addr) => hc(["interrupt", addr]);
 // Claude Code's live activity line while it works, e.g. "✽ Wandering… (4m 10s · ↓ 25.4k tokens · deep in thought)":
@@ -499,38 +530,7 @@ export function parseActivity(text) {
   }
   return null;
 }
-// Messages Herdr or a teammate typed into a session arrive wrapped: <hc from="t2d team-docs">…</hc> (Herdr's own notes,
-// sometimes with no sender) around <team-message from="clinical" to="verifier" urgent="true">…</team-message>, often
-// followed by an instruction ("Relay it to verifier…"). Returns the pieces, or null for a plain message.
-export function parseRelay(text) {
-  const attrs = (s) => { const o = {}; for (const m of (s || "").matchAll(/([\w-]+)="([^"]*)"/g)) o[m[1]] = m[2]; return o; };
-  const out = [];
-  const addText = (s, viaFrom) => {
-    s = s.trim(); if (!s) return;
-    const prev = out.at(-1);
-    // A short line right after a relayed message is its instruction, not a separate message.
-    if (prev && prev.kind === "team" && !prev.note && s.length < 400) prev.note = s;
-    else out.push(viaFrom ? { kind: "hc", from: viaFrom, body: s } : { kind: "text", body: s });
-  };
-  const re = /<(hc|team-message|team-fyi)((?:\s+[\w-]+="[^"]*")*)\s*>([\s\S]*?)<\/\1>/g;
-  const walk = (s, viaFrom) => {
-    let last = 0, m;
-    re.lastIndex = 0;
-    const found = [...s.matchAll(re)];
-    for (m of found) {
-      addText(s.slice(last, m.index), viaFrom);
-      const a = attrs(m[2]);
-      if (m[1] === "team-fyi") out.push({ kind: "fyi", from: null, body: m[3].replace(/^For your information, no reply needed:\s*/, "").trim() });
-      else if (m[1] === "team-message") out.push({ kind: "team", from: a.from || viaFrom || null, to: a.to || null, urgent: a.urgent === "true", request: a.request || null, re: a.re || null, body: m[3].trim() });
-      else if (/<team-message\b/.test(m[3])) walk(m[3], a.from || "herdr");
-      else out.push({ kind: "hc", from: a.from || null, body: m[3].trim() });
-      last = m.index + m[0].length;
-    }
-    addText(s.slice(last), viaFrom);
-  };
-  walk(text || "", null);
-  return out.some((x) => x.kind !== "text") ? out : null;
-}
+export { parseRelay } from "../bin/wrapped.mjs";
 export async function screen(addr) { try { const r = await hc(["read", addr, "--lines", "0"]); return r.stdout; } catch { return ""; } }
 // What sits in Claude Code's input box (between the two rules at the bottom of its screen): after a reply it's
 // usually Claude Code's suggested next prompt, the grey text Tab accepts. Text alone can't tell that apart from
@@ -591,6 +591,13 @@ export function recordApproval(entry) {
 const approvals = tracker((addr, e) => recordApproval({ ...e, ...approvalWho(addr) }));
 export const noteDialog = (addr, d) => approvals.note(addr, d);          // a dialog is on screen for this terminal
 export const resolvedElsewhere = (addr) => approvals.gone(addr);         // it went away without one of our buttons: answered in the terminal, or by auto mode
+const missed = new Map(); // address -> the prompt that couldn't be read, so it is saved once
+/** What the agent asks on its screen now: parseDialog's prompt, or the terminal's own text when that can't be read (never just "waiting for you"; it is saved once, for fixing the parser). */
+export async function readDialog(addr) {
+  const text = await screen(addr); let d = parseDialog(text);
+  if (!d) { d = rawDialog(text); const k = d ? d.question : ""; if (d && looksLikeDialog(text) && missed.get(addr) !== k) { missed.set(addr, k); recordDialogMiss(addr, text, d.question); } }
+  noteDialog(addr, d); return d;
+}
 // `shown` is the prompt the button belongs to: the screen is read again first, and nothing is pressed (false) when it asks something else by now.
 // True: answered. "failed": the terminal didn't take the key. Null: an answer is already on its way.
 const answeringNow = new Set();
@@ -624,6 +631,11 @@ export async function pressRaw(addr, key, shown) {
 }
 
 // ---------- small widgets ----------
+// Something is going on: three dots that take turns, and what it is. Drawn by Herdr itself and only while on screen (3 small redraws a second; spin and loop redraw 30 times).
+export function waiting(t, text, c) {
+  const dots = div().flex_none().w(40).text_size(10).text_color(c ?? t.accent);
+  return h_flex().gap(8).items_center().child(typeof dots.frames === "function" ? dots.frames(["●○○", "○●○", "○○●"], 350) : dots.child("●●●")).child(div().flex_1().min_w(0).text_size(13).line_height(1.45).text_color(t.muted).child(text));
+}
 export function btn(t, id, label, onClick, kind = "plain") {
   const primary = kind === "primary", amber = kind === "amber";
   return div().id(id).flex_none().h(28).px(11).rounded(7).flex().items_center().justify_center().text_size(12.5).cursor_pointer()
@@ -642,10 +654,12 @@ export function iconBtn(t, id, icon, tip, onClick, size = 28) {
     .child(typeof icon === "string" && icon.endsWith(".svg") ? svg(icon).size(15) : icon);
 }
 export const ICON = (n) => MOD + "/icons/" + n + ".svg";
+/** How full something is: a track of w by h, filled up to pct. */
+export const meterBar = (w, h, pct, track, fill) => div().w(w).h(h).rounded(h / 2).bg(track).overflow_hidden().child(div().h_full().w(Math.round((w * Math.max(0, Math.min(100, pct))) / 100)).bg(fill));
 export function pill(t, text, fg, bg) { return div().flex_none().h(22).px(9).rounded_full().flex().items_center().text_size(11.5).text_color(fg).bg(bg).child(text); }
 export function sectionLabel(t, text, color) { return div().text_size(11).text_color(color ?? t.dim).child(text.toUpperCase()); }
 export function kv(t, k, v) { return h_flex().justify_between().gap(12).text_size(12.5).child(div().text_color(t.muted).child(k)).child(div().font_family(mono).text_size(12).text_color(t.foreground).child(String(v))); }
-export const effortName = (e) => e ? e[0].toUpperCase() + e.slice(1) : "Default";
+export { effortName } from "../bin/models.mjs";
 export function fmtTokens(n) { if (n == null) return "?"; if (n >= 1e6) return (n / 1e6).toFixed(1) + "M"; if (n >= 1e3) return Math.round(n / 1e3) + "k"; return String(n); }
 
 // A wait in minutes as "45m", "3h 2m" or "6d 23h".
@@ -702,6 +716,14 @@ export async function listTeams() {
   }
   return out;
 }
+
+/** How many questions of a team wait for the person. */
+export const openAsks = async (id) => (await openQuestions(id)).length;
+export async function openQuestions(id) { const q = await readJson(DATA() + "/teams/" + id + "/questions.json"); return (Array.isArray(q) ? q : []).filter((x) => x?.status === "open"); }
+/** The live members of every team. */
+export const liveMembers = () => terminals().filter((x) => x.state === "live" && x.labels?.team).map((x) => ({
+  team: x.labels.team, address: x.address, name: x.labels["chatdeck.name"] || x.name || x.address, role: x.labels.role || "worker", life: x.labels.life || "worker",
+  model: x.labels["chatdeck.model"] || "", effort: x.labels["chatdeck.effort"] || "", picked: x.labels["chatdeck.picked"] || "", task: x.labels["chatdeck.task"] || "", status: x.status, parent: x.parent }));
 
 // A team's log (log.jsonl), kept per team and read again only for the lines added since: the log only grows, and
 // parsing all of it every few seconds (one team's is hundreds of KB) was steady work on Herdr's UI thread. Coordination
