@@ -9,6 +9,7 @@ import { visibility, agentOrder, relink, cleanable, norm as hiddenOf } from "./h
 import { openCleanup } from "./cleanup.js";
 import { openSetup } from "./setup.js";
 import { openSkills } from "./skills.js";
+import { openReport } from "./report.js";
 import { openNight, openNightView } from "./nightkit.js";
 
 const ROW = 44;
@@ -43,6 +44,8 @@ export class Rail extends View {
   }
 
   checkUpdate(cx) {
+    // Reports: Claude Code deletes old conversation files, so the counts are kept once a day (report.mjs decides whether it's time).
+    exec("node", [BIN() + "/report.mjs", "collect"], { timeout: 900000 })?.catch?.(() => {});
     cx.spawn(async (cx) => {
       try { this.upd = JSON.parse((await exec("node", [BIN() + "/update.mjs", "check"])).stdout || "null"); } catch { this.upd = null; }
       cx.notify();
@@ -375,6 +378,7 @@ export class Rail extends View {
         .child(div().flex_none().w(15).text_size(13).text_color(t.muted).child("↻"))
         .child(div().flex_1().truncate().text_size(13).text_color(t.muted).child(this.updChecking ? "Checking…" : this.updCheckMsg || "Check for updates")))
       .when(this.dev === true, (e) => e.child(footRow("developer", "terminal", "Developer", () => { if (this.dev === true) openDev(); }))) // developer mode only: hidden and refused when it is off
+      .child(footRow("report-row", "report", "Reports", () => openReport(), "What Claude used by week and project, and what came of it."))
       .child(footRow("skills-row", "skills", "Skills", () => openSkills()))
       .child(footRow("commands-row", "commands", "Commands", () => run("app.palette"), "Find any command by name, such as Set up Chatdeck.", shortcutOf("app.palette")))
       .child(footRow("settings", "settings", "Settings", () => run("app.settings")));
