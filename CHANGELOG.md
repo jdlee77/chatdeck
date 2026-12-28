@@ -151,6 +151,55 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `team log`, `team context` and `team approvals` show your local time.
 - Fixed: `team check` and `team test` say why a result couldn't be recorded. `team heal` and `team aw` fail when their program was stopped.
 - Added: `team request list --json`, `team request show --json`, and `team task wip` and `restore` by member name.
+- Fixed: **Rewind, Edit and Restore no longer answer a prompt the agent is waiting on.** They also go to the right message when a later one begins the same way, run once on a double click, and are no longer offered on ended conversations.
+- Fixed: Enter and Esc on a prompt Chatdeck shows as text are pressed only while the terminal still shows that prompt.
+- Fixed: an answer is called given only when the terminal took the key, in the chat and in notifications.
+- Fixed: files attached to a message stay with their chat when you look at another one.
+- Fixed: links with brackets in them, such as Wikipedia's, open the right page.
+- Fixed: **Stop team saves uncommitted work and is no longer taken for a crash.** Members end one by one, the lead last, and Resume team brings them all back.
+- Fixed: Coordination says why Resume, Start lead, a permission rule, Keep, Dismiss, the billing project or one of its switches failed, for the team it was about.
+- Fixed: text typed for one team's lead, a new task or an answer waits there when you switch team or question.
+- Fixed: questions you already answered no longer count as needing you in Coordination.
+- Fixed: "details" on a board card no longer opens the owner's chat, and the status bar no longer shows another member's figures.
+- Fixed: a second click on Start the lead no longer shows an error for a team that was started.
+- Fixed: a checklist shows recommended options whose text has a " + " in it.
+- Fixed: a member kept until a task is done shows as closing again once that task is archived.
+- Fixed: Coordination reads a team's board and auto-approval log when they are over 1 MB.
+- Fixed: **search opens a team member's running conversation instead of starting it a second time.** A search that failed says so.
+- Fixed: a new command no longer replaces one with a similar name, and names of teams and commands can be in any script.
+- Fixed: renaming a team, setting a billing project, deleting a conversation or command and starting the Chatdeck team say why they failed. After a failed update you can try again.
+- Fixed: in the tools hub, the result of an action shows on its own tool, and a failure is red.
+- Fixed: Copy branch name works for team members, Compact now sends once on a double click, and quick clicks on "Fixes per day" all count.
+- Fixed: when Herdr gave no answer for a moment, the watchdog took members for gone. It now skips that look.
+- Fixed: one-time notices (interrupted tasks, a member that did not recover, a refused held command) were lost when they could not be delivered. They are made again until they arrive.
+- Fixed: a resume or reload that failed was logged as done. The watchdog tries a resume three times, then tells the lead.
+- Fixed: messages said work was saved when it was not.
+- Fixed: a short server throttle was taken for the usage limit, and the member waited for hours.
+- Fixed: with auto-resume on, a lead stopped on a usage limit was never told to carry on.
+- Fixed: a helper's result was accepted while the lead was out of usage and could not look at it.
+- Fixed: a member was not told when its question took the default, and answers waited for a lead to run.
+- Fixed: a request to a member that had ended stayed open and switched off reminders for whoever asked.
+- Fixed: a request waiting for the lead's decision was delivered by the reminder, and one the lead had answered itself was delivered anyway.
+- Fixed: a held command from the person, or from a member that had ended, was sent as the lead.
+- Fixed: idle members were woken every 15 minutes to checkpoint, and could get two reminders at once.
+- Fixed: a resumed member got no reminder about a task it had been reminded of before.
+- Fixed: a member could be closed just as an answer reached it, while it waited for one, or with commits found nowhere else.
+- Fixed: a member out of usage was sent /compact, and failing compactions and reloads were tried and logged every 20 seconds.
+- Fixed: a member stuck at a startup prompt was not noticed.
+- Fixed: team keep --until T12 did not end once T12 was archived or removed, and took a bare number for a date in 2001.
+- Fixed: a deleted team could come back as an empty one.
+- Fixed: the 5-hour or weekly figure could be missing or old when the newest session did not report it.
+- Fixed: times in task texts were in UTC.
+- Fixed: a tool call that was cut off was shown as running.
+- Fixed: proposed permission rules could call a risky command low risk.
+- Fixed: the gate put locked tasks in Doing, and gave a helper another task while its result was in Review.
+- Fixed: the snapshot at the end of a turn saved the wrong folder for a handed-over task.
+- Fixed: reading Claude Code's settings was refused when the line also had rm or cp in it, and some ways to write them were let through.
+- Fixed: git checkout of a file was refused as a branch switch.
+- Fixed: a fault in the gate let the step through without the remaining checks.
+- Fixed: a bad line in the release denylist turned the commit check off without a word. The lead is told.
+- Fixed: the watchdog and helper kept running old code after some updates.
+- Changed: wake records and the approvals log are trimmed after 180 days.
 
 ## 0.1.24 (2026-12-19)
 
