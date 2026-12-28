@@ -23,7 +23,7 @@ export const KINDS = ['push', 'pr', 'release', 'install', 'rm']
 // Anything else goes after " -- " or in brackets, and is never read.
 export const EXTRA_KINDS = ['download', 'external', 'fetch'] // never part of "allow all"
 const KIND_WORD = /^(all|push|pr|release|install|rm|downloads?|external(?:[- ]writes?)?|fetch)\b(?![-\w])\s*/i
-const TOOL_NAME = /^mcp__[\w.-]*[\w-]\*?(?![\w*])\s*/
+const TOOL_NAME = /^mcp__(?:(?!__)[\w.-])+__(?:\*|[\w.-]+\*?)(?![\w*])\s*/ // mcp__<server>__<tool>, or a * at the end
 const kindOf = (w) => { const k = w.toLowerCase(); return k.startsWith('download') ? 'download' : k.startsWith('external') ? 'external' : k }
 /**
  * One line of a decision: { verb, kinds, tools, once, until, note, clear }, or null when it says nothing about permissions ("allow nothing", "use tabs").
@@ -52,7 +52,7 @@ export function unclearAllow(text) {
   for (const line of String(text || '').split('\n')) {
     const p = parseDecision(line); if (!p || p.clear) continue
     const what = p.tools.length || !p.kinds.length ? 'tool ' + (p.tools.join(', ') || 'mcp__<server>__<tool>') : p.kinds.length === KINDS.length ? 'all' : p.kinds.join(', '), one = !p.tools.length && p.kinds.length && p.kinds.every((k) => KINDS.includes(k))
-    return '"' + line.trim() + '" does not say in a fixed form how long it holds. Use one of these:\n  ' + p.verb + ' ' + what + '              until the person forbids it\n' + (one ? '  allow ' + what + ' once         one use\n' : '') + '  allow ' + what + ' until T12    until that task is done\nA comment goes after " -- ": allow ' + what + ' -- <comment>. A condition ("once CI is green") is not kept: record the permission when it is met.'
+    return '"' + line.trim() + '" does not say in a fixed form how long it holds. Use one of these:\n  ' + p.verb + ' ' + what + '              until the person forbids it\n' + (one ? '  allow ' + what + ' once         one use\n' : '') + '  allow ' + what + ' until T12    until that task is done\nA comment goes after " -- ": allow ' + what + ' -- <comment>. A condition ("once CI is green") is not kept: record the permission when it is met.\nNot a permission for the team? Then begin with another word: Decision: allow ...'
   }
   return null
 }
@@ -60,35 +60,46 @@ const permissions = (decisions) => (decisions || []).flatMap((d) => String(d.tex
 const kindsOn = (decisions, of) => { const on = new Set(); for (const p of permissions(decisions)) for (const k of p.kinds) if (of.includes(k)) p.verb === 'allow' ? on.add(k) : on.delete(k); return on }
 /** The kinds the person allowed, from the team's decisions (oldest first, so a later forbid wins). */
 export const allowedKinds = (decisions) => kindsOn(decisions, KINDS)
-/** R9: the kinds that are open now only because of an "allow <kind> once" (the latest word on that kind). The gate closes them after one use. */
-export function onceKinds(decisions) {
-  const once = new Set()
-  for (const p of permissions(decisions)) for (const k of p.kinds) p.once && KINDS.includes(k) ? once.add(k) : once.delete(k)
-  return once
+/** How each open kind is open, by the latest word on it: { once, until }. */
+export function howOpen(decisions) {
+  const how = new Map()
+  for (const p of permissions(decisions)) for (const k of p.kinds) p.verb === 'allow' ? how.set(k, { once: p.once && KINDS.includes(k), until: p.until }) : how.delete(k)
+  return how
 }
-/** What the person said about a connector tool: true, false, or undefined for nothing. The latest word that names it wins. */
+/** R9: the kinds that are open now only because of an "allow <kind> once" (the latest word on that kind). The gate closes them after one use. */
+export const onceKinds = (decisions) => new Set([...howOpen(decisions)].filter(([, h]) => h.once).map(([k]) => k))
+/** What the person said about a connector tool: true, false, or undefined for nothing. The latest word that names it wins; "forbid external" takes an allow back. */
 export function toolSaid(decisions, tool) {
   let said; const is = (t) => (t.endsWith('*') ? tool.startsWith(t.slice(0, -1)) : tool === t)
-  for (const p of permissions(decisions)) if (p.tools.some(is)) said = p.verb === 'allow'
+  for (const p of permissions(decisions)) if (p.tools.some(is)) said = p.verb === 'allow'; else if (said && p.verb === 'forbid' && p.kinds.includes('external')) said = undefined
   return said
 }
-/** The decisions with every "until T12" whose task is not open any more turned into a forbid. isOpen(id) -> boolean */
-export const endedTurned = (decisions, isOpen) => (decisions || []).map((d) => (!/\buntil\s+t\d/i.test(String(d.text || '')) ? d : { ...d, text: String(d.text).split('\n').map((l) => { const p = parseDecision(l); return p && p.until && !isOpen(p.until) ? 'forbid ' + (p.tools.length ? 'tool ' + p.tools.join(', ') : p.kinds.join(', ')) + ' -- ' + p.until + ' is done' : l }).join('\n') }))
+/**
+ * The decisions without what has ended: ended(taskId, decision) says whether an "until T12" is over. A kind is closed then, by the team and not by the person; a connector tool
+ * goes back to what was said before.
+ */
+export const endedTurned = (decisions, ended) => (decisions || []).flatMap((d) => {
+  if (!/\buntil\s+t\d/i.test(String(d.text || ''))) return [d]
+  return String(d.text).split('\n').flatMap((text) => {
+    const p = parseDecision(text); if (!p || !p.until || !ended(p.until, d)) return [{ ...d, text }]
+    return p.tools.length ? [] : [{ ...d, by: 'team', text: 'forbid ' + p.kinds.join(', ') + ' -- ' + p.until + ' is done' }]
+  })
+})
 
 /**
  * The permissions now, in one line, for the lead: "install: standing P1; push, pr, release: closed". A kind the person allowed is "allowed", a kind
  * a standing authorization covers (install, rm) is "standing P<n>", the rest is "closed" (rm "asks": the person is asked each time).
- * standing: the active policies that apply to the team ({ id, kind }).
+ * standing: the active policies that apply to the team ({ id, kind }). how: howOpen(), to say "allowed once" and "allowed until T12".
  */
-export function permissionsText(allowed, standing = []) {
+export function permissionsText(allowed, standing = [], how = new Map()) {
   const groups = new Map()
   for (const k of KINDS) {
     const sp = !allowed.has(k) && standing.find((p) => p.kind === k)
-    const state = allowed.has(k) ? 'allowed' : sp ? 'standing ' + sp.id : k === 'rm' ? 'asks' : 'closed'
+    const h = how.get(k) || {}, state = allowed.has(k) ? 'allowed' + (h.once ? ' once' : h.until ? ' until ' + h.until : '') : sp ? 'standing ' + sp.id : k === 'rm' ? 'asks' : 'closed'
     if (!groups.has(state)) groups.set(state, [])
     groups.get(state).push(k)
   }
-  const order = ['allowed', ...[...groups.keys()].filter((x) => x.startsWith('standing')), 'closed', 'asks']
+  const order = [...[...groups.keys()].filter((x) => x.startsWith('allowed')).sort(), ...[...groups.keys()].filter((x) => x.startsWith('standing')), 'closed', 'asks']
   return order.filter((x) => groups.has(x)).map((x) => groups.get(x).join(', ') + ': ' + x).join('; ')
 }
 /** The kinds whose state differs between two sets: [{ kind, now: 'allowed' | 'closed' }] (what a decision actually changed). */
@@ -764,13 +775,13 @@ export const auditAllowed = (decisions) => kindsOn(decisions, ['download', 'exte
 const READS_FIRST = new Set(['get', 'list', 'search', 'read', 'fetch', 'find', 'describe', 'count', 'view', 'show', 'lookup'])
 const CHANGES = new Set(['create', 'update', 'delete', 'remove', 'write', 'replace', 'insert', 'upsert', 'send', 'set', 'add', 'publish', 'invite', 'and', 'or'])
 // They drive a browser on this machine, which is what an audit works with.
-const LOCAL_SERVERS = /(?:^|[_-])(?:chrome-devtools|playwright|puppeteer)$/
+const LOCAL_SERVERS = /chrome[_-]devtools|playwright|puppeteer/
 const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 /** Whether an MCP tool plainly reads, going by its name: mcp__clickup__clickup_get_task, mcp__github__list_issues. */
 export function mcpReads(tool) {
   const [, server = '', ...name] = String(tool).split('__'), own = wordsOf(server), ws = wordsOf(name.join('__')), first = ws.findIndex((w) => !own.includes(w))
-  return READS_FIRST.has(ws[first]) && !ws.some((w) => CHANGES.has(w))
+  return (READS_FIRST.has(ws[0]) || READS_FIRST.has(ws[first])) && !ws.some((w) => CHANGES.has(w))
 }
 const GH_ITEM = /^(create|comment|edit|close|reopen|merge|review|delete|lock|unlock|transfer|pin|unpin|set|add|ready|develop|rename|item-(add|edit|delete|create|archive)|field-(create|delete)|copy|link|unlink|update-branch)$/
 const GH_CHANGES = { label: /^(create|edit|delete|clone)$/, ...Object.fromEntries(['issue', 'pr', 'gist', 'project', 'secret', 'variable', 'ssh-key', 'gpg-key', 'cache'].map((k) => [k, GH_ITEM])), repo: /^(create|delete|edit|rename|archive|unarchive|fork|sync)$/, workflow: /^(run|enable|disable)$/, run: /^(cancel|rerun|delete)$/, release: /^(create|delete|delete-asset|edit|upload)$/ }
@@ -792,7 +803,7 @@ export function auditRule(tool, ti, allowed = new Set(), said = undefined) {
   if (/^mcp__/.test(tool)) {
     if (said !== undefined) return said ? null : forbiddenTool(tool)
     const name = tool.split('__').slice(2).join('__') || tool, ws = wordsOf(name)
-    if (DOWNLOAD_WORDS.test(name) || (ws.includes('file') && ws.some((w) => ['get', 'fetch', 'read', 'content', 'contents'].includes(w)))) return hit('download', tool + ' fetches a file or attachment')
+    if (DOWNLOAD_WORDS.test(name) || (ws.includes('file') && ws.some((w) => ['get', 'fetch', 'read', 'content', 'contents'].includes(w)))) { const r = hit('download', tool + ' fetches a file or attachment'); if (r || !ws.some((w) => w === 'upload' || CHANGES.has(w))) return r }
     if (allowed.has('external') || mcpReads(tool) || (LOCAL_SERVERS.test(tool.split('__')[1] || '') && !ws.includes('upload'))) return null
     return { kind: 'external', action: 'deny', message: 'Not run: this is an audit/scan team, and ' + tool + ' is not on its list of connector tools. Tools whose name begins with get, list, search or another reading word need no entry. If the person allows this one, the lead records it: team decided "allow tool ' + tool + '". For a database, connect it with a login that can only read: what a query does is not checked here.' }
   }

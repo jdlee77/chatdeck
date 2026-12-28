@@ -244,8 +244,9 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: `team start <new> --task T1` on a task in somebody else's Doing starts from the new member's folder, and a task given back goes on from where its owner began.
 - Fixed: a request asked by a short helper closes when the whole team is stopped, because the helper does not come back.
 - Changed: **permissions have fixed forms.** `team decided "allow push"` holds until it is forbidden, `"allow push once"` is one use, and `"allow push until T12"` (new) ends when that task is done. A comment goes after ` -- `. Any other wording of an allow is refused with the right forms, and the answer says how long it holds. Permissions recorded earlier still count: "once" anywhere in one means one use.
-- Changed: **audit and scan teams use connector tools from a list.** Tools whose name plainly reads (`get_...`, `list_...`, `search_...`) and browser tools need no entry. Any other is refused until the person allows it: `team decided "allow tool mcp__<server>__<tool>"`, or `mcp__<server>__*`. SQL is no longer read to guess whether it changes something, so connect a database with a login that can only read. `"forbid tool ..."` works in every team.
-- Changed: **auto-approve takes only plain reading commands by itself.** Anything with a variable, `$( )`, a here-document, a wrapper or an unknown option goes to the judge.
+- Changed: **audit and scan teams use connector tools from a list.** Tools whose name plainly reads (`get_...`, `list_...`, `search_...`) and the ones of Chrome DevTools, Playwright and Puppeteer need no entry. Any other is refused until the person allows it: `team decided "allow tool mcp__<server>__<tool>"`, or `mcp__<server>__*`. SQL is no longer read to guess whether it changes something, so connect a database with a login that can only read. `"forbid tool ..."` works in every team. `team permissions` shows the list.
+- Changed: **auto-approve takes only plain reading commands by itself.** Anything with a variable, `$( )`, a comment, a here-document or a wrapper goes to the judge.
+- `team permissions` says which permissions are for one use or until a task is done.
 
 ## 0.1.24 (2026-12-19)
 

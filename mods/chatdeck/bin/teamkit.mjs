@@ -338,7 +338,9 @@ export function addTask(id, t, by) { return withBoardLock(id, () => {
 export const changeTask = (id, tid, patch, by, what) => withBoardLock(id, () => {
   const b = boardToChange(id); const t = b.tasks.find((x) => x.id.toLowerCase() === String(tid).toLowerCase())
   if (!t) return null
-  Object.assign(t, typeof patch === 'function' ? patch(t) : patch, { updated: now() }); t.history = [...(t.history || []), { t: now(), by, what }].slice(-30)
+  const was = t.status
+  Object.assign(t, typeof patch === 'function' ? patch(t) : patch, { updated: now() }); if (t.status === 'done' && was !== 'done') t.last_done = now() // stays when the work is reopened
+  t.history = [...(t.history || []), { t: now(), by, what }].slice(-30)
   saveBoard(id, b); return t
 })
 // Open work a member could pick up: its own first, then unassigned, oldest first; a task waits for the one it comes after.

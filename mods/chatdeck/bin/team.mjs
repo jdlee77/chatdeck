@@ -128,7 +128,7 @@ import { pendingReleaseApprovals } from './gaterules.mjs'
 import { settingOf } from './autoresume.mjs'
 import { idleCloseOf } from './closing.mjs'
 import { autoTrust } from './foldertrust.mjs'
-import { checkRules, allowedKinds, onceKinds, parseDecision, unclearAllow, EXTRA_KINDS, permissionsText, changedKinds } from './gaterules.mjs'
+import { checkRules, allowedKinds, howOpen, toolSaid, parseDecision, unclearAllow, EXTRA_KINDS, permissionsText, changedKinds } from './gaterules.mjs'
 import { installDev, installText, acquireLock } from './installdev.mjs'
 import { readRules, addRule, removeRule, rulesFor, ruleLine, parseAuthor, authorText, gitAuthorFor, applyAuthor, briefText, repoOf, livePatterns, UI_WORDS, BUILTIN, BRIEF_CAP } from './rules.mjs'
 import { roundFor, kinds as kickoffKinds, kindOf, itemsFor } from './kickoff.mjs'
@@ -176,7 +176,9 @@ const quoteArg = (a) => /^[\w@%+=:,./\\-]+$/.test(a) ? a : '"' + String(a).repla
 // What the person has allowed now, in one line (decisions plus active standing authorizations): "install: standing P1; push, pr, release: closed".
 function permissionsLine(id) {
   const standing = readPolicies(policyFile(HOME)).filter((p) => policyState(p) === 'active' && (!(p.scope || {}).team || p.scope.team === id)).map((p) => ({ id: p.id, kind: p.kind }))
-  return permissionsText(allowedKinds(decisionsOf(id)), standing)
+  const now = decisionsOf(id), how = howOpen(now), said = [...new Set(now.flatMap((d) => String(d.text || '').split('\n').flatMap((l) => (parseDecision(l) || { tools: [] }).tools)))].filter((x) => toolSaid(now, x))
+  const more = EXTRA_KINDS.filter((k) => how.has(k)).map((k) => k + (how.get(k).until ? ' until ' + how.get(k).until : '')).concat(said.map((x) => 'tool ' + x))
+  return permissionsText(allowedKinds(now), standing, how) + (more.length ? '; also allowed: ' + more.join(', ') : '')
 }
 const usageFor = (c) => { try { return readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => new RegExp('^//\\s+team ' + c + '\\b').test(l) || (c === 'task' && /^\/\/\s+team task /.test(l)) || (c && new RegExp('^//\\s+team [a-z|]*\\b' + c + '\\b').test(l))).map((l) => l.replace(/^\/\/\s+/, '  ')).slice(0, 4).join('\n') } catch { return '' } }
 const already = [] // what this command did before it was refused
@@ -1841,8 +1843,9 @@ async function main() {
     log(teamId, { kind: 'task', from: myName, to: 'board', text: (shipCtx ? 'ship ' + shipCtx.sources.join(' ') + ' as ' : cmd + ' ') + arg + ': ' + (r.ok ? (dry ? 'dry run ok' + (dryFallback ? ' (no permission: not installed)' : '') : 'ok') : 'stopped: ' + String(r.stopped || '').slice(0, 160)) })
     // The ban comes back once it is done, so each install or release is the person's own decision (a standing policy may cover it later).
     if (usedApproval) { const { d } = addDecision(teamId, { by: 'team', in: myName, text: 'spent release ' + usedApproval + ' -- after release ' + arg, at: now() }); log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: d.id + ': release approval of ' + usedApproval + ' spent (after release ' + arg + ')' }) }
-    if (!dry && !usedPolicy) { // whatever happened: an early stop must not leave the permission open for the gate
-      const { d, before, all } = addDecision(teamId, { by: 'team', in: myName, text: 'forbid ' + needed.join(', ') + ' -- after ' + cmd + ' ' + arg, at: now() })
+    const how = howOpen(decisionsOf(teamId)), closing = needed.filter((k) => !(how.get(k) || {}).until) // "until T12" stays until then
+    if (!dry && !usedPolicy && closing.length) { // whatever happened: an early stop must not leave the permission open for the gate
+      const { d, before, all } = addDecision(teamId, { by: 'team', in: myName, text: 'forbid ' + closing.join(', ') + ' -- after ' + cmd + ' ' + arg, at: now() })
       const ch = changedKinds(allowedKinds(before), allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: 'team', to: 'lead', text: d.id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') + ' (after ' + cmd + ' ' + arg + ')' })
     }
     out(cmd === 'release' ? releaseText(arg, r) : installText(shipCtx ? 'ship ' + shipCtx.sources.join(' ') + ' (' + arg + ')' : arg, r)); process.exitCode = r.ok ? (dryFallback ? 2 : 0) : 1; return
@@ -2756,6 +2759,7 @@ async function main() {
     if (!text) fail('decided needs the decision')
     const perms = text.split('\n').map(parseDecision).filter(Boolean), unclear = unclearAllow(text); if (unclear) fail(unclear)
     for (const p of perms) if (p.until) { const t = boardOf(teamId).tasks.find((x) => x.id === p.until); if (!t || t.status === 'done') fail(p.until + (t ? ' is done already' : ' is not on the board') + ', so a permission until then would be closed at once. Name an open task, or: allow ' + (p.tools.length ? 'tool ' + p.tools.join(', ') : p.kinds.join(', ') + ' once')) }
+    const lifted = perms.some((p) => p.verb === 'allow' && p.tools.some((x) => toolSaid(decisionsOf(teamId), x) === false))
     const { d, before, all } = addDecision(teamId, { by: 'you', in: myName, text: text + contextBlock(ctxD), at: now() })
     // A permission decision (allow / forbid) lives in decisions.json; the log gets one line per actual change of state, none for a repeat (a forbid after the automatic re-ban).
     const perm = perms.length > 0 && perms.every((p) => !p.tools.length && p.kinds.every((k) => !EXTRA_KINDS.includes(k)))
@@ -2763,10 +2767,11 @@ async function main() {
     else { const ch = changedKinds(allowedKinds(before), allowedKinds(all)); if (ch.length) log(teamId, { kind: 'decision', from: myName, to: 'lead', text: d.id + ': permissions: ' + ch.map((c) => c.kind + ' ' + c.now).join(', ') }) }
     if (myName !== 'lead') { addFyi(teamId, { to: 'lead', from: myName, text: 'Decision ' + d.id + ', made by the person in ' + myName + "'s chat: " + d.text + (/[.!?]$/.test(d.text) ? '' : '.') + ' Record it with the team\'s decisions (the spec) when you next update it; no reply needed.' }); ensureWatchdog(teamId) }
     const holds = new Map() // as it stands after the whole text
-    for (const p of perms) for (const k of [...p.kinds, ...p.tools]) { holds.delete(k); if (p.verb === 'allow') holds.set(k, p.once ? 'for one use' : p.until ? 'until ' + p.until + ' is done' : 'until the person forbids it') }
-    const forAudit = !/^(audit|scan)$/.test((teamInfo(teamId) || {}).kind || '') && [...holds.keys()].some((k) => /^(mcp__|download$|external$)/.test(k))
+    for (const p of perms) for (const k of [...p.kinds, ...p.tools]) { holds.delete(k); if (p.verb === 'allow') holds.set(k, p.once ? 'for one use' : p.until ? 'until ' + p.until + ' is done' : 'until the person forbids it' + (/^(install|push|pr|release)$/.test(k) ? ', or a team install-dev, ship or release has used it' : '')) }
+    const shut = [...new Set(perms.filter((p) => p.verb === 'forbid').flatMap((p) => [...p.kinds, ...p.tools]))].filter((k) => !holds.has(k))
+    const forAudit = !lifted && !/^(audit|scan)$/.test((teamInfo(teamId) || {}).kind || '') && [...holds.keys()].some((k) => /^(mcp__|download$|external$)/.test(k))
     const nothing = !perms.length && /^\s*allow\b/im.test(text) ? 'No permission was opened: "allow" is followed by push, pr, release, install, rm, all, download, external, fetch or tool <name>.' : undefined
-    out({ recorded: d.id, ...(holds.size ? { allowed: [...holds].map(([k, how]) => k + ': ' + how).join('; ') } : {}), permissions: nothing || (forAudit ? 'Connector tools, download and external are only held back in audit and scan teams; in this one they were open already.' : undefined), note: myName !== 'lead' ? 'The lead gets it as an FYI, which starts no turn. If it changes a teammate\'s current work, tell that teammate too.' : undefined })
+    out({ recorded: d.id, ...(holds.size ? { allowed: [...holds].map(([k, how]) => k + ': ' + how).join('; ') } : {}), ...(shut.length ? { closed: shut.join(', ') + ': until the person allows it' } : {}), permissions: nothing || (forAudit ? 'Connector tools, download and external are only held back in audit and scan teams; in this one they were open already.' : undefined), note: myName !== 'lead' ? 'The lead gets it as an FYI, which starts no turn. If it changes a teammate\'s current work, tell that teammate too.' : undefined })
     return
   }
   // "forward": pass on a message as it was sent, so the lead (or anyone) doesn't retype it.
