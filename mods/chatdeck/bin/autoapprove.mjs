@@ -51,7 +51,8 @@ function plainOutput(a) {
   if (rest[0] === '-C') rest.splice(0, 2)
   const sub = rest.shift(), opts = rest.filter((x) => x.startsWith('-'))
   if (sub === 'rev-parse') return opts.every((x) => /^(-q|--(quiet|show-toplevel|short(=\d+)?|abbrev-ref|verify|git-dir|git-common-dir))$/.test(x))
-  if (sub === 'log') return opts.some((x) => /^--(format|pretty)=/.test(x)) && rest.every((x) => !x.includes('%') || /^--(?:format|pretty)=(?:format:)?%[hHca][dDiIst]?$/.test(x)) // %s prints any text
+  const shown = opts.filter((x) => /^--(format|pretty)\b/.test(x)); if (!shown.every((x) => /^--(?:format|pretty)=(?:format:)?%[hHca][dDiIst]?$/.test(x)) || rest.some((x) => !x.startsWith('-') && x.includes('%'))) return false // %s prints any text
+  if (sub === 'log') return shown.length > 0
   if (sub === 'diff') return rest.includes('--name-only')
   if (sub === 'branch') return rest.join() === '--show-current'
   return /^(merge-base|rev-list|describe|ls-files)$/.test(sub)

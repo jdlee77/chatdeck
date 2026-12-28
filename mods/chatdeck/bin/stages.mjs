@@ -24,7 +24,8 @@ export function gitPosition(cwd, task) {
 }
 /** Is every commit of the task reachable from `ref` in `repo`? A task with no commits cannot be placed. */
 export function inRef(repo, task, ref) {
-  const cs = task.commits && task.commits.length ? task.commits : task.done && task.done.commit ? [...(task.done.others || []), task.done.commit] : []
+  const said = task.done && task.done.commit ? [...(task.done.others || []), task.done.commit] : [], own = task.commits || []
+  const cs = said.length > 1 ? [...new Set([...own, ...said])] : own.length ? own : said // the task's own list holds only the repository its owner works in
   if (!cs.length) return false
   // Reported with commits of two repositories: each repository answers for its own.
   const here = task.done && task.done.others ? cs.filter((c) => git(repo, ['cat-file', '-e', c + '^{commit}']).code === 0) : cs
@@ -53,6 +54,8 @@ export function netStands(repo, task, ref) {
     if (d.code !== 0) return { stands: true, kept: 0, total: 0 }
     for (const { path, text } of addedLines(d.out)) { const l = text.trim(); if (path && l.length >= 8) { if (added.has(path)) added.get(path).push(l); else added.set(path, [l]) } }
   }
+  // What a later commit of the same task replaced was never meant to stay.
+  if (several.length > 1) for (const [f, lines] of added) { const end = git(repo, ['show', last + ':' + f]), had = new Set(end.code === 0 ? end.out.split('\n').map((x) => x.trim()) : []); added.set(f, lines.filter((l) => had.has(l))) }
   let kept = 0, total = 0, moved = null
   // A file renamed since then: its lines are under its new name.
   const nameNow = (f) => { if (!moved) { moved = new Map(); const n = git(repo, ['diff', '--name-status', '-z', '-M', '--diff-filter=R', last, ref]).out.split('\0'); for (let i = 0; i + 2 < n.length; i += 3) moved.set(n[i + 1], n[i + 2]) } return moved.get(f) }

@@ -109,7 +109,7 @@ export const largeContext = (c) => Boolean(c) && ((c.tokens != null ? c.tokens >
 /** How many of these files (repo-relative paths) the task text names, by path or by file name. */
 export function taskOverlap(files, text) {
   // "@lib/log.js" is how a file is mentioned to Claude Code; a.js/b.js and a.js+b.js are two files.
-  const t = String(text || '').replace(/\\/g, '/').replace(/(^|[\s(,"'`])@(?=[\w./])/g, '$1').replace(/(^|\s)\.{3}\//g, '$1').replace(/(\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|swift|css|scss|html|vue|svelte|md|json|ya?ml|toml|txt|sh|kt|php|cs|cc?|cpp|h|hpp))[/+](?=[\w-]+\.[a-z]{1,4}\b)/gi, '$1 ')
+  const t = String(text || '').replace(/\\/g, '/').replace(/(^|[\s(,"'`])@(?=[\w./])/g, '$1').replace(/(^|\s)\.{3}\//g, '$1').replace(/(\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|swift|css|scss|html|vue|svelte|md|json|ya?ml)[/+]|\.[a-z]{1,4}\+)(?=[\w-]+\.[a-z]{1,4}\b)/gi, (m) => m.slice(0, -1) + ' ')
   return files.filter((f) => { // the name as a word of its own (not log.mjs in changelog.mjs), and a path written before it must be this file's
     const name = f.split('/').pop().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
     for (const m of t.matchAll(new RegExp('(?<![\\p{L}\\p{N}_./@~+-])((?:[\\p{L}\\p{N}_.@~+-]*/)*)' + name + '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}_])', 'gu'))) { const said = m[0].replace(/^(?:\.{0,2}\/)+/, ''); if (said === f || f.endsWith('/' + said) || said.endsWith('/' + f)) return true }

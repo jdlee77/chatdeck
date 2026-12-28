@@ -58,7 +58,7 @@ export function parseDecision(line) {
   }
   if (!all && !kinds.size) return null
   // "once CI is green" says when, "once this week" and "once the 0.1.23 release" say how often: only a few openings (the, CI, tests, it's ...) with their verb in the same sentence are a condition. Everything else means one use.
-  const ONCE = /^[\s.:;,!(-]*(?:(?:just|only)\s+)?once\b(?!\s+(?:i'm|you're|(?:it|ci|that|everything)'s|(?:the|it|ci|qa|tests?|checks?|reviews?|that|this|everything|everyone|you|we|i|they|all|prs?|#\d+)(?:\s+(?!(?:because|since|while|when|as|if|so|but|and|which|week|time|month|day|morning|afternoon|evening|sprint)\b)#?[\w'/]+(?:[.-]\w+)*){0,5}?\s+(?:is|are|has|have|pass(?:es|ed)?|lands?|landed|merged?|merges|finish(?:es|ed)?|succeeds?|approves?|approved))\b)/i, once = ONCE.test(rest) || ONCE.test(after)   // R9: "allow push once", "allow push (once)", "allow push -- once": open for exactly one use
+  const ONCE = /^[\s.:;,!(-]*(?:(?:just|only)\s+)?once\b(?!\s+(?:(?:i|we|you|they)'(?:m|re|ve)|(?:it|ci|that|everything)'s|(?:the|it|ci|qa|tests?|checks?|reviews?|that|this|everything|everyone|you|we|i|they|all|prs?|#\d+|t\d+|builds?|lint|main|staging|deploy|both|these|our|your|my)(?:\s+(?!(?:because|since|while|when|as|if|so|but|which|week|time|month|day|morning|afternoon|evening|sprint)\b)#?[\w'/]+(?:[.-]\w+)*){0,5}?\s+(?:is|are|has|have|pass(?:es|ed)?|lands?|landed|merged?|merges|finish(?:es|ed)?|succeeds?|approves?|approved))\b)/i, once = ONCE.test(rest) || ONCE.test(after)   // R9: "allow push once", "allow push (once)", "allow push -- once": open for exactly one use
   return { verb: m[1].toLowerCase(), kinds: all ? [...KINDS] : KINDS.filter((x) => kinds.has(x)), once: m[1].toLowerCase() === 'allow' && once, note: rest.replace(ONCE, '').replace(/^[\s.:;,!()-]+|[\s)]+$/g, '').trim() }
 }
 
@@ -339,12 +339,14 @@ function wgetCall(args) {
   const o = optionsOf(args, 'aeoOPtTwQUiDXIARlB', 'output-document directory-prefix output-file append-output tries timeout wait header user-agent user password post-data post-file body-data body-file method input-file execute'), out = o.get('O', 'output-document'), dir = o.get('P', 'directory-prefix')
   return { sends: o.has('post-data', 'post-file', 'body-data', 'body-file') || /^(POST|PUT|PATCH|DELETE)$/i.test(o.get('method') || ''), saves: o.has('spider') || out === '-' || out === '/dev/null' ? [] : [out || dir || '.'] }
 }
+/** A GraphQL text in a here-document whose whole text stands in the command, and which changes nothing. */
+const readable = (x) => { const m = /^query=\$\(\s*cat\s*<<-?\s*(['"\\]?)/.exec(x); return Boolean(m) && !/\bmutation\b/i.test(x) && (m[1] !== '' || !/[$`]/.test(x.slice(m[0].length))) }
 /** What a gh command does: pos (its words), and for gh api whether it writes: 'POST', 'DELETE', ..., 'mutation', or null. */
 export function ghCall(args) {
   const o = optionsOf(args, 'RXfFHqtpBbTlmLaMrnsjSuwcCD', 'repo hostname method field raw-field header jq template input cache preview'), pos = o.rest
   if (pos[0] !== 'api') return { pos, writes: null }
   const m = String(o.get('X', 'method') || '').toUpperCase(), fields = o.all('f', 'F', 'field', 'raw-field')
-  if (pos[1] === 'graphql' && !m && !o.has('input')) return { pos, writes: fields.some((x) => /\bmutation\b|^query=\s*[@$`]/i.test(x) && !/^query=\$\(\s*cat\s*<<-?\s*['"](?![\s\S]*\bmutation\b)/i.test(x) || /^query=(?!\s*(?:query\b|\{))[\s\S]*(?:\$\(|\$\{|`)/i.test(x) && !/^query=\$\(\s*cat\s*<<-?\s*['"]/.test(x)) ? 'mutation' : null } // a query is sent as POST, and only reads
+  if (pos[1] === 'graphql' && !m && !o.has('input')) return { pos, writes: fields.some((x) => /\bmutation\b|^query=\s*[@$`]/i.test(x) && !readable(x) || /^query=(?!\s*(?:query\b|\{))[\s\S]*(?:\$\(|\$\{|`)/i.test(x) && !readable(x)) ? 'mutation' : null } // a query is sent as POST, and only reads
   return { pos, writes: m ? (m === 'GET' || m === 'HEAD' ? null : m) : fields.length || o.has('input') ? 'POST' : null }
 }
 /** Whether sed or perl edits its files in place. */
@@ -671,7 +673,7 @@ export function leadHeavy(text) {
     if (rt >= 0 && !rest.slice(0, rt).some((x) => x === '--check' || x === '-c') && plain(rest.slice(rt + 1).filter((x, i, l) => l[i - 1] !== '--jobs')).length !== 1) return { kind: 'tests', what: 'the whole test suite' }
     // Only a --test of node's own, before the first file: after it, it is the script's.
     const takes = /^(-r|-C|--(import|require|loader|experimental-loader|conditions|env-file|test-name-pattern|test-skip-pattern|test-reporter|test-reporter-destination|test-concurrency|test-timeout|test-shard|test-coverage-include|test-coverage-exclude|watch-path))$/
-    let k = 0, own = false; if (b === 'node') while (k < rest.length && rest[k] !== '--' && (rest[k].startsWith('-') || (k > 0 && /^--?\w/.test(rest[k - 1]) && !/^-(e|p|pe)$/.test(rest[k - 1]) && !/^\.$|[\\/]|\.\w+$/.test(rest[k])))) { if (rest[k] === '--test') own = true; k += takes.test(rest[k]) ? 2 : 1 } // a bare word before it is the value of an option
+    let k = 0, own = false; if (b === 'node') while (k < rest.length && rest[k] !== '--' && (rest[k].startsWith('-') || (k > 0 && /^--?\w/.test(rest[k - 1]) && !/^(-(e|p|pe)|--(watch|inspect(-brk)?|enable-source-maps|expose-gc|no-[\w-]+|trace-[\w-]+|experimental-[\w-]+|preserve-symlinks|test))$/.test(rest[k - 1]) && !/^\.$|[\\/]|\.\w+$/.test(rest[k])))) { if (rest[k] === '--test') own = true; k += takes.test(rest[k]) ? 2 : 1 } // a bare word before it is the value of an option
     if (own) { const one = plain(rest.slice(k).filter((x, i, l) => !takes.test(l[i - 1] || ''))); if (one.length === 1 && /\.\w+$/.test(one[0]) && !/[*?[]/.test(one[0])) continue; return { kind: 'tests', what: 'node --test' } }
     if (/^python[\d.]*$/.test(b) && rest[0] === '-m' && rest[1] === 'pytest') { b = 'pytest'; rest = rest.slice(2) }
     if (b === 'pytest') { const py = rest.filter((a) => /\.py(::.*)?$/.test(a) && !a.startsWith('-')); if (py.length === 1 && !rest.some((a) => !a.startsWith('-') && a !== py[0] && /\/|^tests?$|^\.$/.test(a))) continue } // one file is a spot check
@@ -761,7 +763,12 @@ const DOWNLOAD_WORDS = /download|attachment|export/i
 const wordsOf = (s) => String(s).replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
 const NOUN_TOO = new Set(['link', 'mark', 'comment', 'post', 'share', 'set', 'schedule', 'update', 'merge', 'reply', 'move', 'patch', 'push', 'fork', 'trigger', 'deploy', 'execute', 'apply'])
 // run_report and run_query ask for something; run_workflow does something. SQL that only selects reads.
-const SQL_BEGINS_WRITE = /^\(*\s*(?:insert\s+(?:(?:or\s+)?\w+\s+)?into|replace\s+into|delete\s+from|merge\s+into|update\s+\S+(?:\s+(?:as\s+)?\w+)?\s+set|truncate\s|(?:create|alter|drop)\s+(?!(?:an?|the|of|in|by|for|with|from|to|on|my|our|all|any)\b)\w+\s+(?!(?:an?|the|of|in|by|for|with|from|to|on|my|our|all|any|is|are)\b)["'`\[\w]|insert\s+\S+\s+(?:values|select)\b|delete\s+\S+\s+where\b|merge\s+\S+\s+using\b|copy\s+into\s|exec\s+\w|grant\s[^;]*\bto\s|revoke\s[^;]*\bfrom\s|call\s+[\w."]+\s*\(|vacuum\b|do\s+x|copy\s+\S+\s+from|pragma\s+[\w.]+\s*=)/i
+const SQL_BEGINS_WRITE = new RegExp('^\\(*\\s*(?:' + [
+  'insert\\s+(?:(?:or\\s+)?\\w+\\s+)?into', 'insert\\s+\\S+\\s+(?:values|select)\\b', 'replace\\s+into', 'delete\\s+from', 'delete\\s+\\w+\\.\\S+\\s+where\\b', 'merge\\s+into', 'merge\\s+\\S+\\s+using\\b', 'update\\s+\\S+(?:\\s+(?:as\\s+)?\\w+)?\\s+set', 'truncate\\s+(?:table\\s+)?["\\w]',
+  // Words that are only ever an object of the database, then those a question may use too ("create user errors last week"): there the rest must look like SQL.
+  '(?:create|alter|drop)\\s+(?:or\\s+replace\\s+)?(?:(?:unique|temp|temporary|materialized|global|external|transient|virtual)\\s+)*(?:table|index|view|database|schema|function|procedure|trigger|sequence|extension|warehouse|dataset|keyspace|tablespace)\\s+(?!(?:of|for|in|by)\\s)\\S', '(?:alter)\\s+(?:system|session)\\s+(?:set|reset)\\b',
+  '(?:create|alter|drop)\\s+(?:or\\s+replace\\s+)?(?:user|role|type|event|model|stage|stream|rule|domain|login|column|policy|task|pipe)\\s+(?:if\\s+(?:not\\s+)?exists\\s+)?["\\w.]+\\s*(?:$|\\(|(?:with|as|identified|cascade|password|set|add|rename|options|on|superuser|login)\\b)',
+  'grant\\s[^;]*\\bto\\s', 'revoke\\s[^;]*\\bfrom\\s', 'call\\s+[\\w."]+\\s*\\(', 'vacuum\\b', 'do\\s+x', 'copy\\s+into\\s', 'copy\\s+\\S+\\s+from', 'exec(?:ute)?\\s+(?:[sx]p_\\w|\\w+\\.\\w|\\w+\\s+@)', 'pragma\\s+[\\w.]+\\s*='].join('|') + ')', 'i')
 /** Does SQL text change something? Statement by statement, by how each (or a line of it) begins: a question in words may name a table to create. */
 const sqlWrites = (q) => [...q.split(';'), ...q.split('\n'), ...q.replace(/^\s*--[^\n]*/gm, '').split(';')].some((s) => SQL_BEGINS_WRITE.test(s.trim()) || (/^\(*\s*(?:with|explain|begin|declare|if\s+(?:\d|not|exists|object_id))\b/i.test(s.trim()) && SQL_WRITES.test(s)))
 const ASKS = /^(quer(y|ies)|reports?|search|tests?|checks?|audits?|lint|sql)$/, SQL_READS = /^\s*(?:--[^\n]*\n\s*)*\(*\s*(?:select|with|show|explain|describe|desc|pragma|values)\b/i

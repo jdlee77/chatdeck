@@ -160,4 +160,16 @@ await t('audit teams: SQL on any object, and questions that begin like it', () =
   each((n) => mcp(n), null, ['run_link_check', 'run_schedule_report', 'start_session_recording', 'start_trace_recording']); assert.equal(audit('gh api graphql -f query="$(cat <<EOF\n$Q\nEOF\n)"'), 'external')
   each(auto, 'approve', ['git diff $(git merge-base main HEAD 2>/dev/null)', 'git show $(git describe --tags --abbrev=0 --match "v*")', 'rg foo $(git ls-files -m)', 'git show $(git rev-parse -q --verify main)', "sort -t\"$(printf '\\t')\" a"]); assert.notEqual(auto('find . $(git log -1 --format=%s)'), 'approve')
 })
+await t('SQL objects by any name, questions about reports; a query in a here-document; conditions people write', () => {
+  for (const q of ['CREATE INDEX ON t (a)', 'create table a (x int)', 'drop table a', 'alter table a add b int', 'drop schema my cascade', 'create table #t (a int)', 'create table {{x}} as select 1', 'drop table my.t', 'create user bob', 'drop role r', 'exec dbo.wipe']) assert.equal(mcp('run_query', { query: q }), 'external', q)
+  for (const q of ['exec summary for Q3', 'create report showing sales by region', 'create dashboard chart', 'drop shipments last week', 'delete requests where late', 'drop off rate by step', 'create user errors last 24h', 'create table of contents', 'select a,\ntruncate (b,1)\nfrom t']) assert.equal(mcp('run_query', { query: q }), null, q)
+  each(audit, null, ['gh api graphql -f query="$(cat <<EOF\nquery { viewer { login } }\nEOF\n)"', 'gh api graphql -f query="$(cat <<\\EOF\nquery($o: ID!) { x }\nEOF\n)"']); each(audit, 'external', ['gh api graphql -f query="$(cat <<EOF\nmutation { x }\nEOF\n)"', 'gh api graphql -f query="$(cat <<EOF\n$(cat q)\nEOF\n)"'])
+  for (const x of ['T12 is done', 'T3 and T4 are done', 'main is green', 'lint passes', 'the build is green', 'both PRs are merged', 'our tests pass']) assert.ok(!R.parseDecision('allow push once ' + x).once, x)
+  const heavy = (c) => (R.leadHeavy(c) || {}).kind || null; each(heavy, null, ['node --watch server --test', 'node --enable-source-maps server --test']); each(heavy, 'tests', ['node --watch --test', 'node --inspect --test'])
+  for (const c of ['find . $(git log -1 --format=-delete)', 'find . $(git rev-list -1 --format=%s HEAD)', 'find . $(git log -1 --pretty=oneline)']) assert.notEqual(auto(c), 'approve', c)
+})
+await t('file names in a text: a host or folder that looks like a file is none; keys of an issue stay readable', async () => {
+  const J = await import('../mods/chatdeck/bin/jev.mjs'), E = await import('../mods/chatdeck/bin/evidence.mjs'); for (const x of ['my.cc/log.js', 'https://a.toml/log.js', 'conf.h/log.js']) assert.equal(J.taskOverlap(['lib/log.js'], x), 0, x); assert.equal(J.taskOverlap(['a.c', 'b.c'], 'a.c+b.c'), 2)
+  assert.equal(E.redact('curl https://h/x?issueKey=AB-1'), 'curl https://h/x?issueKey=AB-1')
+})
 console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))
