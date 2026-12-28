@@ -130,7 +130,7 @@ await t('a request that waits for the lead\'s decision is not delivered by the r
   writeFileSync(join(x.w.dir, 'log.jsonl'), x.w.log().map((e) => JSON.stringify({ ...e, ...(e.kind === 'relay' ? { t: ago(6) } : {}) }) + '\n').join('')); x.look(); assert.equal(x.sends('bob', /still waiting for your answer to R1/), 1)
 })
 await t('a message the lead answered itself is not delivered against that answer; its sender is told', () => {
-  const x = world(['bob']); x.J('requests.json', [{ id: 'R1', from: 'dev', to: 'bob', text: 'drop v1?', status: 'open', at: ago(12) }]); x.row({ t: ago(12), kind: 'msg', from: 'dev', to: 'bob', text: 'drop v1?', route: { choice: 'lead' }, request: 'R1' }); x.row({ t: ago(11), kind: 'msg', from: 'lead', to: 'dev', text: 'No: keep v1' })
+  const x = world(['bob']); x.J('requests.json', [{ id: 'R1', from: 'dev', to: 'bob', text: 'drop v1?', status: 'open', at: ago(12) }]); x.row({ t: ago(12), kind: 'msg', from: 'dev', to: 'bob', text: 'drop v1?', route: { choice: 'lead' }, request: 'R1' }); x.row({ t: ago(11), kind: 'msg', from: 'lead', to: 'dev', text: 'No: keep v1', re: 'R1' })
   x.look(); assert.equal(x.sends('bob', /drop v1/), 0); assert.ok(x.R('fyi.json').some((f) => f.to === 'dev' && /not passed on.*--direct.*drop v1/s.test(f.text))); assert.equal(x.R('requests.json')[0].status, 'closed'); x.look(); assert.equal(x.R('fyi.json').length, 1)
 })
 await t('a held command runs as whoever held it: the person, a member at its new address; one that is gone is not replaced by the lead', () => {

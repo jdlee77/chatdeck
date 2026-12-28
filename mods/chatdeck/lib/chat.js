@@ -66,7 +66,7 @@ const joinDraft = (text, had) => (had && had.trim() ? text + "\n" + had : text);
 // Files attached to a message that isn't sent yet, per conversation, as its text is (kept while Herdr runs).
 const chipsBy = new Map();
 // One rewind at a time per conversation: two would press keys into the same list.
-const rewinding = new Set();
+const rewinding = new Map(); // terminal -> since when: one that never ended must not block Rewind for good
 
 export class Chat extends View {
   // Mounted by a layout (props from Herdr) or inside Coordination (props from cx.new).
@@ -416,7 +416,7 @@ export class Chat extends View {
   // Drives Claude Code's own /rewind: picks the message, then the kind of restore.
   rewind(item, mode, then, cx) {
     const addr = this.addr;
-    if (rewinding.has(addr) || isPast(addr)) return; // an ended conversation has no terminal to rewind in
+    if (Date.now() - (rewinding.get(addr) || 0) < 120000 || isPast(addr)) return; // an ended conversation has no terminal to rewind in
     this.rewindFor = null;
     if (this.status() === "blocked") { this.notice = { kind: "fail", text: "The agent is waiting for an answer. Answer it first, then rewind." }; cx.notify(); return; }
     this.notice = { kind: "busy", text: "Rewinding…" };
@@ -427,7 +427,7 @@ export class Chat extends View {
     if (at < 0) { this.notice = { kind: "fail", text: "The chat changed in the meantime, so nothing was rewound. Try again." }; cx.notify(); return; }
     let skip = want ? items.slice(at + 1).filter((x) => x.k === "user" && rewindKey(x.text).startsWith(want)).length : 0;
     const pick = { both: (l) => /code/i.test(l) && /conversation/i.test(l), chat: (l) => /conversation/i.test(l) && !/code/i.test(l), code: (l) => /code/i.test(l) && !/conversation/i.test(l) }[mode];
-    rewinding.add(addr);
+    rewinding.set(addr, Date.now());
     cx.spawn(async (cx) => {
       const here = () => this.addr === addr; // another chat may be shown by the time it ends
       const fail = (why) => { if (here()) this.notice = { kind: "fail", text: why + " Finish it in the terminal (shown on the right)." }; if (here()) setView(addr, "split"); else patchS("views", addr, "split"); cx.notify(); };

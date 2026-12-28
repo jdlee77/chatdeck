@@ -90,7 +90,22 @@ def ensure_dir():
     os.makedirs(DIR, mode=0o700, exist_ok=True)
 
 
+def lock_file(path):
+    """The same lock as bin/safefile.mjs: a file next to it that holds the pid of whoever is changing it."""
+    lock, mine, t0 = path + '.lock', '%d memguard' % os.getpid(), time.time()
+    while True:
+        try:
+            with os.fdopen(os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as f:
+                f.write(mine)
+            return lock
+        except FileExistsError:
+            if time.time() - t0 > 30:
+                sys.exit('memguard: another program is changing %s, so nothing was changed. If it stays busy, delete %s' % (path, lock))
+            time.sleep(0.05)
+
+
 def write_json(path, obj):
+    path = os.path.realpath(path)  # a file that is a link stays a link
     tmp = path + '.%d.tmp' % os.getpid()
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
         json.dump(obj, f, separators=(',', ':'))
@@ -549,6 +564,17 @@ def set_option(spec):
     except Exception:
         val = raw
     ensure_dir()
+    lock = lock_file(CONFIG)
+    try:
+        change_option(key, val)
+    finally:
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+
+
+def change_option(key, val):
     try:
         with open(CONFIG) as f:
             cfg = json.load(f)

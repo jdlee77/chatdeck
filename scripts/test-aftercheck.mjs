@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// What the check of the third round's changes found: the wrong conversation or lead after a resume, members taken for ended, work a snapshot could not hold,
+// and texts that said the opposite. Each with the ordinary use next to it.
+import './lib-testenv.mjs' // T211: first, before any Chatdeck module reads the environment
+import assert from 'node:assert/strict'
+import { writeFileSync, readFileSync, existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { spawnSync, spawn } from 'node:child_process'
+import { makeWorld, makeRepo, BIN } from './lib-fakeherdr.mjs'
+import * as WIP from '../mods/chatdeck/bin/wip.mjs'
+import * as K from '../mods/chatdeck/bin/teamkit.mjs'
+import * as D from '../mods/chatdeck/bin/usagelimit.mjs'
+let passed = 0
+const t = async (name, fn) => { try { await fn(); passed++ } catch (e) { console.log('FAIL ' + name + '\n' + (e.stack || e)); process.exitCode = 1 } }
+const json = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return JSON.parse(r.stdout) }
+const refused = (r, re) => { assert.notEqual(r.status, 0, 'expected a refusal: ' + r.stdout); assert.match(r.stderr + r.stdout, re) }
+const iso = (ms = 0) => new Date(Date.now() + ms).toISOString(), M = ['--model', 'haiku', '--effort', 'low']
+function world(team = 'chatdeck') {
+  const w = makeWorld({ team }); mkdirSync(join(w.app, 'mods'), { recursive: true }); symlinkSync(join(BIN, '..'), join(w.app, 'mods', 'chatdeck')); w.env.CHATDECK_SPAWN_WAIT_MS = '0'; w.env.CHATDECK_RESUME_GAP_S = '0'
+  w.data = join(w.app, 'chatdeck-data'); w.file = (f, v) => (v === undefined ? (existsSync(join(w.dir, f)) ? JSON.parse(readFileSync(join(w.dir, f), 'utf8')) : null) : writeFileSync(join(w.dir, f), JSON.stringify(v)))
+  w.tasks = (a) => w.file('board.json', { nextId: 50, tasks: a.map((x) => ({ title: x.id, notes: '', status: 'todo', owner: null, after: null, history: [], created: iso(), updated: iso(), ...x })) })
+  w.task = (id) => w.board().tasks.find((x) => x.id === id); w.sent = (to) => w.callArgs().filter((c) => c[0] === 'send' && c[1] === to).map((c) => c[2]); w.runs = () => w.callArgs().filter((c) => c[0] === 'run')
+  w.set = (a, o) => { const s = w.state(); Object.assign(s.terminals.find((x) => x.address === a), o); w.writeState(s) }; w.live = (n) => w.state().terminals.filter((x) => x.state === 'live' && x.labels['chatdeck.name'] === n)
+  w.raw = (...a) => spawnSync('node', [join(BIN, 'team.mjs'), ...a], { encoding: 'utf8', cwd: w.home, env: w.env }); w.failing = (cmds, fn) => { w.env.FAKE_HC_FAIL = cmds; try { return fn() } finally { delete w.env.FAKE_HC_FAIL } }
+  w.conv = (sid, text) => { const d = join(w.home, '.claude', 'projects', 'p'); mkdirSync(d, { recursive: true }); const p = join(d, sid + '.jsonl'); writeFileSync(p, JSON.stringify({ type: 'user', timestamp: iso(-1000), message: { content: text } }) + '\n'); return p }
+  w.session = (a, sid, text) => { mkdirSync(join(w.data, 'sessions'), { recursive: true }); writeFileSync(join(w.data, 'sessions', a + '.json'), JSON.stringify({ session_id: sid, transcript_path: w.conv(sid, text) })) }
+  w.env.HOME = w.home; return w
+}
+
+const row = (w, ...r) => writeFileSync(join(w.dir, 'log.jsonl'), r.map((x) => JSON.stringify({ t: iso(-1000), ...x }) + '\n').join('')), start = (to, address, session, o = {}) => ({ kind: 'start', from: 'lead', to, address, session, role: 'implementer', life: 'worker', model: 'haiku', effort: 'low', text: 'x', ...o })
+const plan = (w, ...a) => JSON.parse(w.team('resume', '--dry', ...a).stdout), sid = (p, n) => (p.would.find((x) => x.name === n) || {}).session
+
+await t('resume: the conversation of the last run of that name, not of an earlier one or of whoever had the address later', () => {
+  let w = world(); row(w, start('bob', 't20', 'sid-bob'), start('alice', 't20', 'sid-alice')); w.session('t20', 'sid-alice', 'a'); let p = plan(w); assert.equal(sid(p, 'bob'), 'sid-bob'); assert.equal(sid(p, 'alice'), 'sid-alice')
+  w = world(); row(w, start('bob', 't20', 's1'), start('bob', 't30', 's2')); w.file('ended.json', { bob: { name: 'bob', address: 't20', session: 's1' } }); assert.equal(sid(plan(w), 'bob'), 's2')
+  w = world(); row(w, start('bob', 't20', 's1')); w.session('t20', 's1b', 'after a clear'); assert.equal(sid(plan(w), 'bob'), 's1b', 'the ordinary case: the last conversation its terminal had')
+})
+await t('hc ls answers and hc get does not: nobody is taken for ended', () => {
+  const w = world(), a = w.addMember('ann'), R = makeRepo(w, 'ann'); row(w, start('ann', a, 's1')); const n = w.runs().length
+  for (const c of [['resume'], ['resume', 'ann'], ['worktrees', '--remove', 'ann'], ['start', 'ann', 'x', ...M]]) refused(w.failing('get', () => w.team(...c)), /Herdr gave no answer/); refused(w.failing('get', () => w.raw('delete', 'chatdeck')), /Herdr gave no answer/); assert.ok(existsSync(R.wt)); assert.ok(existsSync(w.dir)); assert.equal(w.runs().length, n)
+  json(w.team('resume')); assert.equal(w.live('ann').length, 1); w.set(a, { state: 'finished' }); json(w.team('resume', 'ann')); assert.equal(w.live('ann').length, 1, 'one that has ended comes back')
+})
+await t('resume --old-lead: when the earlier lead does not start, the command says so and fails; when it can, the one that ran comes back', () => {
+  const mk = () => { const w = world(), a = w.addMember('lead', { role: 'lead' }); w.file('team.json', { ...w.file('team.json'), lead: a }); row(w, start('lead', 't5', 'old', { role: 'lead' }), start('lead', a, 'cur', { role: 'lead' })); w.session('t5', 'old', 'o'); w.session(a, 'cur', 'c'); return w }
+  let w = mk(); const r = w.failing('run', () => w.team('resume', '--old-lead')); assert.equal(r.status, 1); assert.match(r.stdout, /team resume lead/); assert.equal(w.live('lead').length, 0); json(w.team('resume', 'lead')); assert.ok(w.live('lead')[0].argv.includes('cur'))
+  w = mk(); json(w.team('resume', '--old-lead')); assert.ok(w.live('lead')[0].argv.includes('old'))
+})
+await t('Stop team, then a plain team resume: everybody is back with their requests, and nobody was told to carry on without the others', () => {
+  const w = world(), a = w.addMember('ann'), b = w.addMember('bob'); row(w, start('ann', a, 's1'), start('bob', b, 's2')); w.session(a, 's1', 'x'); w.session(b, 's2', 'x'); w.file('requests.json', [{ id: 'R1', from: 'ann', to: 'bob', text: 'q?', status: 'open', at: iso() }])
+  for (const n of ['bob', 'ann']) json(w.team('stop', n, '--reason', 'Stop team')); assert.deepEqual(w.sent(a), []); assert.equal(w.file('requests.json')[0].status, 'open'); json(w.team('resume')); assert.equal(w.live('ann').length + w.live('bob').length, 2)
+  json(w.team('stop', 'bob')); assert.equal(w.file('requests.json')[0].status, 'closed'); assert.match(w.sent(w.live('ann')[0].address).join(), /R1 will not be answered/); json(w.team('resume')); assert.equal(w.live('bob').length, 0, 'one stopped by itself stays stopped')
+})
+await t('rules list --all shows every rule; without it, those of this team', () => {
+  const w = world(); mkdirSync(join(w.data), { recursive: true }); json({ status: 0, stdout: '{}' }); const add = (x, ...f) => assert.equal(w.team('rules', 'add', x, ...f).status, 0)
+  add('write short sentences', '--scope', 'team'); json(w.raw('new', 'beta', '--goal', 'g', '--no-lead')); const r = w.raw('rules', 'list', '--team', 'beta'), all = w.raw('rules', 'list', '--all', '--team', 'beta'); assert.ok(!/short sentences/.test(r.stdout), r.stdout); assert.match(all.stdout, /Every stored rule:[\s\S]*short sentences/)
+})
+await t('tools: a member that did not come back is not said to wait for a reload; one that works is', () => {
+  const w = world(), a = w.addMember('ann'); w.session(a, 's1', 'x'); row(w, start('ann', a, 's1')); w.set(a, { status: 'working' }); assert.match(json(w.team('tools', 'ann', 'lean')).reloaded.queued, /once it is idle/); w.file('kit-reload.json', {}); w.set(a, { status: 'idle' })
+  const r = w.failing('run', () => w.team('tools', 'ann', 'all')); assert.equal(r.status, 1, r.stdout); assert.ok(!/once it is idle/.test(r.stdout)); assert.deepEqual(w.file('kit-reload.json'), {})
+})
+await t('assign: the new owner starts from where it is, not from where the former one began; a todo task tells its former owner too', () => {
+  const w = world(), a = w.addMember('ann'); w.addMember('bob'); w.tasks([{ id: 'T1', owner: 'bob', status: 'doing', base: 'abc', takenAt: '2026-01-01T00:00:00Z' }, { id: 'T2', owner: 'bob' }]); json(w.team('task', 'assign', 'T1', 'ann')); assert.equal(w.task('T1').base, undefined); json(w.as(a, 'task', 'take', 'T1')); assert.ok(Date.parse(w.task('T1').takenAt) > Date.now() - 60000)
+  json(w.team('task', 'assign', 'T2', 'ann')); const f = w.file('fyi.json').filter((x) => x.to === 'bob').map((x) => x.text); assert.ok(f.some((x) => /T1.*stop working/.test(x))); assert.ok(f.some((x) => /T2.*no longer yours/.test(x)))
+})
+await t('done --commit: one, several, a range or with its branch; one that is not there is refused', () => {
+  const w = world(), R = makeRepo(w, 'ann'), a = w.addMember('ann', { cwd: R.wt }); writeFileSync(join(R.wt, 'b'), '1'); R.g(R.wt, 'add', '.'); R.g(R.wt, 'commit', '-qm', 'b'); const h = R.g(R.wt, 'rev-parse', '--short', 'HEAD'), b = R.base.slice(0, 9)
+  for (const c of [h, b + '..' + h, b + ', ' + h, 'work/ann: ' + h, h + ' (work/ann)']) { w.tasks([{ id: 'T1', owner: 'ann', status: 'doing' }]); const r = w.as(a, 'task', 'done', 'T1', 'ok', '--commit', c); assert.equal(r.status, 0, c + r.stderr) }
+  for (const c of ['deadbeef1', h + '..deadbeef1']) { w.tasks([{ id: 'T1', owner: 'ann', status: 'doing' }]); refused(w.as(a, 'task', 'done', 'T1', 'ok', '--commit', c), /no such commit in/) }
+})
+await t('small ones: --json where JSON comes anyway, a held send with a mistyped flag, keep until a removed task, a name without letters', () => {
+  const w = world(); w.addMember('lead', { role: 'lead' }); w.addMember('ann'); for (const c of ['holds', 'requests', 'tools']) json(w.team(c, '--json')); assert.equal(w.team('digest', '--json').status, 0); refused(w.team('send', 'ann', 'x', '--after-reset', '--expct'), /does not know --expct/)
+  w.tasks([{ id: 'T7' }]); refused(w.team('keep', 'ann', 'why', '--until', 'T3'), /was removed/); assert.match(json(w.team('keep', 'ann', 'why', '--until', 'T99')).warning, /no task T99/); assert.ok(json(w.team('keep', 'ann', 'why', '--until', 'T7')).kept); refused(w.team('start', 'Анна', 'x', ...M), /a-z, 0-9/)
+})
+await t('snapshots: a file git can not read through its filter is named, and a restore touches nothing', () => {
+  const w = world(), R = makeRepo(w, 'ann'), o = { team: w.teamId, task: 'T1', member: 'ann' }, put = (f, x) => writeFileSync(join(R.wt, f), x), get = (f) => readFileSync(join(R.wt, f), 'utf8')
+  put('big.bin', 'v1\n'); R.g(R.wt, 'add', '.'); R.g(R.wt, 'commit', '-qm', 'big'); put('a.txt', 'first\n'); assert.equal(WIP.snapshot(R.wt, o).n, 1)
+  put('big.bin', 'v2 edited\n'); put('a.txt', 'second\n'); put('.gitattributes', '*.bin filter=gone\n'); R.g(R.repo, 'config', 'filter.gone.clean', 'no-such-program-x'); R.g(R.repo, 'config', 'filter.gone.required', 'true')
+  const s = WIP.snapshot(R.wt, o); assert.match(WIP.lostNote(s), /big\.bin|can't/); const r = WIP.restore(R.wt, { ...o, n: 1, force: true }); assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(get('big.bin'), 'v2 edited\n'); assert.equal(get('a.txt'), 'second\n')
+  R.g(R.repo, 'config', 'filter.gone.clean', 'cat'); assert.equal(WIP.restore(R.wt, { ...o, n: 1, force: true }).ok, true); assert.equal(get('a.txt'), 'first\n'); assert.equal(WIP.lostNote({ skipped: 'clean' }), ''); assert.match(WIP.lostNote({ skipped: 'no commit yet' }), /no snapshot/)
+})
+await t('usage limits: the limit named as such counts, also in a 429; a rate limit does not', () => {
+  for (const x of ['API Error: 429 You have hit your usage limit, resets 3pm', 'You\'ve hit your limit · resets 3pm']) assert.ok(D.isLimit(x), x); for (const x of ['API Error: 429 rate_limit_error', 'Server is temporarily limiting requests (not your usage limit)', 'Overloaded']) assert.ok(!D.isLimit(x), x)
+})
+await t('rules proposed from commands: git push, not a bare git for git -C', () => { assert.equal(K.prefixOf('git push origin x'), 'git push'); assert.equal(K.prefixOf('git -C /x push'), null); assert.equal(K.prefixOf('ls -l'), 'ls') })
+console.log(passed + ' passed' + (process.exitCode ? ', some FAILED' : ''))

@@ -60,7 +60,9 @@ export function hardKeeps(ctx) {
       // No main or master (a main line called develop, say): commits that another branch or a tag holds are safe, others are only here.
       if (!mainRef) {
         const own = git(cwd, ['symbolic-ref', '-q', 'HEAD']).out, held = git(cwd, ['for-each-ref', '--contains', 'HEAD', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags'])
-        if (held.code !== 0 || !held.out.split('\n').some((r) => r && r !== own)) why.push('has commits on no other branch')
+        // The branch of the repository's own folder is its main line: whoever works right on it leaves nothing behind.
+        const home = (/^branch (.*)$/m.exec(git(cwd, ['worktree', 'list', '--porcelain']).out.split('\n\n')[0]) || [])[1]
+        if (!(own && own === home)) if (held.code !== 0 || !held.out.split('\n').some((r) => r && r !== own)) why.push('has commits on no other branch')
       }
       if (ahead > 0) why.push(ahead + ' commit' + (ahead === 1 ? '' : 's') + ' in no install or merge')
     }

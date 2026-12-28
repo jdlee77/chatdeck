@@ -73,7 +73,7 @@ export function addPolicy(file, opts) {
   const unknown = conditions.filter((c) => !CONDITIONS.includes(c)); if (unknown.length) throw new Error('unknown condition ' + unknown.join(', ') + ' (known: ' + CONDITIONS.join(', ') + ')')
   if (path && conditions.length) throw new Error('--if goes with --branch only: the gate, which a path policy is for, cannot check conditions, so this one would never apply')
   const expires = opts.expires ? parseWhen(opts.expires, now) : new Date(now + DEFAULT_HOURS * 3600e3).toISOString()
-  if (!expires) throw new Error('--expires must look like 30m, 12h, 7d or a date')
+  if (!expires) throw new Error('--expires must look like 30m, 12h, 7d or a date like "2027-01-05 09:00"')
   if (Date.parse(expires) <= now) throw new Error('--expires is in the past')
   if (Date.parse(expires) > now + MAX_DAYS * 86400e3) throw new Error('a standing authorization lasts at most ' + MAX_DAYS + ' days: renew it when it ends')
   const p = { kind, scope: { ...(opts.team ? { team: opts.team } : {}), ...(dataFile ? { dataFile } : {}), ...(path ? { path: expandPath(path, home) } : {}), ...(branch ? { branch } : {}) }, conditions, by: opts.by || 'unknown', at: new Date(now).toISOString(), expires, ...(opts.note ? { note: String(opts.note).slice(0, 200) } : {}) }

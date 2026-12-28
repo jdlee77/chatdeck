@@ -56,7 +56,7 @@ export function readToChange(f, empty = {}) {
 const ASCII = (s) => s.replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) // still the same JSON, for the interface's file reader
 /** Changes a JSON file under its lock: fn gets what is in it and changes it in place; what it returns is returned, and null means there is nothing to save. */
 export function changeFile(f, empty, fn, { ascii = false } = {}) {
-  mkdirSync(dirname(f), { recursive: true })
+  mkdirSync(dirname(f), { recursive: true, mode: 0o700 })
   return withLock(f + '.lock', () => {
     const v = readToChange(f, empty), r = fn(v); if (r === null) return null
     const text = JSON.stringify(v, null, 2) + '\n'; writeWhole(f, ascii ? ASCII(text) : text, 0o600); return r

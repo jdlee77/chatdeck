@@ -67,7 +67,7 @@ export function logVerdict(home, { team, member, tool, ti, d, mode = 'on', via, 
   const t = new Date(now).toISOString()
   const f = logFile(home, team)
   try {
-    mkdirSync(dirname(f), { recursive: true })
+    if (!existsSync(dirname(f))) return // the team was deleted: its folder must not come back
     withLock(f + '.lock', () => { trimLog(f, now)
     const fresh = !existsSync(f)
     appendFileSync(f, JSON.stringify({ t, member, tool, cls: tool === 'Bash' ? commandClass(ti && ti.command) : tool, input: inputText(tool, ti), tier: d.tier, rule: d.rule, reason: d.reason, mode, verdict: d.verdict === 'approve' ? 'approve' : 'person', via }) + '\n', { mode: 0o600 })

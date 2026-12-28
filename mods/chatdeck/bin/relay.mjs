@@ -25,9 +25,9 @@ export function relayOutcomes(log, nowMs, { ms = RELAY_MS, lookback = RELAY_LOOK
     if (exact) { used.add(exact); out.push({ entry: e, outcome: 'unchanged', lead: exact }); continue }
     const loose = later.find((x) => (!x.forwarded || x.forwarded === e.from) && !relays.some((r) => r !== e && r.from === e.from && r.to === e.to && carries(x, r)))
     if (loose) { used.add(loose); out.push({ entry: e, outcome: 'changed', lead: loose }); continue }   // forwarded with other words, or answered by the lead itself
-    // The lead wrote back to its sender instead, and passed nothing on in the whole window: it answered the message itself. Delivered now, it would go against that answer.
-    // (Not one that forwards something, or answers another request.) The caller tells the sender, who can still send it.
-    const back = nowMs - at >= ms && log.find((x) => x.kind === 'msg' && x.from === leadName && x.to === e.from && Date.parse(x.t) >= at && !x.forwarded && (!x.re || x.re === e.request) && !used.has(x))
+    // The lead answered that very request to its sender instead: delivered now, it would go against that answer. Any other word from the lead to the sender may be about
+    // something else, so it doesn't count: a question nobody gets is worse than one asked twice.
+    const back = nowMs - at >= ms && e.request && log.find((x) => x.kind === 'msg' && x.from === leadName && x.to === e.from && Date.parse(x.t) >= at && !x.forwarded && x.re === e.request && !used.has(x))
     if (back) { used.add(back); out.push({ entry: e, outcome: 'answered', lead: back }); continue }
     if (nowMs - at > lookback) out.push({ entry: e, outcome: 'expired' })
     else if (nowMs - at >= ms) out.push({ entry: e, outcome: 'timed out' })

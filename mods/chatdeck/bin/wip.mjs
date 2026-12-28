@@ -39,11 +39,17 @@ export function snapshot(cwd, { team, task, why = 'snapshot', member = '', spare
     if (git(cwd, ['read-tree', 'HEAD'], { env }).code !== 0) return { skipped: 'read-tree failed', failed: true }
     // Tracked: changes and deletions. One file git won't take (safecrlf, a filter such as git-lfs that isn't there) must not keep the others out.
     const missed = []
-    if (git(cwd, ['add', '-u'], { env }).code !== 0) for (const f of nul(git(cwd, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', 'HEAD']).out)) if (git(cwd, ['--literal-pathspecs', 'add', '-u', '--', f], { env }).code !== 0) missed.push(f)
+    if (git(cwd, ['add', '-u'], { env }).code !== 0) {
+      const names = git(cwd, ['diff-index', '--no-renames', '--name-only', '-z', 'HEAD']) // git diff runs the same filter and fails with it; this only compares what git noted down
+      if (names.code !== 0) return { skipped: 'git can\'t list the changed files: ' + names.err.split('\n')[0], failed: true }
+      for (const f of nul(names.out)) if (git(cwd, ['--literal-pathspecs', 'add', '-u', '--', f], { env }).code !== 0) missed.push(f)
+    }
     // New files: the untracked ones, and those in the real index that HEAD doesn't have (git add was run on them).
     const fresh = new Set([...nul(git(cwd, ['ls-files', '-o', '--exclude-standard', '-z']).out), ...nul(git(cwd, ['diff', '--cached', '--no-renames', '--name-only', '--diff-filter=A', '-z', 'HEAD']).out), ...nul(git(cwd, ['diff', '--no-ext-diff', '--no-renames', '--name-only', '--diff-filter=A', '-z', 'HEAD']).out)]) // the last: git add -N
     let take = []; const left = []
     for (const f of fresh) { let st = null; try { st = lstatSync(join(cwd, f)) } catch { continue } (st.isDirectory() || st.size > MAX_FILE ? left : take).push(f) } // a folder here is a repository of its own
+    // Uncommitted work inside a submodule is in no snapshot of this repository.
+    for (const l of nul(git(cwd, ['status', '--porcelain=v2', '-z']).out)) if (/^1 \S\S S[C.](M|\.U) /.test(l)) left.push(l.split(' ').slice(8).join(' '))
     const add = (list) => { const p = join(tmp, 'paths'); writeFileSync(p, list.join('\0')); return git(cwd, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=' + p, '--pathspec-file-nul'], { env }).code === 0 }
     if (take.length && !add(take)) take = take.filter((f) => add([f]) || (left.push(f), false)) // one that can't be read must not keep the others out
     const tree = git(cwd, ['write-tree'], { env }); if (tree.code !== 0) return { skipped: 'write-tree failed: ' + tree.err, failed: true }
@@ -112,4 +118,4 @@ export function restore(cwd, { team, task, n, force = false, member = '' }) {
   return { ok: true, n: snap.n, note: 'snapshot #' + snap.n + ' ' + how + (kept.length ? '. Left in place, in no snapshot (over ' + MAX_FILE / 1048576 + ' MB, or not readable): ' + kept.join(', ') : ''), ...(before && before.n ? { snapshotBefore: before.n } : {}) }
 }
 /** What a snapshot saved, for a sentence: '' when all of it is safe, else what isn't. */
-export const lostNote = (s) => !s ? 'no snapshot could be made' : s.failed ? 'no snapshot could be made (' + s.skipped + ')' : s.missed ? 'the snapshot lacks ' + s.missed.join(', ') + ' (git would not take them)' : s.leftOut && s.leftOut.length ? 'the snapshot leaves out ' + s.leftOut.join(', ') : ''
+export const lostNote = (s) => !s ? 'no snapshot could be made' : s.failed || s.skipped === 'no commit yet' ? 'no snapshot could be made (' + s.skipped + ')' : s.missed ? 'the snapshot lacks ' + s.missed.join(', ') + ' (git would not take them)' : s.leftOut && s.leftOut.length ? 'the snapshot leaves out ' + s.leftOut.join(', ') : ''

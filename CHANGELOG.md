@@ -150,7 +150,7 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a finished or waiting task is handed over only with `--force`. `--commit` and `--fixes` must name something that exists.
 - Fixed: `team log`, `team context` and `team approvals` show your local time.
 - Fixed: `team check` and `team test` say why a result couldn't be recorded. `team heal` and `team aw` fail when their program was stopped.
-- Added: `team request list --json`, `team request show --json`, and `team task wip` and `restore` by member name.
+- Added: `team request list --json`, and `team task wip` and `restore` by member name.
 - Fixed: **Rewind, Edit and Restore no longer answer a prompt the agent is waiting on.** They also go to the right message when a later one begins the same way, run once on a double click, and are no longer offered on ended conversations.
 - Fixed: Enter and Esc on a prompt Chatdeck shows as text are pressed only while the terminal still shows that prompt.
 - Fixed: an answer is called given only when the terminal took the key, in the chat and in notifications.
@@ -226,6 +226,13 @@ Each version is a tagged release on GitHub (`v0.1.0`); Chatdeck suggests a newer
 - Fixed: a standing permission that could never apply is refused, and the list shows one that is for a data file only.
 - Fixed: status files of conversations that are long gone are removed.
 - Fixed: `team verify` looks up the checks of the member who reported the result, also when the task has another owner now.
+- Fixed: `team resume` opens the member's own last conversation, also when its terminal's address was given to someone else since, and `--old-lead` brings the current lead back when the earlier one does not start.
+- Fixed: when Herdr answers only in part, running members are no longer taken for ended (resume, delete, start and removing a worktree wait instead).
+- Fixed: after Stop team, a plain `team resume` brings everybody back, with their requests.
+- Fixed: restoring a snapshot touches nothing when git can't read a changed file (a missing filter such as git-lfs), and work inside a submodule is named as not saved.
+- Fixed: self-heal removes a fix's folder only when the fix's own repository says that its branch is gone.
+- Fixed: more ways to change Claude Code's settings are seen (`cp x settings.json > /dev/null`, `git rm`, `xargs -n 1 rm`), and more ways to switch the branch of a shared folder.
+- Fixed: `team task done --commit` takes a range or several commits; a reassigned task starts from where its new owner is; `team rules list --all` lists all rules.
 
 ## 0.1.24 (2026-12-19)
 

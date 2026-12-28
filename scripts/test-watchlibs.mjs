@@ -60,7 +60,7 @@ await t('trimOld: old lines go once a file is large, lines without a time stay, 
 })
 await t('a relay the lead answered itself: answered after the window; a forward, or an answer to another request, is not that', () => {
   const now = Date.now(), e = { t: ago(12), kind: 'msg', from: 'dev', to: 'bob', text: 'x?', route: { choice: 'lead' }, request: 'R1' }, back = { t: ago(11), kind: 'msg', from: 'lead', to: 'dev', text: 'no' }
-  const o = (...rows) => Y.relayOutcomes([e, ...rows], now)[0].outcome; assert.equal(o(back), 'answered'); assert.equal(o({ ...back, re: 'R9' }), 'timed out'); assert.equal(o({ ...back, forwarded: 'qa' }), 'timed out'); assert.equal(o(), 'timed out')
+  const o = (...rows) => Y.relayOutcomes([e, ...rows], now)[0].outcome; assert.equal(o({ ...back, re: 'R1' }), 'answered'); assert.equal(o(back), 'timed out', 'any other word to the sender is no answer'); assert.equal(o({ ...back, re: 'R9' }), 'timed out'); assert.equal(o({ ...back, forwarded: 'qa' }), 'timed out'); assert.equal(o(), 'timed out')
   assert.equal(Y.relayedRequests([{ ...e, t: ago(3) }], now).get('R1'), null); assert.ok(!Y.relayedRequests([{ ...e, route: { choice: 'direct' } }], now).has('R1'))
 })
 await t('a self-test\'s folder stays while its terminals may still run', () => {

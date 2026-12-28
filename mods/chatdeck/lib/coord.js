@@ -769,8 +769,11 @@ export class Coord extends View {
     cx.spawn(async (cx) => {
       const r = await exec("node", [BIN() + "/team.mjs", "resume", ...names, "--team", id], { timeout: 300000 }).catch((e) => ({ code: 1, stderr: String(e) }));
       this.resuming = false;
-      if (r.code !== 0) this.sayErr(id, "Couldn't resume: " + whyOf(r));
-      else { try { const j = JSON.parse(r.stdout); if (j.skipped?.length) this.sayErr(id, "Not resumed: " + j.skipped.map((s) => s.name + " (" + s.why + ")").join(", ")); } catch {} }
+      // It exits 1 when somebody named is not back, and still says who is.
+      let j = null; try { j = JSON.parse(r.stdout); } catch {}
+      const left = (j?.skipped || []).filter((s) => !/^already running/.test(s.why));
+      if (left.length) this.sayErr(id, "Not resumed: " + left.map((s) => s.name + " (" + s.why + ")").join(", "));
+      else if (r.code !== 0) this.sayErr(id, "Couldn't resume: " + whyOf(r));
       this.load(cx); cx.notify();
     });
   }
@@ -783,7 +786,8 @@ export class Coord extends View {
   // Every session is ended with "team stop", as the lead would: the work not committed is saved, and the end is on record as meant, not as a crash.
   // The lead goes last. TEAM_STOP in the log is what lets Resume team offer them all again, ticked (lib/resumable.js).
   stopTeam(ms, cx) {
-    const id = this.teamId(); if (!id || this.stopping) return;
+    const id = this.teamId(); if (!id || this.stopping === id) return;
+    if (this.stopping) { this.sayErr(id, "Another team is still being stopped. Try again in a moment."); cx.notify(); return; }
     this.stopping = id; this.panel = null; this.actErr = null; this.sayErr(id, null); cx.notify();
     cx.spawn(async (cx) => {
       const on = [];

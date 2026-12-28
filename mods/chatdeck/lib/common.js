@@ -603,7 +603,9 @@ export async function answerDialog(addr, picked, shown) {
 // True once the terminal took every key.
 const took = async (addr, ...k) => (await keysTo(addr, ...k))?.code === 0;
 async function pressOption(addr, o) {
-  approvals.answered(addr, o);
+  const ok = await pressKeys(addr, o); if (ok) approvals.answered(addr, o); return ok; // recorded only once the terminal took it
+}
+async function pressKeys(addr, o) {
   if (o.key) return took(addr, o.key);
   const n = Math.abs(o.steps || 0);
   const k = (o.steps || 0) < 0 ? "up" : "down";
@@ -615,7 +617,7 @@ const sameText = (d) => String(d?.context ?? "").split("\n").filter((l) => !/^\s
 export async function pressRaw(addr, key, shown) {
   if (answeringNow.has(addr)) return null;
   answeringNow.add(addr);
-  try { const now = rawDialog(await screen(addr)); if (!now || sameText(now) !== sameText(shown)) return false; return (await took(addr, key)) || "failed"; }
+  try { const text = await screen(addr); if (!text) return "failed"; const now = rawDialog(text); if (!now || sameText(now) !== sameText(shown)) return false; return (await took(addr, key)) || "failed"; }
   catch { return "failed"; } finally { answeringNow.delete(addr); }
 }
 

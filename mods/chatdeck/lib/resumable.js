@@ -3,7 +3,7 @@
 // it is offered too, but a Herdr restart or "Resume team" does not bring it back by itself.
 // Coordination's Stop team ends everyone with this reason: "Resume team" brings those back together, so they are not marked.
 export const TEAM_STOP = "Stop team";
-const byTeamStop = (e) => String(e.text || "").startsWith("closed (" + TEAM_STOP + ")");
+export const byTeamStop = (e) => String(e.text || "").startsWith("closed (" + TEAM_STOP + ")");
 export function resumableOf(log, liveNames) {
   const live = new Set(liveNames), last = new Map(), stopped = new Set();
   for (const e of log || []) {

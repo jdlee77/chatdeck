@@ -37,6 +37,7 @@ import { trimOld } from './logarchive.mjs'
 import { sweepSelftestLeaks, answerGroups, answerBatchText, askerOf, closeRequest, boardToChange, HC_TIMEOUT_MS, isLocked, unlockedUntold, changeTask, answersDue, teamInfo } from './teamkit.mjs'
 import { relayOutcomes, relayedRequests, relayEnvelope, RELAY_MS, RELAY_LOOKBACK_MS } from './relay.mjs'
 import { watchdogCode, idleNudgeLogText, doneIdsOf, byRank, heldReportsOf, takeHeldReports, addHeldReport, REPORT_HOLD_MS, requestsOf, HOME, SESSIONS, hc, hcJson, labelsOf, readJson, writeJson, teamFile, changeTeamFile, appendLog, readLog, usage, holdsOf, updateHold, fyisOf, takeFyis, addFyi, fyiBlock, boardOf, boardSig, idleNudgeDue, questionsOf, checkpointDue, carryOnText, retryStep, RETRY_MAX, interruptedTasks, markInterrupted, clearInterrupted, lastCheckpoint, workdirOf, workFolderOf, sweepQuestions, archiveLog, untoldDefaults, updateQuestion, now, BEAT_STALE_MS, beatAge, pendingWork, pendingExtras, pendingAnswers } from './teamkit.mjs'
+import { isLimit, RATE, NOT_LIMIT } from './usagelimit.mjs'
 
 const argv = process.argv.slice(2)
 // --all: one watchdog for every team (Chatdeck starts this one); --team <id>: just that team (one look with --once,
@@ -72,7 +73,8 @@ const firstLine = (r) => (String(r.stderr || '').trim() || String(r.stdout || ''
 function cameBack(r, name) {
   const a = answerOf(r), inner = a.resumed && !Array.isArray(a.resumed) ? a.resumed : {}, list = Array.isArray(a.resumed) ? a.resumed : inner.resumed
   const left = [...(a.skipped || []), ...(inner.skipped || [])].find((x) => x && x.name === name)
-  const back = r.status === 0 && !left && (list ? list.some((x) => (x && x.name || x) === name) : a.resumed === undefined && (a.reloaded || []).includes(name))
+  if (left && /^already running/.test(left.why || '')) return { back: true, why: '' } // another command was faster
+  const back = !left && (list ? list.some((x) => (x && x.name || x) === name) : a.resumed === undefined && (a.reloaded || []).includes(name))
   return { back, why: back ? '' : String((left && left.why) || inner.error || (r.status === 0 ? 'it was not resumed' : firstLine(r))).slice(0, 200) }
 }
 /** '' when a snapshot holds all of a member's work, else what isn't saved. */
@@ -114,9 +116,6 @@ function screenEnd(address) {
 }
 const bridgeOf = (address) => readJson(join(SESSIONS, address + '.json'), null)
 // Claude Code's own messages for a usage limit, and what looks like one: a usage-policy refusal, or a conversation too long for the model.
-// A server that asks for fewer requests for a moment (RATE) is an API error like any other, tried again within minutes. Only with the usage limit nearly used up is it that limit.
-const LIMIT = /\b(?:hit|reached|exceeded?)\b[^.]{0,60}\blimit\b|\blimit (?:reached|exceeded)|\b(?:usage|5-hour|weekly|session) limit\b|\blimit will reset\b|\bout of (?:extra )?usage\b/i, NOT_LIMIT = /usage policy|context (?:limit|window)|max_tokens|prompt is too long/i
-const RATE = /not your usage limit|temporarily limiting|\b429\b|rate.?limit|overloaded/i
 // The newest assistant record of a member's transcript: { error, limit, at, key, text } or null. An API error that is not a usage limit
 // (overloaded, 5xx, a dropped connection) ends the turn the same way, and the member sits idle until told to carry on (B5).
 function lastAssistant(address) {
@@ -128,7 +127,7 @@ function lastAssistant(address) {
     const text = JSON.stringify((e.message && e.message.content) || '')
     // "No response requested." is written the same way, but nothing went wrong: there was nothing to answer.
     const error = Boolean(e.isApiErrorMessage || (e.message && e.message.model === '<synthetic>' && !/No response requested/i.test(text)))
-    return { error, limit: error && LIMIT.test(text) && !NOT_LIMIT.test(text) && !RATE.test(text), rate: error && RATE.test(text) && !NOT_LIMIT.test(text), at: e.timestamp ? Date.parse(e.timestamp) : 0, key: e.uuid || e.timestamp || String(i), id: e.uuid || e.timestamp || null, text: text.slice(0, 160) }
+    return { error, limit: error && isLimit(text), rate: error && RATE.test(text) && !NOT_LIMIT.test(text) && !isLimit(text), at: e.timestamp ? Date.parse(e.timestamp) : 0, key: e.uuid || e.timestamp || String(i), id: e.uuid || e.timestamp || null, text: text.slice(0, 160) }
   }
   return null
 }
@@ -138,6 +137,7 @@ function contextTokens(address) {
 }
 
 let silentSince = null // since when Herdr has not answered
+const mute = new Map() // terminals it doesn't answer about
 // The program a terminal runs, from its argv: members are started through env (env -u NAME claude ...).
 function programOf(argv) {
   let i = 0; if (/(^|[\\/])env(\.exe)?$/i.test(String(argv[0] || ''))) for (i = 1; i < argv.length && (argv[i].startsWith('-') || /^[A-Za-z_]\w*=/.test(argv[i])); i++) if (/^(-u|--unset|-C|--chdir)$/.test(argv[i])) i++
@@ -153,8 +153,14 @@ function roster() {
     const g = hcJson(['get', t.address]); let x = g && (g.terminal || g)
     if (!x) {
       x = terminalNow(t.address); if (x === null || (x && x.state !== 'live')) continue // it ended since the list was made
-      if (!x || !x.labels) { silentSince ||= Date.now(); return null }
+      if (!x || !x.labels) {
+        silentSince ||= Date.now()
+        const q = mute.get(t.address) || { since: Date.now(), said: false }; mute.set(t.address, q)
+        if (!q.said && Date.now() - q.since > 5 * MIN) { q.said = true; say('team', 'Herdr has not answered about the terminal ' + (t.name || t.address) + ' for 5 minutes, so the team is not looked after. If that terminal hangs, end it in Herdr.') }
+        return null
+      }
     }
+    mute.delete(t.address)
     const L = labelsOf(x)
     if (L.team !== id) continue
     const st = x.status && typeof x.status === 'object' ? x.status : { state: x.status || t.status }
@@ -708,7 +714,7 @@ function tick() {
       } else if (DRY) continue
       else if (r.outcome === 'answered') {
         const q = e.request && requestsOf(id).find((x) => x.id === e.request && x.status === 'open'); if (q) closeRequest(id, q.id, { status: 'closed', by: 'lead', why: 'the lead answered it' })
-        tryFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was not passed on, since the lead wrote to you about it or about something else instead. If ' + e.to + ' still needs it, send it again with --direct: "' + String(e.text || '').slice(0, 300) + '"' })
+        tryFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was not passed on, since the lead answered it (' + e.request + '). If ' + e.to + ' still needs it, send it again with --direct: "' + String(e.text || '').slice(0, 300) + '"' })
       } else if (r.outcome === 'expired') tryFyi(id, { to: e.from, from: 'watchdog', text: 'Your message to ' + e.to + ' was NOT delivered: the lead did not pass it on and ' + e.to + ' could not be reached for ' + Math.round(RELAY_LOOKBACK_MS / 3600000) + ' hours. Send it again if it still holds: "' + String(e.text || '').slice(0, 300) + '"' })
       appendLog(id, { kind: 'relay', from: e.from, to: e.to, of: e.t, relay: r.outcome, text: String(e.text || '').slice(0, 200), ...(e.request ? { request: e.request } : {}) })
       if (r.outcome === 'timed out') say(e.to, 'relay from ' + e.from + ' not forwarded in ' + Math.round(RELAY_MS / MIN) + ' min: delivered it direct, no copy to the lead')
@@ -750,7 +756,7 @@ function tick() {
   S.closing = S.closing || { pending: {} }
   // Judged by what these files say: one that can't be read looks like a member without a task or a keep.
   let readable = true
-  if (!DRY) try { boardToChange(id); for (const f of ['requests.json', 'questions.json']) changeTeamFile(id, f, [], () => null); changeTeamFile(id, 'keeps.json', {}, () => null); sweepKeeps(id) } catch (e) { readable = false; failedAt('closing', 'team', 'idle members are not judged: ' + String(e.message).slice(0, 200)) }
+  if (!DRY) try { boardToChange(id); for (const f of ['requests.json', 'questions.json']) changeTeamFile(id, f, [], () => null); changeTeamFile(id, 'keeps.json', {}, () => null); sweepKeeps(id); delete S.failed.closing } catch (e) { readable = false; failedAt('closing', 'team', 'idle members are not judged: ' + String(e.message).slice(0, 200)) }
   if (!process.env.CHATDECK_NO_IDLE_CLOSE && readable) {
     const pend = S.closing.pending, bd = boardOf(id).tasks.filter((x) => !isLocked(x, t)), reqs = requestsOf(id).filter((x) => x.status === 'open'), qs = questionsOf(id).filter((q) => q.status === 'open' || (q.status === 'answered' && q.delivered === false) || (q.status === 'defaulted' && q.told === false)) // also one whose answer is on its way
     const keeps = keepsOf(id), inst = readInstalled(), refs = [inst && inst.commit, 'origin/main', 'main', 'master'].filter(Boolean)
@@ -893,6 +899,7 @@ if (!CHILD) {
       lsCache = null; silentSince ||= Date.now(); gaveUp()
       writeJson(GLOBAL, { ...readJson(GLOBAL, {}), code: CODE, beat: now(), pid: process.pid }); return
     }
+    if (ALL) silentSince = null // it answers
     let active = 0
     for (const t of teams) {
       if (!existsSync(teamFile(t, ''))) { paused.delete(t); continue }

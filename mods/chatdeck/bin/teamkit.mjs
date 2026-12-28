@@ -26,7 +26,7 @@ export function codeStamp(files) {
   return { stamp, at }
 }
 // Everything the watchdog and the helper load, also by way of another file: one left out of the list changes without them starting again.
-const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs']
+const WATCH_ALSO = ['autoresume.mjs', 'handoff.mjs', 'known.mjs', 'jev.mjs', 'policy.mjs', 'approvals.mjs', 'stages.mjs', 'subtasks.mjs', 'devmode.mjs', 'heal.mjs', 'healtier.mjs', 'qshape.mjs', 'tokens.mjs', 'unhandled.mjs', 'release.mjs', 'usagelimit.mjs']
 export const watchdogCode = () => codeStamp(['watchdog.mjs', 'teamkit.mjs', 'logarchive.mjs', 'wakes.mjs', 'compactrules.mjs', 'prices.mjs', 'relay.mjs', 'safefile.mjs', 'hcguard.mjs', 'closing.mjs', 'wip.mjs', ...WATCH_ALSO])
 // Everything the helper (helper.mjs) loads: when any of it changes, the helper starts again on the new code.
 export const HELPER_FILES = ['helper.mjs', 'helperjobs.mjs', 'helperworker.mjs', 'helperhooks.mjs', 'tokens.mjs', 'prices.mjs', 'teamkit.mjs', 'safefile.mjs', 'hcguard.mjs', 'logarchive.mjs', 'transcript.mjs', 'unhandled.mjs', 'history.mjs', 'running.mjs', 'taskgate.mjs', 'gaterules.mjs', 'artifactcheck.mjs', 'statusline.mjs', 'provdb.mjs', 'provcapture.mjs', 'provsym.mjs', 'provworker.mjs', 'provwhy.mjs', 'provlink.mjs', 'approvals.mjs', 'autoapprove.mjs', 'autoapproveio.mjs', 'policy.mjs', 'qshape.mjs', 'questions.mjs', 'release.mjs', 'rules.mjs', 'links.mjs', 'wip.mjs', 'artifacts.mjs', 'known.mjs']
@@ -381,7 +381,9 @@ export function prefixOf(cmd) {
   if (!c || /^[\$({]/.test(c) || /^[A-Za-z_]\w*=/.test(c)) return null
   const w = c.split(/\s+/).map((x) => x.replace(/^['"]|['"]$/g, ''))
   if (w[0].includes('/') || w[0].includes('\\')) return null
-  return TWO.test(w[0]) && w[1] && !w[1].startsWith('-') ? w[0] + ' ' + w[1] : w[0]
+  // git -C <dir> push: a rule is matched from the first word on, so one for "git push" would not cover it, and one for "git" would cover far too much.
+  if (!String(cmd).includes(c) || (TWO.test(w[0]) && w[1] && w[1].startsWith('-'))) return null
+  return TWO.test(w[0]) && w[1] ? w[0] + ' ' + w[1] : w[0]
 }
 /** How much a rule for this prefix lets through: also by what was run under it (cmds), since the rule allows those too. */
 export const riskOf = (prefix, cmds = []) => [prefix, ...cmds].some((x) => RISKY.test(x)) ? 'high' : SAFE.test(prefix) ? 'low' : 'medium'

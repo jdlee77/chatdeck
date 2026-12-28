@@ -4,12 +4,12 @@
 // has taken (status "doing"). Without one it may read, look around and use the team and hc commands,
 // to take a task or ask the lead for one; everything else is refused with an explanation.
 //   node taskgate.mjs --team <id> --name <member>     (stdin: the hook's JSON)
-import { readFileSync, statSync, realpathSync, appendFileSync, existsSync } from 'node:fs'
+import { readFileSync, statSync, realpathSync, appendFileSync, existsSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { join, resolve, dirname, basename } from 'node:path'
+import { join, resolve, dirname, basename, isAbsolute, sep } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { HOME, SESSIONS, doneIdsOf, byRank, boardOf, claimNext, withBoardLock, addDecision, changeTask, addTask, addFyi, appendLog, readJson, writeJson, teamFile, readLog, requestsOf, questionsOf, changeTeamFile, isLocked, workFolderOf, localStamp } from './teamkit.mjs'
+import { HOME, SESSIONS, doneIdsOf, byRank, boardOf, boardToChange, claimNext, withBoardLock, addDecision, changeTask, addTask, addFyi, appendLog, readJson, writeJson, teamFile, readLog, requestsOf, questionsOf, changeTeamFile, isLocked, workFolderOf, localStamp } from './teamkit.mjs'
 import { openSync, readSync, fstatSync, closeSync } from 'node:fs'
 import { ruleClass } from './approvals.mjs'
 import { readPolicies, policyFile, covers, logUse } from './policy.mjs'
@@ -27,6 +27,13 @@ import { crossTeamRead, linkCommandIn, isLinked } from './links.mjs'
 import { publishOf, publishCheck, draftOf, designLint, designWarning, isDesignRole } from './artifactcheck.mjs'
 // The exact command, with the script's full path: it works even where "team" isn't on PATH.
 const TEAM_JS = join(HOME, 'mods', 'chatdeck', 'bin', 'team.mjs').replace(/\\/g, '/')
+// A file of notes on what was asked when. One that can't be read is started anew: nothing in it is worth keeping, and without it the same thing is asked at every step.
+const changeNotes = (team, file, fn) => {
+  try { return changeTeamFile(team, file, {}, fn) } catch (e) {
+    try { JSON.parse(readFileSync(teamFile(team, file), 'utf8')); throw e } catch (x) { if (!(x instanceof SyntaxError)) throw e }
+    rmSync(teamFile(team, file), { force: true }); return changeTeamFile(team, file, {}, fn)
+  }
+}
 const teamCmdText = (args) => 'node "' + TEAM_JS + '" ' + args
 
 // The gate as a function, for the helper (helper.mjs) and for this script: the hook's arguments, its JSON input, and
@@ -51,6 +58,9 @@ export function runGate(args, input = {}, env = process.env, cwd = process.cwd()
 }
 
 const SETTINGS_FILE = /(^|[\\/])\.claude[\\/]settings(\.local)?\.json$/i, SETTINGS_NAMED = /(^|[\s"'`(=,>])\.claude[\\/]settings(\.local)?\.json\b|[\\/]\.claude[\\/]settings(\.local)?\.json\b/i
+const ONLY_READS = /^(cat|bat|head|tail|less|more|grep|egrep|fgrep|rg|jq|yq|wc|diff|cmp|ls|stat|file|sort|uniq|cut|echo|printf|test|\[\[?|type|get-content|select-string|test-path|write-output|write-host|team|gh|hc)$/, WRITERS = /(^|[\s'"(;&|])(rm|unlink|shred|tee|mv|cp|ln|install|rsync|truncate|dd)\s/
+/** A command's words without its redirects: a redirect with a space before its file (2> /dev/null, < in) is two of them. */
+const plainWords = (w) => w.filter((x, i) => !redirectAt(w, i) && !/^\d?<{1,3}/.test(x) && !(i > 0 && (/^\d?<{1,3}$/.test(w[i - 1]) || (redirectAt(w, i - 1) || [])[1] === '')))
 /** Does a shell line write Claude Code's settings? Command by command, by the file each one writes: reading them next to an rm of something else is no change. */
 function writesSettings(line, start, env) {
   if (!/settings(\.local)?\.json/i.test(line)) return false
@@ -58,12 +68,14 @@ function writesSettings(line, start, env) {
   if (named && (/\beval\b/.test(line) && line.includes('>') || /\b(write|edit|write_text|dump)\s*\(|writeFile|appendFile|update-config/i.test(line))) return true
   const V = variablesOf(line, undefined, env), F = folderWalk(start, { env, sub: V.sub }), wordsOf = (p) => { const all = V.subAll(String(p)); return Array.isArray(all) && all.length ? all : [V.sub(String(p))] }
   // The file a word names. One that can't be told (a variable set elsewhere, a pattern) counts when the line names the settings.
-  const is = (p) => p != null && wordsOf(p).some((x) => { const f = F.dir(F.cur, x); return SETTINGS_FILE.test(x) || (f ? SETTINGS_FILE.test(f) : false) || (/[$`*?{\[]/.test(x) && named) })
+  const is = (p) => p != null && wordsOf(p).some((x) => { const f = F.dir(F.cur, x); return SETTINGS_FILE.test(x) || (f ? SETTINGS_FILE.test(f) : false) || (/[$`*?{\[]/.test(x) && named && mayLead(x)) })
+  // A pattern that begins in a folder no settings file is under (/tmp/x*.log) can't be one.
+  const mayLead = (x) => { const lit = x.split(/[$`*?{\[]/)[0]; if (!isAbsolute(lit)) return true; for (const from of [F.cur, start, homedir()]) for (let d = from; d; d = dirname(d)) { if (join(d, '.claude', 'settings.local.json').startsWith(lit)) return true; if (dirname(d) === d) break } return lit.includes('.claude') }
   return simpleCommands(line).some((raw) => {
     F.enter(raw); let w = stripWrappers(raw); if (F.cd(w)) return false
-    const piped = named && /(^|\/)xargs$/.test(w[0] || ''); if (piped) w = w.slice(1).filter((x, i, all) => !x.startsWith('-') || all.slice(0, i).some((y) => /^[a-z]/i.test(y))) // it gets the names from the pipe
+    const piped = named && /(^|\/)xargs$/.test(w[0] || ''); if (piped) { let i = 1; while (i < w.length && w[i].startsWith('-')) i += /^(-[nIPLadsE]|--(max-args|replace|max-procs|max-lines|arg-file|delimiter|max-chars|eof))$/.test(w[i]) ? 2 : 1; w = w.slice(i) } // it gets the names from the pipe
     if (raw.some((_x, i) => { const m = redirectAt(raw, i), to = m && (m[1] || raw[i + 1] || ''); return m && !/^(&(\d+|-)|\/dev\/null|\$null)$/i.test(to) && is(to) })) return true
-    const prog = (w[0] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase(), args = w.slice(1).filter((x, i) => !redirectAt(w, i + 1)), files = args.filter((x) => !x.startsWith('-'))
+    const prog = (w[0] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase(), args = plainWords(w).slice(1), files = args.filter((x) => !x.startsWith('-'))
     if (/^(rm|unlink|shred|tee|mv|truncate|set-content|add-content|clear-content|out-file|new-item|remove-item|move-item|rename-item)$/.test(prog)) return piped || files.some(is)
     if (/^(cp|ln|install|rsync|copy-item)$/.test(prog)) { // the last one is written, or the folder named with -t
       const t = args.indexOf('-t'), dest = args.find((x) => x.startsWith('--target-directory=')), at = args.findIndex((x) => /^-destination$/i.test(x)), to = dest ? dest.slice(19) : t >= 0 ? args[t + 1] : at >= 0 ? args[at + 1] : files[files.length - 1]
@@ -73,6 +85,9 @@ function writesSettings(line, start, env) {
     if (/^(perl|ruby)$/.test(prog)) return args.some((x) => /^-[a-zA-Z0-9]*i/.test(x)) && (piped || files.some(is))
     if (prog === 'dd') return args.some((x) => x.startsWith('of=') && is(x.slice(3)))
     if (prog === 'find') return args.some((x) => /^-(delete|exec|execdir|ok)$/.test(x)) && files.some(is)
+    if (prog === 'git') { const at = args.findIndex((x, i) => !x.startsWith('-') && !/^-[Cc]$/.test(args[i - 1] || '')); return /^(rm|mv|restore|checkout)$/.test(args[at] || '') && (piped || args.slice(at + 1).some((x) => !x.startsWith('-') && is(x))) }
+    // One that runs another command (busybox rm, su -c 'cp ...', flock, parallel): by the words in it. One that only reads or prints may name them.
+    if (!ONLY_READS.test(prog) && !(prog === 'node' && /team\.mjs$/.test(w[1] || '')) && WRITERS.test(raw.slice(1).join(' ')) && (piped || SETTINGS_NAMED.test(raw.join(' ')) || files.some(is))) return true
     return /^[gmn]?awk$/.test(prog) && w.some((x) => />/.test(x) && SETTINGS_NAMED.test(x)) // awk writes by itself: print > "file"
   })
 }
@@ -134,7 +149,7 @@ if (event === 'stop') {
     try {
       // The task's work is in the folder it was handed over in, when it was; what is in the member's own folder then is kept under its name.
       const x = boardOf(team).tasks.filter((t) => t.owner === name && t.status === 'doing').sort(byRank)[0], here = input.cwd || cwd
-      const there = x && x.work_in && x.work_in.owner === name ? workFolderOf(team, x) : null, inIt = !there || (resolve(here) + '/').startsWith(resolve(there) + '/')
+      const there = x && x.work_in && x.work_in.owner === name ? workFolderOf(team, x) : null, inIt = !there || (resolve(here) + sep).startsWith(resolve(there) + sep)
       if (!inIt) wipSnapshot(there, { team, task: x.id, why: 'turn ended', member: name })
       wipSnapshot(here, { team, task: x && inIt ? x.id : '_' + name, why: 'turn ended', member: name })
     } catch {}
@@ -164,7 +179,7 @@ if (event === 'stop') {
       const open = texts.length ? unfiledQuestions(texts, questionsOf(team).filter((q) => q.status !== 'withdrawn').map((q) => q.q)) : []
       if (open.length) {
         const key = 'lq|' + open.map((x) => x.line).join('|').slice(0, 300)
-        if (changeTeamFile(team, 'stop-nudges.json', {}, (N) => { if (N[name] && N[name].key === key) return null; N[name] = { key, at: new Date().toISOString() }; return true })) {
+        if (changeNotes(team, 'stop-nudges.json', (N) => { if (N[name] && N[name].key === key) return null; N[name] = { key, at: new Date().toISOString() }; return true })) {
           appendLog(team, { kind: 'watch', from: 'board', to: name, text: 'turn ended with ' + open.length + ' unfiled question(s) from a report: asked once' })
           out(JSON.stringify({ decision: 'block', reason: 'Before you end your turn: a report this turn holds ' + open.length + ' question' + (open.length > 1 ? 's' : '') + ' for the person and none went to team ask:\n' + open.slice(0, 6).map((x) => '- ' + x.line + ' (' + x.from + ')').join('\n') + '\nFile each with ' + teamCmdText('ask "<question>" --options "a|b" --default a --reversible yes --deadline 4h') + ', or answer it yourself with ' + teamCmdText('decided "<what>"') + ' if it was already settled. This reminder comes only once.' }))
         }
@@ -213,7 +228,7 @@ if (event === 'stop') {
   if (!needTask && !owedNow.length) allow()
   const key = (t ? t.id : '') + '|' + owedNow.map((x) => x.id).join(',')
   let ask = false // not without a note that it was asked: it would be asked at every turn
-  try { ask = changeTeamFile(team, 'stop-nudges.json', {}, (N) => { const prev = N[name]; if (prev && prev.key === key && Date.now() - Date.parse(prev.at) < 20 * 60000) return null; N[name] = { key, at: new Date().toISOString() }; return true }) } catch {}
+  try { ask = changeNotes(team, 'stop-nudges.json', (N) => { const prev = N[name]; if (prev && prev.key === key && Date.now() - Date.parse(prev.at) < 20 * 60000) return null; N[name] = { key, at: new Date().toISOString() }; return true }) } catch {}
   if (!ask) allow()
   const say = []
   if (needTask && closedOther.length) say.push('You closed ' + closedOther.join(', ') + ' this turn, but ' + t.id + ' ("' + String(t.title).slice(0, 80) + '") is still yours in Doing and nothing was done or said about it. Start on it now, in this turn. If something blocks it: ' + teamCmdText('report "' + t.id + ': <what blocks it>"') + '.')
@@ -267,7 +282,7 @@ if (event === 'stop') {
       // No list: nothing to check. A list with a fault: said once a day, since the check does not hold what it seems to.
       const fault = dl.error || dl.bad
       if (fault && existsSync(join(HOME, 'chatdeck-data', 'release-denylist.txt'))) try {
-        if (changeTeamFile(team, 'gate-asks.json', {}, (a) => { if (Date.now() - Date.parse(a[':denylist'] || 0) < 24 * 3600000) return null; a[':denylist'] = new Date().toISOString(); return true })) {
+        if (changeNotes(team, 'gate-asks.json', (a) => { if (Date.now() - Date.parse(a[':denylist'] || 0) < 24 * 3600000) return null; a[':denylist'] = new Date().toISOString(); return true })) {
           addFyi(team, { to: 'lead', from: 'board', text: 'Commits in Chatdeck\'s public repository are not fully checked for client or person names: ' + fault + '. Tell the person, whose file it is.' })
           appendLog(team, { kind: 'gate', from: name, to: 'team', text: 'the release denylist has a fault, so commits are not fully checked: ' + fault })
         }
@@ -448,10 +463,10 @@ function gitGuard() {
     let i = 1, dir = F.cur; while (i < w.length && w[i].startsWith('-')) { if (w[i] === '-C') dir = F.dir(dir, w[i + 1] || '.'); i += /^-[Cc]$|^--(git-dir|work-tree|namespace)$/.test(w[i]) ? 2 : 1 }
     if (w[i] !== 'checkout' && w[i] !== 'switch') continue
     // Restoring files (checkout -- path, checkout <ref> -- path) changes no branch.
-    if (w[i] === 'checkout' && w.slice(i + 1).includes('--')) continue
+    if (w[i] === 'checkout' && w.slice(i + 1, -1).includes('--')) continue
     if (w.slice(i + 1).some((x) => /^(--help|-h|-p|--patch)$/.test(x))) continue
     // So does git checkout with a file: ".", two words or more (a branch and files of it), or one that names a file here and no branch or commit.
-    const rest = w.slice(i + 1).filter((x, j, all) => !/^(\d?>|&>)/.test(x) && !/^(\d?>>?|&>>?)$/.test(all[j - 1] || '')), plain = rest.filter((x) => !x.startsWith('-') && x !== '&')
+    const rest = plainWords(w).slice(i + 1).filter((x, j, all) => all[j - 1] !== '--conflict' && x !== '--'), plain = rest.filter((x) => !x.startsWith('-') && x !== '&')
     if (w[i] === 'checkout' && !rest.some((x) => /^(-[a-zA-Z]*[bBtd]|--(orphan|detach|track)\b)/.test(x))) {
       if (plain.length > 1 || plain[0] === '.') continue
       const at = dir || cwd0, q = (...a) => spawnSync('git', ['-C', at, ...a], { encoding: 'utf8' })
@@ -595,7 +610,7 @@ const tookIt = (t, how) => {
 const ready = (t) => t.status === 'todo' && !isLocked(t) && (!t.after || doneIds.has(t.after))
 // A short helper ends when its result is accepted: a task given to it now would be left in Doing with nobody on it.
 if (mine.some((t) => t.status === 'review')) {
-  const st = readLog(team).filter((e) => (e.kind === 'start' || e.kind === 'resume') && e.to === name && e.life).pop()
+  const st = readLog(team).filter((e) => ['start', 'resume', 'convert'].includes(e.kind) && e.to === name && e.life).pop()
   if (st && st.life === 'short') block('Your result is waiting in Review, and nothing else is yours to do. End your turn: you are told if something has to be fixed.')
 }
 const mineReady = [...mine].sort(byRank).find(ready)
@@ -608,6 +623,7 @@ if (open) tookIt(open, 'the next open task')
 // An empty board (nothing todo or doing for anyone) and a member at rest: asking the lead is noise, the lead's own idle check already says the board is empty.
 // The member is told plainly to wait; work sent to it becomes a task (team send), and a member with its own open task never gets here.
 if (!b.tasks.some((t) => t.status === 'todo' || t.status === 'doing')) {
+  boardToChange(team) // one that can't be read is not an empty one: refused with its own reason
   block('The board is empty: there is nothing for you to do, and the lead has not been asked. End your turn and wait: work arrives as a message (and as a task). If you found something that needs doing, ' + teamCmdText('task add "<title>"') + ' puts it on the board for you.')
 }
 const asks = readJson(teamFile(team, 'gate-asks.json'), {})
@@ -618,7 +634,7 @@ if (Date.now() - last > 10 * 60000) {
   const text = name + ' needs a task: it tried to work (' + tool + (what && what !== tool ? ': ' + what : '') + ') with nothing in Doing' + (waiting ? ' (its ' + waiting.id + (isLocked(waiting) ? ' is locked until ' + localStamp(waiting.not_before) : ' waits for ' + waiting.after) + ')' : '') + '. Add one: team task add "…" --for ' + name + ' , or tell it to wait.'
   const r = spawnSync('node', [TEAM_JS, 'report', text, '--team', team], { encoding: 'utf8', env: env })
   asked = r.status === 0
-  if (asked) try { changeTeamFile(team, 'gate-asks.json', {}, (all) => { all[name] = new Date().toISOString(); return true }) } catch {}
+  if (asked) try { changeNotes(team, 'gate-asks.json', (all) => { all[name] = new Date().toISOString(); return true }) } catch {}
 }
 const recent = !asked && Date.now() - last <= 10 * 60000
 if (!asked && !recent) block('You have no task on the board, and the board could not reach the lead to ask for one. Ask it yourself with: ' + teamCmdText('report "I need a task on the board"') + ' , then end your turn and wait. To check for an open task: ' + teamCmdText('task next'))
